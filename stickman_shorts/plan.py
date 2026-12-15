@@ -335,7 +335,9 @@ def build_scene(cfg, tl, draft=False, warns=None):
         if s["type"] == "crowd" and not s.get("pos"):
             at = [p for p in crowd_positions(crowd, cacts, (s["start"] + s["end"]) // 2).values() if abs(p[0]) <= 13.5]  # the engine hides extras beyond 13.5 m
             mx, my = (sum(p[0] for p in at) / len(at), sum(p[1] for p in at) / len(at)) if at else (cast_centre(cast), 3.0)
-            s.update(pos=[round(mx, 2), round(my - 9, 2), 4.5], look=[round(mx, 2), round(my, 2), 0.9], pos_end=[round(mx + 1.5, 2), round(my - 9, 2), 4.5])
+            near = [c.get("y", 0.0) for c in cast if c.get("y", 0.0) < my and abs(c["x"] - mx) < 4.0]
+            cy = min([my - 9] + [y - 6.5 for y in near])  # stay 6.5 m behind any cast member in front of the crowd, or they fill the frame bottom
+            s.update(pos=[round(mx, 2), round(cy, 2), 4.5], look=[round(mx, 2), round(my, 2), 0.9], pos_end=[round(mx + 1.5, 2), round(cy, 2), 4.5])
     if v2:
         scene.update(crowd=crowd, crowd_actions=cacts, world_keys=build_world_keys(cfg, lines))
         if cfg["narrator"]:

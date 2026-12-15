@@ -220,7 +220,8 @@ class CrowdShotTests(unittest.TestCase):
         self.assertTrue(shots)
         for s in shots:
             self.assertEqual(len(s["pos"]), 3)
-            self.assertEqual((s["pos"][2], s["pos"][1] + 9 - s["look"][1]), (4.5, 0))  # 4.5 m up, 9 m back from the look point
+            self.assertEqual(s["pos"][2], 4.5)  # 4.5 m up
+            self.assertLessEqual(s["pos"][1], s["look"][1] - 9 + 1e-6)  # at least 9 m back; further when a cast member stands in front
             self.assertEqual(s["pos_end"][0], s["pos"][0] + 1.5)
             crowd_x = [m["x"] for m in sc["crowd"]]
             self.assertTrue(min(crowd_x) <= s["look"][0] <= max(crowd_x))
