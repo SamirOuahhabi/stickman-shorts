@@ -47,9 +47,22 @@ DEFAULTS = dict(
     audio=dict(lead=0.6, gap=0.35, tail=1.2, ambience="park", ambience_db=-34, music=None, music_db=-20, duck=True, lufs=-14),
     grade=dict(preset="warm-film"), render=dict(quality="final", samples=24),
 )
+# Every taste choice the engine makes by itself, with today's value. episode.json `style` overrides any of these (deep merge).
+STYLE_DEFAULTS = dict(
+    shots=dict(preroll=0.12, opener="wide", explicit_opener=True, two_every=3, speaker_first="ots", react_cap=2.2, landmark_beats=True,
+               outro=True, broll=["crowd", "wide", "overhead", "two"]),
+    captions=dict(font="Liberation Sans", margin_bottom=dict(vertical=600, horizontal=150, square=200), title_dur=3.2, title_case="upper",
+                  title_split=True, title_accent="#ffd040",
+                  card_anchors=dict(stamp=dict(top=0.12, center=0.38, bottom=0.56), banner=dict(top=0.14, center=0.36, bottom=0.56),
+                                    corner=dict(top=0.03, center=0.36, bottom=0.56), counter=dict(top=0.12, center=0.38, bottom=0.56))),
+    thumb=dict(at=None),
+    acting=dict(talk_arms=1.0, talk_body=1.0, listen_nod=1.0, blink_interval=[2.4, 5.0]),
+    audio=dict(duck_threshold=0.03, duck_ratio=8, true_peak=-1.0),
+)
+BROLL_TYPES = ("crowd", "wide", "overhead", "two")
 CAST_COLORS = ("#ffffff", "#ffe27a", "#9fe8ff")
 TOP_KEYS = ("title", "slug", "format", "fps", "seed", "world", "narrator", "cast", "lines", "beats", "cards", "shots", "shot_rules",
-            "captions", "audio", "grade", "render", "blocking")
+            "captions", "audio", "grade", "render", "blocking", "style")
 
 
 class CliError(Exception):
@@ -84,6 +97,111 @@ def load_raw(root):
 
 def _num(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _deep_merge(base, over):
+    out = copy.deepcopy(base)
+    for k, v in over.items():
+        out[k] = _deep_merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else copy.deepcopy(v)
+    return out
+
+
+def validate_style(st):
+    """Errors for the optional top-level `style` block (every key optional; see STYLE_DEFAULTS)."""
+    if st is None:
+        return []
+    if not isinstance(st, dict):
+        return ["style: must be an object"]
+    errs = []
+    add = lambda path, msg: errs.append(f"style.{path}: {msg}")
+    for g, v in st.items():
+        if g not in STYLE_DEFAULTS:
+            errs.append(f"style.{g}: unknown field (valid: {', '.join(STYLE_DEFAULTS)})")
+        elif not isinstance(v, dict):
+            add(g, "must be an object")
+    isint = lambda v: isinstance(v, int) and not isinstance(v, bool)
+    def num(g, k, lo, hi=None, strict=False):
+        v = st[g][k]
+        if not (_num(v) and (v > lo if strict else v >= lo) and (hi is None or v <= hi)):
+            add(f"{g}.{k}", f"must be a number {'>' if strict else '>='} {lo}" + (f" and <= {hi}" if hi is not None else ""))
+
+    enum = lambda g, k, opts: add(f"{g}.{k}", f"must be one of {', '.join(opts)}") if st[g][k] not in opts else None
+    boolean = lambda g, k: add(f"{g}.{k}", "must be true or false") if not isinstance(st[g][k], bool) else None
+    for g in STYLE_DEFAULTS:
+        if not isinstance(st.get(g), dict):
+            continue
+        for k in st[g]:
+            if k not in STYLE_DEFAULTS[g]:
+                add(f"{g}.{k}", f"unknown field (valid: {', '.join(STYLE_DEFAULTS[g])})")
+                continue
+            v = st[g][k]
+            if (g, k) == ("shots", "preroll"):
+                num(g, k, 0, 2)
+            elif (g, k) == ("shots", "opener"):
+                enum(g, k, ("wide", "overhead", "two"))
+            elif (g, k) == ("shots", "two_every"):
+                if not (isint(v) and v >= 0):
+                    add(f"{g}.{k}", "must be an integer >= 0 (0 = never)")
+            elif (g, k) == ("shots", "speaker_first"):
+                enum(g, k, ("ots", "cu"))
+            elif (g, k) == ("shots", "react_cap"):
+                num(g, k, 0, strict=True)
+            elif (g, k) in (("shots", "explicit_opener"), ("shots", "landmark_beats"), ("shots", "outro"), ("captions", "title_split")):
+                boolean(g, k)
+            elif (g, k) == ("shots", "broll"):
+                if not (isinstance(v, list) and v and all(t in BROLL_TYPES for t in v) and len(set(v)) == len(v) and ("wide" in v or "overhead" in v)):
+                    add(f"{g}.{k}", f"must be a list of distinct types from {', '.join(BROLL_TYPES)} that includes wide or overhead")
+            elif (g, k) == ("captions", "font"):
+                if not (isinstance(v, str) and v.strip()):
+                    add(f"{g}.{k}", "must be a non-empty font family name")
+            elif (g, k) == ("captions", "margin_bottom"):
+                if not isinstance(v, dict):
+                    add(f"{g}.{k}", "must be an object of format -> pixels")
+                else:
+                    for f, m in v.items():
+                        if f not in FORMATS:
+                            add(f"{g}.{k}.{f}", f"unknown format (valid: {', '.join(FORMATS)})")
+                        elif not (_num(m) and m >= 0):
+                            add(f"{g}.{k}.{f}", "must be a number >= 0")
+            elif (g, k) == ("captions", "title_dur"):
+                num(g, k, 0)
+            elif (g, k) == ("captions", "title_case"):
+                enum(g, k, ("upper", "as-is"))
+            elif (g, k) == ("captions", "title_accent"):
+                if not (v is None or isinstance(v, str) and HEX.match(v)):
+                    add(f"{g}.{k}", "must be #rrggbb or null (no accent)")
+            elif (g, k) == ("captions", "card_anchors"):
+                if not isinstance(v, dict):
+                    add(f"{g}.{k}", "must be an object of card style -> {top, center, bottom} fractions of the height")
+                else:
+                    for cs, row in v.items():
+                        if cs not in CARD_STYLES or not isinstance(row, dict):
+                            add(f"{g}.{k}.{cs}", f"must be one of {', '.join(CARD_STYLES)}, each an object {{top, center, bottom}}")
+                            continue
+                        for pos, y in row.items():
+                            if pos not in ("top", "center", "bottom"):
+                                add(f"{g}.{k}.{cs}.{pos}", "unknown field (valid: top, center, bottom)")
+                            elif not (_num(y) and 0 <= y <= 1):
+                                add(f"{g}.{k}.{cs}.{pos}", "must be a number 0 to 1")
+            elif (g, k) == ("thumb", "at"):
+                if v is not None:
+                    try:
+                        parse_cue(v, [{"start": 0, "end": 1}] * 1000, 24)
+                    except (ValueError, TypeError, IndexError) as e:
+                        add(f"{g}.{k}", f"bad cue {v!r}: {e} (or null for the automatic frame)")
+            elif g == "acting" and k != "blink_interval":
+                num(g, k, 0)
+            elif (g, k) == ("acting", "blink_interval"):
+                if not (v is None or isinstance(v, list) and len(v) == 2 and all(_num(x) for x in v) and 0 < v[0] <= v[1]):
+                    add(f"{g}.{k}", "must be [min, max] seconds between blinks (0 < min <= max), or null for no blinking")
+            elif (g, k) == ("audio", "duck_threshold"):
+                num(g, k, 0, 1, strict=True)
+            elif (g, k) == ("audio", "duck_ratio"):
+                num(g, k, 1, 20)
+            elif (g, k) == ("audio", "true_peak"):
+                if not (_num(v) and -9 <= v <= 0):
+                    add(f"{g}.{k}", "must be a number from -9 to 0 (dBTP)")
+    return errs
 
 
 def validate(raw):
@@ -145,6 +263,7 @@ def validate(raw):
     for k in ("max_words", "max_chars"):
         if k in cp and not (isinstance(cp[k], int) and not isinstance(cp[k], bool) and cp[k] >= 1):
             add(f"captions.{k}", "must be an integer >= 1")
+    errs += validate_style(raw.get("style"))
     amb = raw.get("audio", {}).get("ambience", "park") if isinstance(raw.get("audio"), dict) else "park"
     if amb not in AMBIENCE:
         add("audio.ambience", f"must be one of {', '.join(AMBIENCE)}")
@@ -504,12 +623,14 @@ def validate(raw):
         else:
             numeric = any(isinstance(b, dict) and _num(b.get("at")) for b in blk)  # cue order across lines and seconds needs the real timeline
             fake = [{"start": 1000 * (i + 1), "end": 1000 * (i + 1) + 900} for i in range(nl)]
-            errs += blocking_track(blk, ids, sets, idx, fake, 24, strict=not numeric)[1]
+            sh = raw["style"].get("shots") if isinstance(raw.get("style"), dict) else None
+            pre = sh.get("preroll") if isinstance(sh, dict) else None
+            errs += blocking_track(blk, ids, sets, idx, fake, 24, strict=not numeric, preroll=pre if _num(pre) else STYLE_DEFAULTS["shots"]["preroll"])[1]
     return errs
 
 
-def parse_cue(cue, lines, fps):
-    """Cue -> frame number (see SPEC section 2 `shots`)."""
+def parse_cue(cue, lines, fps, preroll=STYLE_DEFAULTS["shots"]["preroll"]):
+    """Cue -> frame number (see SPEC section 2 `shots`). A bare "line:N" lands `preroll` seconds before the line starts."""
     if isinstance(cue, (int, float)) and not isinstance(cue, bool):
         return round(cue * fps)
     m = re.fullmatch(r"line:(\d+)(?:\+(\d+(?:\.\d+)?)(%|s))?", cue if isinstance(cue, str) else "")
@@ -520,7 +641,7 @@ def parse_cue(cue, lines, fps):
         raise IndexError(f"line {n} does not exist")
     ln = lines[n - 1]
     if not m.group(2):
-        return ln["start"] - round(0.12 * fps)
+        return ln["start"] - round(preroll * fps)
     amt = float(m.group(2))
     return ln["start"] + (round(amt / 100 * (ln["end"] - ln["start"])) if m.group(3) == "%" else round(amt * fps))
 
@@ -573,7 +694,7 @@ class Track:
         return out if len(out) > 1 else []
 
 
-def blocking_track(blocking, cast_ids, sets, index, lines, fps, strict=True):
+def blocking_track(blocking, cast_ids, sets, index, lines, fps, strict=True, preroll=STYLE_DEFAULTS["shots"]["preroll"]):
     """Validate `blocking` and replay it -> (Track, errors). `sets` maps set id -> library set id (street included), `index` is
     library.scan()[0]. strict=False only checks each entry on its own (cue order needs the real timeline: plan re-runs it strict)."""
     errs, tr = [], Track(cast_ids)
@@ -607,7 +728,7 @@ def blocking_track(blocking, cast_ids, sets, index, lines, fps, strict=True):
         if not any(k in e for k in ("place", "walk", "pose", "effect")):
             add(p, "needs at least one of place, walk, pose, effect")
         try:
-            f = max(parse_cue(e.get("at"), lines, fps), 0)
+            f = max(parse_cue(e.get("at"), lines, fps, preroll), 0)
         except (ValueError, TypeError, IndexError) as x:
             add(f"{p}.at", f"bad cue {e.get('at')!r}: {x}")
             continue
@@ -729,6 +850,7 @@ def resolve(root, raw=None):
         raise CliError("episode.json is invalid:\n  " + "\n  ".join(errs) +
                        f"\n-> fix with: stickman set {q(str(root))} <path>=<value>  (or edit {q(str(root / 'episode.json'))})")
     c = {k: _merge(DEFAULTS[k], raw.get(k, {})) for k in ("shot_rules", "captions", "audio", "grade", "render")}
+    c["style"] = _deep_merge(STYLE_DEFAULTS, raw.get("style", {}))
     cast_raw = raw.get("cast", {})
     c["captions"]["colors"] = {cid: (raw.get("captions", {}).get("colors", {}).get(cid) or CAST_COLORS[i % 3])
                                for i, cid in enumerate(cast_raw)}

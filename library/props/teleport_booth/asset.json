@@ -12,6 +12,5 @@
     "inside": "centre of the chamber, facing the camera (-Y)",
     "front": "1.6 m in front of the doorway, facing the booth (+Y)"
   },
-  "cams": {},
-  "made_for": "EP02 The Teleporter Catch"
+  "cams": {}
 }

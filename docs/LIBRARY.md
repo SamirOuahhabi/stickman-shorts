@@ -35,7 +35,7 @@ Ids are slugs (`[a-z0-9][a-z0-9_]{0,47}`), unique across kinds. Private assets c
 stickman library new set teleporter_hall --label "Teleporter hall: ..."   # placeholder that already builds
 # edit library/sets/teleporter_hall/{asset.json,build.py}
 stickman library preview teleporter_hall                 # ./library-previews/teleporter_hall__<cam>.png, look at them
-stickman library preview landmark_civic --params '{"label":"LONDON"}'
+stickman library preview landmark_civic --params '{"label":"NORTH"}'
 stickman library check                                   # schema + imports, no Blender; exit 2 on a problem
 stickman library list [--kind set|prop|effect] [--tag t]   /   stickman library show <id>
 ```
@@ -46,7 +46,7 @@ Preview draws marks as pink cones along their facing, with stand-in figures on t
 
 ## asset.json
 
-`id`, `kind`, `version`, `label`, `tags`, `params`, and for sets/props `marks` (name -> description); sets also `cams` (must include `establish`) and `street` (true only for the v1/v2 street). Effects may set `"reveals": true` (leaves a hidden character visible) or `"hides": true` (leaves a visible one hidden), not both. `made_for` is free text.
+`id`, `kind`, `version`, `label`, `tags`, `params`, and for sets/props `marks` (name -> description); sets also `cams` (must include `establish`) and `street` (true only for the v1/v2 street). Effects may set `"reveals": true` (leaves a hidden character visible) or `"hides": true` (leaves a visible one hidden), not both.
 
 Param types: `str`, `int`, `float` (optional `min`/`max`), `bool`, `color` (`#rrggbb`), `enum` (`values`); every param has a `default`. `object` exists only for the `street` set (it receives the plan's world layout).
 
@@ -74,7 +74,7 @@ Same look as the street: `env`/`toon` materials, palette colours, chunky shapes,
 
 ## Growing the library
 
-Every video can add assets; the library should end up covering any kind of stickman video (history, explainers, sketches), not only thought experiments.
+Any video can add assets; each one stays generic so later videos can reuse it.
 
 - Add an asset when a story needs a place or object the library lacks. Build it generically: params for anything episode-specific (labels, colours, counts). Never hard-code episode text in a build.
 - Same look as the rest: toon/flat materials from `ctx`, the palette, chunky readable shapes, no textures or downloaded models, outlines like the street's.

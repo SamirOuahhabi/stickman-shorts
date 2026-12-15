@@ -49,8 +49,8 @@ class CliTests(unittest.TestCase):
         self.assertEqual(len(json.loads(r.stdout)), len(e["lines"]))
 
     def test_new_example(self):
-        self.new("--example", "purse-debate")
-        self.assertEqual(self.ep()["slug"], "purse-debate")
+        self.new("--example", "minimal")
+        self.assertEqual(self.ep()["slug"], "minimal")
 
     def test_new_bad_flags(self):
         r = cli("new", self.root, "--cast", "ann:Ann:nopreset")

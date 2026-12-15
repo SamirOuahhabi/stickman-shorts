@@ -673,8 +673,13 @@ def arm_pose(kind, side, j, t, point_dir):
     return sh, el, lift
 
 
+ACTING = dict(talk_arms=1.0, talk_body=1.0, listen_nod=1.0, blink_interval=[2.4, 5.0])  # mirrors STYLE_DEFAULTS["acting"] in config.py
+
+
 def animate(chars, frames, N, FPS, seed, scene, cast=None):
     order = list(chars)
+    act_amt = {**ACTING, **(scene.get("style") or {}).get("acting", {})}  # scene.json carries only the values that differ
+    arms_amt, body_amt, nod_amt, blink_gap = act_amt["talk_arms"], act_amt["talk_body"], act_amt["listen_nod"], act_amt["blink_interval"]
     for ci, cid in enumerate(order):
         c = chars[cid]
         j = c["j"]
@@ -683,8 +688,8 @@ def animate(chars, frames, N, FPS, seed, scene, cast=None):
         faces = [g for g in scene.get("faces", []) if g.get("who") == cid]
         rnd = random.Random(seed * 131 + ci)
         blinks, t = set(), rnd.uniform(1, 3)
-        while t * FPS < N:
-            blinks.update(int(t * FPS) + k for k in range(-1, 3)); t += rnd.uniform(2.4, 5.0)
+        while blink_gap and t * FPS < N:
+            blinks.update(int(t * FPS) + k for k in range(-1, 3)); t += rnd.uniform(*blink_gap)
         ph = 2.1 * ci
         others = [o for k, o in chars.items() if k != cid]
         fs = j["fs"]
@@ -698,6 +703,7 @@ def animate(chars, frames, N, FPS, seed, scene, cast=None):
             lo, hi = max(0, f - 10), min(max(N, 1), f + 10)
             talk = min(1.0, 1.8 * sum(ev(i) for i in range(lo, hi)) / max(1, hi - lo))
             lis = 1 - talk
+            tb, ta = talk * body_amt, talk * arms_amt  # idle acting while talking (0 = still)
             g1 = math.sin(t * 2.1 + ph) * 0.6 + math.sin(t * 3.3 + 2 * ph) * 0.4
             g2 = math.sin(t * 1.6 + 0.7 + ph) * 0.6 + math.sin(t * 4.0 + ph) * 0.4
             act = {}
@@ -705,16 +711,16 @@ def animate(chars, frames, N, FPS, seed, scene, cast=None):
                 w = blend_in(f, g["start"], g["end"], g.get("ramp", 12))
                 if w > 0:
                     act[g["gesture"]] = (w, (f - g["start"]) / max(1, g["end"] - g["start"]))
-            hip_z = HIP_H + 0.008 * math.sin(t * 1.7 + ph) - 0.012 * talk * abs(math.sin(t * 4.5 + ph))
-            spine = [0.04 + talk * (0.05 + 0.04 * g1) + 0.015 * math.sin(t * 0.9 + ph), 0.02 * math.sin(t * 0.7 + ph), talk * 0.06 * g2]
-            nod = lis * 0.14 * max(0, math.sin(t * 0.8 + ph)) ** 10
-            head = [-0.04 + nod + talk * 0.07 * math.sin(t * 3.0 + ph), 0.06 * math.sin(t * 0.6 + ph) + lis * 0.05,
-                    0.08 * math.sin(t * 0.5 + 2 * ph) + talk * 0.06 * g1]
+            hip_z = HIP_H + 0.008 * math.sin(t * 1.7 + ph) - 0.012 * tb * abs(math.sin(t * 4.5 + ph))
+            spine = [0.04 + tb * (0.05 + 0.04 * g1) + 0.015 * math.sin(t * 0.9 + ph), 0.02 * math.sin(t * 0.7 + ph), tb * 0.06 * g2]
+            nod = nod_amt * lis * 0.14 * max(0, math.sin(t * 0.8 + ph)) ** 10
+            head = [-0.04 + nod + tb * 0.07 * math.sin(t * 3.0 + ph), 0.06 * math.sin(t * 0.6 + ph) + lis * 0.05,
+                    0.08 * math.sin(t * 0.5 + 2 * ph) + tb * 0.06 * g1]
             # arms: -X rotation swings forward, +Y takes the right arm outward
-            ra = (-(0.1 + talk * (0.55 + 0.25 * g1)), 0.14 + talk * (0.25 + 0.1 * g2), 0.0)
-            rf = (-(0.12 + talk * (1.05 + 0.35 * g2)), 0.0, 0.0)
-            la = (-(0.06 + talk * 0.3 * max(0, g2)), -(0.12 + talk * 0.12 * max(0, g1)), 0.0)
-            lf = (-(0.15 + talk * 0.8 * max(0, -g1)), 0.0, 0.0)
+            ra = (-(0.1 + ta * (0.55 + 0.25 * g1)), 0.14 + ta * (0.25 + 0.1 * g2), 0.0)
+            rf = (-(0.12 + ta * (1.05 + 0.35 * g2)), 0.0, 0.0)
+            la = (-(0.06 + ta * 0.3 * max(0, g2)), -(0.12 + ta * 0.12 * max(0, g1)), 0.0)
+            lf = (-(0.15 + ta * 0.8 * max(0, -g1)), 0.0, 0.0)
             lift = 0.0
             mouth_e, smile_add = e, 0.0
             if "nod" in act:

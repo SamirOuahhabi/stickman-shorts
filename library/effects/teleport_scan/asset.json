@@ -6,6 +6,5 @@
   "tags": ["sci-fi", "teleport", "travel"],
   "params": {
     "color": { "type": "color", "default": "#5fd3e6", "doc": "colour of the scan ring" }
-  },
-  "made_for": "EP02 The Teleporter Catch"
+  }
 }

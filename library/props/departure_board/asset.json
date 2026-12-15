@@ -6,10 +6,9 @@
   "tags": ["travel", "airport", "sign", "interior"],
   "params": {
     "title": { "type": "str", "default": "DEPARTURES", "doc": "header text" },
-    "rows": { "type": "str", "default": "NEW YORK  7H  BOARDING|PARIS  1H  ON TIME|TOKYO  14H  DELAYED", "doc": "rows separated by '|' (max 5); cells in a row separated by two spaces" },
+    "rows": { "type": "str", "default": "LISBON  2H  BOARDING|PARIS  1H  ON TIME|TOKYO  14H  DELAYED", "doc": "rows separated by '|' (max 5); cells in a row separated by two spaces" },
     "highlight": { "type": "int", "default": 0, "min": 0, "max": 4, "doc": "index of the row drawn in amber" }
   },
   "marks": {},
-  "cams": {},
-  "made_for": "EP02 The Teleporter Catch"
+  "cams": {}
 }

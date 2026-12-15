@@ -4,7 +4,7 @@ import math
 import random
 
 from . import captions, library, shots as shotmod
-from .config import CliError, blocking_track, preset_file, q, resolve_look, uses_sets
+from .config import STYLE_DEFAULTS, CliError, blocking_track, preset_file, q, resolve_look, uses_sets
 
 # footprint of each landmark kind in its own frame: w across the facade, d deep, h tall (metres, scale 1)
 LANDMARK_BOX = {"hospital": (12, 8, 10), "civic": (14, 9, 10.7), "tower": (9, 9, 30), "school": (14, 8, 7), "shop": (10, 6, 4),
@@ -317,7 +317,7 @@ def build_scene(cfg, tl, draft=False, warns=None):
     tr = None
     if v3:
         sets = {"street": "street", **{st["id"]: st["use"] for st in cfg["sets"]}}
-        tr, errs = blocking_track(cfg["blocking"], [c["id"] for c in cast], sets, library.scan()[0], lines, fps)
+        tr, errs = blocking_track(cfg["blocking"], [c["id"] for c in cast], sets, library.scan()[0], lines, fps, preroll=cfg["style"]["shots"]["preroll"])
         if errs:
             raise CliError("blocking is invalid:\n  " + "\n  ".join(errs) + f"\n-> fix with: stickman set {q(str(cfg['root']))} <path>=<value>")
     crowd_n = cfg["crowd"]["count"]
@@ -329,9 +329,9 @@ def build_scene(cfg, tl, draft=False, warns=None):
     try:
         if cfg["shots"] == "auto":
             shots = shotmod.plan_auto(lines, xs, beats, cfg["shot_rules"], fps, frames,
-                                      focus=[ln.get("focus") for ln in cfg["lines"]], seed=cfg["seed"], crowd=bool(crowd))
+                                      focus=[ln.get("focus") for ln in cfg["lines"]], seed=cfg["seed"], crowd=bool(crowd), style=cfg["style"]["shots"])
         else:
-            shots = shotmod.plan_explicit(cfg["shots"], lines, xs, cfg["shot_rules"], fps, frames)
+            shots = shotmod.plan_explicit(cfg["shots"], lines, xs, cfg["shot_rules"], fps, frames, cfg["style"]["shots"])
         if v3:
             shots = shotmod.plan_sets(shots, tr, cfg["shots"] == "auto", round(cfg["shot_rules"]["min_len"] * fps), frames, round(cfg["shot_rules"]["outro"] * fps))
     except ValueError as e:
@@ -356,6 +356,9 @@ def build_scene(cfg, tl, draft=False, warns=None):
         scene.update(sets=[dict(id="street", use="street", origin=[0, 0, 0], params=dict(layout=layout, landmarks=cfg["world"]["landmarks"]))]
                      + [dict(id=st["id"], use=st["use"], origin=[1000 * (k + 1), 0, 0], params=st["params"]) for k, st in enumerate(cfg["sets"])],
                      blocking=tr.entries, visibility={c: ks for c in tr.ids if (ks := tr.scale_keys(c))})
+    acting = {k: v for k, v in cfg["style"]["acting"].items() if v != STYLE_DEFAULTS["acting"][k]}
+    if acting:  # only what differs from the engine's built-in defaults, so scenes without a style block are unchanged
+        scene["style"] = dict(acting=acting)
     if v2:
         scene.update(crowd=crowd, crowd_actions=cacts, world_keys=build_world_keys(cfg, lines))
         if cfg["narrator"]:

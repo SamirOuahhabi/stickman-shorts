@@ -6,7 +6,7 @@ with start/end plus type, on, listener, target.
 import math
 import random
 
-from .config import NARRATOR, STREET_ONLY, parse_cue
+from .config import NARRATOR, STREET_ONLY, STYLE_DEFAULTS, parse_cue
 
 
 def listener_of(on, xs):
@@ -118,7 +118,7 @@ def _split_long(shots, max_len, cycle):
         out += [dict(s, start=edges[j], end=edges[j + 1] - 1, type=t) for j, t in enumerate(seq)]
     for i in range(1, len(out)):  # splitting can leave a twin neighbour: move that b-roll shot to another cycle type
         s, nxt = out[i], out[i + 1] if i + 1 < len(out) else None
-        if s.get("_nar") and s["type"] in cycle and key(out[i - 1]) == key(s):
+        if s.get("_nar") and s["type"] in cycle and len(cycle) > 1 and key(out[i - 1]) == key(s):
             opts = [cycle[(cycle.index(s["type"]) + d) % len(cycle)] for d in range(1, len(cycle))]
             s["type"] = next((t for t in opts if not (nxt and (t, None, None) == key(nxt))), opts[0])
     return out
@@ -152,22 +152,23 @@ def _narrator_opener(k, focus, xs, beats, crowd, rot, ptr, prev, rng):
     return op
 
 
-def plan_auto(lines, xs, beats, rules, fps, frames, focus=None, seed=0, crowd=False):
+def plan_auto(lines, xs, beats, rules, fps, frames, focus=None, seed=0, crowd=False, style=None):
     """lines: timeline lines; xs: {cast id: x}; beats: raw beats; returns the shots list.
 
     Narrator lines (who == "narrator") are b-roll: `focus` (per-line list of hints or None), `seed` (rotation)
-    and `crowd` (is there a crowd to show) decide their shots (SPEC 9.3)."""
+    and `crowd` (is there a crowd to show) decide their shots (SPEC 9.3). `style` is the resolved style.shots block."""
+    style = style or STYLE_DEFAULTS["shots"]
     min_len, max_len = round(rules["min_len"] * fps), round(rules["max_len"] * fps)
     outro_f = round(rules["outro"] * fps)
-    lead = round(0.12 * fps)
+    lead = round(style["preroll"] * fps)
     single = len(xs) < 2
-    outro_start = max(frames - outro_f, 1)
+    outro_start = max(frames - outro_f, 1) if style["outro"] else frames
     sc = 0
     first_cut = lines[0]["start"] + round(rules["establishing"] * fps)
     nar_first = lines[0]["who"] == NARRATOR and (not focus or focus[0] in (None, "town"))  # focus "town" is overhead anyway
-    shots = [dict(_shot(0, max(first_cut, min_len) - 1, "overhead" if nar_first else "wide"), _nar=nar_first)]
-    avail = ["overhead", "wide"] + (["crowd"] if crowd else []) + (["two"] if len(xs) >= 2 else [])
-    cycle = [t for t in ("crowd", "wide", "overhead", "two") if t in avail]
+    shots = [dict(_shot(0, max(first_cut, min_len) - 1, "overhead" if nar_first else style["opener"]), _nar=nar_first)]
+    avail = [t for t in ("overhead", "wide") + (("crowd",) if crowd else ()) + (("two",) if len(xs) >= 2 else ()) if t in style["broll"]]
+    cycle = [t for t in style["broll"] if t in avail]
     rng = random.Random(seed)
     rot, ptr = rng.sample(avail, len(avail)), [0]
     cuts = [max(first_cut, min_len)]
@@ -193,7 +194,7 @@ def plan_auto(lines, xs, beats, rules, fps, frames, focus=None, seed=0, crowd=Fa
                     shots.append(dict(_shot(edges[j], edges[j + 1] - 1, t, on=on, listener=listener_of(on, xs) if t == "cu" else None, target=tgt), _nar=True))
             continue
         lis = listener_of(who, xs)
-        open_two = not single and (k + 1) % 3 == 0 and spoken < max_len
+        open_two = not single and style["two_every"] > 0 and (k + 1) % style["two_every"] == 0 and spoken < max_len
         types, idx0 = [], sc
         for j in range(n):
             if single:  # one person: alternate close-up and full-body so no shot outlives max_len
@@ -204,15 +205,15 @@ def plan_auto(lines, xs, beats, rules, fps, frames, focus=None, seed=0, crowd=Fa
             if j == n - 1 and n > 1:
                 t = "cu"
             elif j == 0:
-                t = "two" if open_two else "ots"
+                t = "two" if open_two else style["speaker_first"]
             elif rules["reactions"] and n >= 3 and j == n // 2 and lis:
                 t = "react"
             else:
-                t = "ots" if types[-1] == "cu" else "cu"
+                t = style["speaker_first"] if types[-1] == "cu" else "cu"
             types.append(t)
         if "react" in types:  # reaction cutaways stay short; the next segment absorbs the rest
             j = types.index("react")
-            edges[j + 1] = min(edges[j + 1], edges[j] + round(2.2 * fps))
+            edges[j + 1] = min(edges[j + 1], edges[j] + round(style["react_cap"] * fps))
         for j, t in enumerate(types):
             if edges[j + 1] > edges[j]:
                 shots.append(_shot(edges[j], edges[j + 1] - 1, t, on=lis if t == "react" else (None if t == "two" else who),
@@ -232,7 +233,7 @@ def plan_auto(lines, xs, beats, rules, fps, frames, focus=None, seed=0, crowd=Fa
         w = by_line[(ln_i, tgt)]
         w[0], w[1] = min(w[0], a), max(w[1], e)
     forced = set()
-    for (ln_i, tgt), (a, e) in sorted(by_line.items()):
+    for (ln_i, tgt), (a, e) in sorted(by_line.items()) if style["landmark_beats"] else ():
         ln = lines[ln_i - 1]
         first = next((s for s in shots if s["start"] >= cuts[ln_i - 1] and s["type"] != "wide"), None)
         if (ln_i - 1, tgt) in forced and first and first["start"] <= e and first["end"] >= a:
@@ -255,22 +256,28 @@ def plan_auto(lines, xs, beats, rules, fps, frames, focus=None, seed=0, crowd=Fa
     shots = [s for s in shots if s["start"] < outro_start]
     if shots[-1]["end"] >= outro_start:
         shots[-1]["end"] = outro_start - 1
-    shots.append(_shot(outro_start, frames - 1, "outro"))
-    shots = _split_long(_fix(shots, frames, min_len, outro_start, round(2.2 * fps) + 1), max_len, cycle)
+    if style["outro"]:
+        shots.append(_shot(outro_start, frames - 1, "outro"))
+    shots = _split_long(_fix(shots, frames, min_len, outro_start, round(style["react_cap"] * fps) + 1), max_len, cycle)
     return _finish(shots, frames, min_len, outro_f)
 
 
-def plan_explicit(spec, lines, xs, rules, fps, frames):
-    """spec: list of {at, type, on, target, lens, fstop}. Adds the establishing wide at 0 unless given."""
+def plan_explicit(spec, lines, xs, rules, fps, frames, style=None):
+    """spec: list of {at, type, on, target, lens, fstop}. Adds the establishing wide at 0 unless given (style.shots.explicit_opener
+    false: the first listed shot starts at 0 instead)."""
+    style = style or STYLE_DEFAULTS["shots"]
     items = []
     for i, s in enumerate(spec):
-        f = max(parse_cue(s["at"], lines, fps), 0)
+        f = max(parse_cue(s["at"], lines, fps, style["preroll"]), 0)
         if f > frames - 1:
             raise ValueError(f"shots[{i}].at: cue {s['at']!r} is past the end of the video ({frames / fps:.1f} s)")
         items.append((f, s))
     items.sort(key=lambda x: x[0])
     if items[0][0] != 0:
-        items.insert(0, (0, dict(type="wide")))
+        if style["explicit_opener"]:
+            items.insert(0, (0, dict(type="wide")))
+        else:
+            items[0] = (0, items[0][1])
     shots = []
     for i, (start, s) in enumerate(items):
         end = (items[i + 1][0] - 1) if i + 1 < len(items) else frames - 1
@@ -292,7 +299,7 @@ def plan_sets(shots, tr, auto, min_len, frames, outro_f):
     land in another set into set shots; an explicit shot of a street-only type in another set is a ValueError."""
     cut_min = max(1, round(min_len * 0.375))  # an inserted set cut wins over the shot it interrupts unless it would be shorter than ~0.6 s
     if auto and tr.arrivals:
-        outro_start = shots[-1]["start"]
+        outro_start = shots[-1]["start"] if shots[-1]["type"] == "outro" else frames
         for f, st in sorted(set(tr.arrivals)):
             f = 0 if f < min_len else f  # a shorter establishing shot would break min_len
             b = min(f + min_len - 1, outro_start - 1)

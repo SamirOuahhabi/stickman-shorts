@@ -1,19 +1,20 @@
 # stickman-shorts
 
-Turn a topic into an animated 3D toon stickman dialogue video, as a Claude Code skill. Claude writes the script, ElevenLabs voices each line, Blender (EEVEE) renders a low-poly street with puffy cel-shaded stickmen, and ffmpeg grades, captions and mixes the result into an MP4 cut like a real short: wide shots, over-the-shoulder, close-ups, reactions. Vertical 9:16, horizontal 16:9 or square.
+A render engine for animated 3D toon stickman videos, packaged as a Claude Code skill. It takes a scene file (`episode.json`: cast, lines, beats, shots, blocking, style) and one audio clip per line, and produces a captioned MP4. ElevenLabs can voice each line, Blender (EEVEE) renders puffy cel-shaded stickmen on a low-poly street or in library sets, and ffmpeg grades, captions and mixes the result. Vertical 9:16, horizontal 16:9 or square.
 
-Two formats:
-- **Dialogue**: 1 to 3 characters talk on screen (the reference is `examples/purse-debate`).
-- **Narrated thought experiment** (v2): an off-screen narrator walks through a "In this town, …" / "In a world where …" / "You have X but …" scenario over a small town full of extras. A crowd of up to 30 townspeople cheers, shrugs, gathers or walks off, the sky moves from afternoon to dusk, buildings grow, and on-screen cards (`DAY 1` stamp, `YEAR 3` tag, a counter falling from 1,000 to 12) mark the passing of time. The reference is `examples/this-town`.
+The engine executes what the file says. It has defaults for everything it decides by itself (shot planning, caption layout, acting), and each of them is a named parameter in the optional `style` block. What to write and how it should feel is up to whoever supplies the file.
 
-The companion skill [stickman-hooks](https://github.com/SamirOuahhabi/stickman-hooks) writes thought-experiment scripts and compiles them into an `episode.json` for this pipeline.
+What a file can contain:
+- **On-screen cast**: 1 to 3 characters who talk, gesture and react.
+- **Narration, extras, cards, world changes** (v2): an off-screen narrator, a crowd of up to 30 extras that acts on cue (cheer, gather, scatter, ...), light changes from afternoon to dusk, and on-screen cards (stamp, banner, corner tag, counting number).
+- **Places and blocking** (v3): sets from the asset library, characters placed, walking, sitting and effects at cues.
 
 ![demo](docs/demo.gif)
 
 ## Quick start
 
 **A. Give `START.md` to Claude Code (the main path).**
-Put [START.md](START.md) in an empty folder, open Claude Code there and say **start**. Claude installs the skill, checks your tools, asks a couple of choices ("Quick start" decides everything for you), shows the script and the voice cost for approval, then renders.
+Put [START.md](START.md) in an empty folder, open Claude Code there and say **start**. Claude installs the skill and checks your tools, then waits for a story or scene file. It shows the voice cost for approval before spending credits, then renders.
 
 **B. Install the skill manually.**
 
@@ -21,7 +22,7 @@ Put [START.md](START.md) in an empty folder, open Claude Code there and say **st
 git clone https://github.com/SamirOuahhabi/stickman-shorts ~/.claude/skills/stickman-shorts
 ```
 
-Then ask Claude: "make a stickman short about ...".
+Then hand Claude a scene file or story and ask it to build the video.
 
 ## Requirements
 
@@ -35,7 +36,7 @@ Check your machine with `bin/stickman doctor`; it prints an install hint for any
 
 ## What you can customize
 
-Everything lives in one `episode.json` ([full reference](docs/CONFIG.md)). Ask Claude for a change in plain words, or use `stickman set`.
+Everything lives in one `episode.json` ([full reference](docs/CONFIG.md)). Edit the file, or use `stickman set`.
 
 | what | options |
 |---|---|
@@ -49,7 +50,8 @@ Everything lives in one `episode.json` ([full reference](docs/CONFIG.md)). Ask C
 | World beats (v2) | `{"world": {"time": "dusk"}}` crossfades the light and sky over a span of a line; street lamps glow at dusk |
 | Cards (v2) | `cards`: `stamp`, `banner`, `corner`, `counter`. Mux-only: editing cards never needs a re-render |
 | Beats: gestures | `raise_arm`, `point`, `shrug`, `hand_on_heart`, `cross_arms`, `wave`, `laugh`, `nod` |
-| Beats: faces and props | `face` (`brow`, `eyes`, `smile`); a landmark that grows or shrinks as the argument escalates |
+| Beats: faces and props | `face` (`brow`, `eyes`, `smile`); a landmark that grows or shrinks over a span of a line |
+| Style (`style` block) | shot planner rules, caption font and margins, title card, card anchors, thumbnail frame, idle acting amounts, blink interval, ducking; defaults reproduce the built-in behaviour |
 | Shots | automatic (`wide`, `two`, `ots`, `cu`, `react`, `landmark`, `landmark_wide`, `outro`, and for v2 `crowd` and `overhead`, the model-town view) or your own list |
 | Caption styles | `pop`, `clean`, `karaoke` |
 | Grades | `warm-film`, `clean`, `punchy` |
@@ -62,7 +64,7 @@ Everything lives in one `episode.json` ([full reference](docs/CONFIG.md)). Ask C
 
 | command | does |
 |---|---|
-| `new <dir>` | scaffold an episode (`--example`, `--title`, `--format`, `--cast id:Name:preset[:voice_id]`, `--time`, `--left`/`--right kind:LABEL`, `--captions`, `--grade`, `--ambience`, `--narrator`, `--narrator-voice ID`, `--crowd N`, `--force`); `--example` takes `purse-debate` or `this-town` |
+| `new <dir>` | scaffold an episode (`--example`, `--title`, `--format`, `--cast id:Name:preset[:voice_id]`, `--time`, `--left`/`--right kind:LABEL`, `--captions`, `--grade`, `--ambience`, `--narrator`, `--narrator-voice ID`, `--crowd N`, `--force`); `--example` takes `minimal` |
 | `presets [characters\|worlds\|styles] [--json]` | list preset ids and labels |
 | `set <dir> path=value ...` | edit `episode.json` in place; validated, reverted on error |
 | `lines <dir> [--changed] [--json]` | per-line status: `ok`, `missing` or `stale` audio, plus character counts |
@@ -72,7 +74,7 @@ Everything lives in one `episode.json` ([full reference](docs/CONFIG.md)). Ask C
 | `stills <dir> [--draft]` | one still per shot and a contact sheet `build/sheet.png` |
 | `render <dir> [--draft] [--frames A-B]` | render PNG frames (all, or a range) |
 | `mux <dir> [--draft]` | frames and audio to `out/<slug>.mp4` (draft: `out/<slug>_draft.mp4`) |
-| `thumb <dir> [--frame N]` | `out/<slug>_thumb.png` with the title |
+| `thumb <dir> [--frame N \| --at CUE]` | `out/<slug>_thumb.png` with the title (frame from `--frame`, `--at`, `style.thumb.at`, else the widest mouth in the first close-up) |
 | `strip <dir> --from A --to B [--every K]` | 12-frame motion strip of rendered frames |
 | `all <dir> [--draft]` | prep, plan, render, mux |
 | `doctor` | check Python, ffmpeg, libass, Blender and a headless EEVEE render |
@@ -95,12 +97,12 @@ $S render my-short --draft && $S mux my-short --draft
 $S render my-short && $S mux my-short               # final: my-short/out/my-short.mp4
 ```
 
-Edit `my-short/episode.json` to add lines (the scaffold has 4 placeholder lines; `set` cannot append), beats and shots. Try the reference episodes with `$S new demo --example purse-debate` (dialogue) or `$S new town --example this-town` (narrated).
+Edit `my-short/episode.json` to add lines (the scaffold has 4 placeholder lines; `set` cannot append), beats and shots. Try the small example with `$S new demo --example minimal`.
 
-### Narrated shorts
+### Narrator, crowd and cards
 
 ```bash
-$S new town --title "In This Town" --narrator --narrator-voice <voice_id> --crowd 14 --left bank:BANK --right factory:WORK
+$S new town --title "Town" --narrator --narrator-voice <voice_id> --crowd 14 --left bank:BANK --right factory:WORK
 ```
 
 The scaffold has a narrator and two cast members; narrator lines alternate with cast lines in the placeholder script (`set` cannot append lines, so edit the file). Add crowd and world beats and cards by hand (see [docs/CONFIG.md](docs/CONFIG.md)); `stickman stills` then shows the overhead, crowd and landmark shots. Card edits need only `stickman mux`.
@@ -110,16 +112,14 @@ The scaffold has a narrator and two cast members; narrator lines alternate with 
 Episodes can leave the street. A **set** is a place from the asset library (`library/sets`: `street`, `teleporter_hall`, `airport_gate`, `plane_cabin`); **blocking** says who is where and doing what: `place` (a cut to a mark, or `null` to hide), `walk`, `pose` `sit`/`stand`, and `effect` (`teleport_scan`, `teleport_out`, `teleport_in`). Everything is optional: an episode without `world.sets`, `blocking` or set shots renders as before.
 
 ```json
-"world": { "sets": { "london": { "use": "teleporter_hall", "params": { "backdrop": "civic", "label": "LONDON" } },
-                     "gate":   { "use": "airport_gate" } } },
+"world": { "sets": { "gate": { "use": "airport_gate", "params": { "board_rows": "GATE A  7H  BOARDING|GATE B  9H  ON TIME" } } } },
 "blocking": [
-  { "at": "line:2",     "place": { "zoe": "london.booth_front" } },
-  { "at": "line:2+10%", "walk": { "zoe": "london.booth_inside" }, "dur": 1.4 },
-  { "at": "line:2+45%", "effect": "teleport_out", "on": "zoe", "dur": 0.9 },
-  { "at": "line:3",     "place": { "zoe": "gate.window" }, "effect": "teleport_in", "on": "zoe", "dur": 0.9 }
+  { "at": "line:1",     "place": { "ann": "gate.board", "bob": "gate.seat_1" }, "pose": { "bob": "sit" } },
+  { "at": "line:2",     "walk": { "ann": "gate.window" }, "dur": 2.0 },
+  { "at": "line:3",     "effect": "teleport_scan", "on": "ann", "dur": 1.2 }
 ],
-"shots": [ { "at": "line:2", "type": "set", "set": "london", "cam": "booth" },
-           { "at": "line:3", "type": "set", "set": "gate" } ]
+"shots": [ { "at": "line:1", "type": "set", "set": "gate", "cam": "establish" },
+           { "at": "line:2", "type": "set", "set": "gate", "cam": "board" } ]
 ```
 
 Library CLI (details in [docs/LIBRARY.md](docs/LIBRARY.md)):
@@ -132,15 +132,14 @@ $S library preview my_set [--params '{...}'] [--cam name] [--out f.png]
 $S library check                                     # validate every asset
 ```
 
-The library grows with every video: a place or object the story needs and the library lacks becomes a new generic asset that later videos reuse, without touching the engine. Private assets can live outside the repo via `STICKMAN_LIBRARY_PATH`. Field rules: [docs/CONFIG.md](docs/CONFIG.md#v3-sets-and-blocking).
+A place or object the library lacks can be added as a new generic asset that later videos reuse, without touching the engine. Private assets can live outside the repo via `STICKMAN_LIBRARY_PATH`. Field rules: [docs/CONFIG.md](docs/CONFIG.md#v3-sets-and-blocking).
 
 ## How it works
 
 ```text
-topic
-  |  Claude writes the script        episode.json (+ script.md)
+scene file                          episode.json
   v
-script -> voices    ElevenLabs, one clip per line   audio/NN.mp3     (stickman fetch)
+voices      ElevenLabs, one clip per line   audio/NN.mp3     (stickman fetch)
   v
 prep     trim silence, join clips, lip-sync envelopes   build/dialogue.wav, timeline.json
   v
@@ -166,7 +165,7 @@ python3 -m unittest discover -s tests
 ```
 
 ```text
-SKILL.md                 Claude's workflow
+SKILL.md                 operator manual for Claude
 START.md                 one-file bootstrap
 SPEC.md                  technical spec
 bin/stickman             CLI entry
@@ -174,8 +173,7 @@ stickman_shorts/         CLI: config, audio, captions, shots, plan, media
 blender/engine.py        runs inside Blender: builds, animates and renders the scene
 library/                 sets, props, effects (asset.json + build.py/effect.py)
 presets/                 characters, worlds, styles
-examples/purse-debate/   reference dialogue episode
-examples/this-town/      reference narrated episode (narrator, crowd, cards, world beats)
+examples/minimal/        small example episode (two people, one set, a walk)
 docs/                    CONFIG.md, LIBRARY.md, ELEVENLABS.md, LESSONS.md
 tests/                   unittest suites
 ```

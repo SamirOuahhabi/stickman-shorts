@@ -144,7 +144,7 @@ def cmd_presets(a):
                     out(f"  {grp[:-1]:<9}{i:<15}{label}")
 
 
-SECTIONS = ("world", "captions", "audio", "grade", "render", "shot_rules", "narrator")
+SECTIONS = ("world", "captions", "audio", "grade", "render", "shot_rules", "narrator", "style")
 
 
 def parse_path(path):
@@ -161,6 +161,7 @@ def may_create(keys):
     """Intermediate objects `set` may create; anything else missing is treated as a typo."""
     return (len(keys) == 1 and keys[0] in SECTIONS or keys in (["world", "palette"], ["captions", "colors"], ["world", "landmarks"])
             or keys in (["world", "crowd"], ["narrator", "voice"])
+            or keys[0] == "style" and (len(keys) == 2 or keys[1:3] in (["captions", "margin_bottom"], ["captions", "card_anchors"]) and len(keys) <= 4)
             or len(keys) == 3 and keys[0] == "cast" and keys[2] in ("look", "voice")
             or len(keys) == 3 and keys[:2] == ["world", "landmarks"] and keys[2] in ("left", "right"))
 
@@ -404,7 +405,7 @@ def cmd_mux(a):
 def cmd_thumb(a):
     cfg = config.resolve(a.dir)
     scene = ensure_plan(cfg, ensure_prep(cfg))
-    path, frame = media.thumb(cfg, scene, a.frame)
+    path, frame = media.thumb(cfg, scene, a.frame, a.at)
     out(f"thumb: {path} (frame {frame})")
 
 
@@ -542,7 +543,7 @@ def cmd_library_preview(a):
     try:
         given = json.loads(a.params) if a.params else {}
     except json.JSONDecodeError as e:
-        raise CliError(f"--params is not valid JSON ({e}) -> e.g. --params '{{\"label\": \"LONDON\"}}'")
+        raise CliError(f"--params is not valid JSON ({e}) -> e.g. --params '{{\"label\": \"NORTH\"}}'")
     params, errs = library.resolve_params(info["meta"], given)
     if errs:
         raise CliError("bad --params:\n  " + "\n  ".join(errs))
@@ -632,8 +633,9 @@ def build_parser():
     p.add_argument("--frames", metavar="A-B")
     p = add("mux", cmd_mux, "frames + audio -> mp4 (--draft: out/<slug>_draft.mp4 from draft frames)")
     p.add_argument("--draft", action="store_true")
-    p = add("thumb", cmd_thumb, "thumbnail with the title")
+    p = add("thumb", cmd_thumb, "thumbnail with the title (frame: --frame N, or --at <cue>, else style.thumb.at, else the widest mouth in the first close-up)")
     p.add_argument("--frame", type=int)
+    p.add_argument("--at", metavar="CUE", type=lambda v: float(v) if re.fullmatch(r"\d+(\.\d+)?", v) else v, help='cue: seconds, "line:N", "line:N+40%%", "line:N+1.5s"')
     p = add("strip", cmd_strip, "12-frame motion strip")
     p.add_argument("--from", dest="start", type=int, required=True)
     p.add_argument("--to", type=int, required=True)

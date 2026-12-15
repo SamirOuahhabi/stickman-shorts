@@ -63,7 +63,7 @@
    },
    "right": {
     "kind": "factory",
-    "label": "WORK",
+    "label": "WORKS",
     "color": "#a9553f"
    }
   },
@@ -926,21 +926,21 @@
   {
    "index": 1,
    "who": "narrator",
-   "text": "In this town, everyone gets paid the same.",
+   "text": "A small town, early morning.",
    "start": 4,
    "end": 120
   },
   {
    "index": 2,
    "who": "mayor",
-   "text": "Equal pay. Equal town.",
+   "text": "Welcome, everyone.",
    "start": 140,
    "end": 205
   },
   {
    "index": 3,
    "who": "narrator",
-   "text": "By dusk, nobody went to work.",
+   "text": "By dusk the street is empty.",
    "start": 210,
    "end": 238
   }

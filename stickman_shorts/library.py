@@ -104,8 +104,6 @@ def validate_meta(meta, kind, dirname):
             errs.append(f"{flag} is a boolean and only for effects")
     if meta.get("reveals") and meta.get("hides"):
         errs.append("an effect cannot both reveal and hide (set only one of reveals/hides)")
-    if "made_for" in meta and not isinstance(meta["made_for"], str):
-        errs.append("made_for must be a string")
     return errs
 
 
@@ -236,7 +234,6 @@ def scaffold(kind, aid, label=None, root=None):
     meta = dict(id=aid, kind=kind, version=1, label=label, tags=[], params=PARAMS[kind])
     if kind == "set":
         meta.update(marks={"spot": "centre of the floor, facing the camera"}, cams={"establish": "wide view of the whole set"}, street=False)
-    meta["made_for"] = ""
     d.mkdir(parents=True)
     (d / "asset.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     (d / fname).write_text({"set": SET_PY, "prop": PROP_PY, "effect": EFFECT_PY}[kind].format(label=label, id=aid), encoding="utf-8")

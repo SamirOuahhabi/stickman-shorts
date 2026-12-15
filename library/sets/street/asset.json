@@ -16,6 +16,5 @@
   "cams": {
     "establish": "wide view of the street, the v2 'wide' framing for a cast centred at x = 0"
   },
-  "street": true,
-  "made_for": "v1 street"
+  "street": true
 }

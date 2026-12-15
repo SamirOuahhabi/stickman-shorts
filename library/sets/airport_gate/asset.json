@@ -6,7 +6,7 @@
   "tags": ["travel", "airport", "interior"],
   "params": {
     "board_title": { "type": "str", "default": "DEPARTURES", "doc": "departure board header (departure_board.title)" },
-    "board_rows": { "type": "str", "default": "NEW YORK  7H  BOARDING|PARIS  1H  ON TIME|TOKYO  14H  DELAYED", "doc": "board rows separated by '|' (departure_board.rows)" },
+    "board_rows": { "type": "str", "default": "LISBON  2H  BOARDING|PARIS  1H  ON TIME|TOKYO  14H  DELAYED", "doc": "board rows separated by '|' (departure_board.rows)" },
     "highlight": { "type": "int", "default": 0, "min": 0, "max": 4, "doc": "board row drawn in amber (departure_board.highlight)" },
     "passengers": { "type": "int", "default": 4, "min": 0, "max": 8, "doc": "static extras: seated on free seats first, then standing" },
     "livery": { "type": "color", "default": "#2f6fd0", "doc": "airliner tail/engine colour" },
@@ -22,6 +22,5 @@
     "establish": "wide view: seats, the board and the airliner through the window",
     "board": "medium on a person at the board mark, board readable above them",
     "window": "over-the-shoulder from behind a person at the window mark, towards the plane"
-  },
-  "made_for": "EP02 The Teleporter Catch"
+  }
 }

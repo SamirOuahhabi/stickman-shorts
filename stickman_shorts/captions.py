@@ -9,19 +9,22 @@ import re
 import shutil
 import subprocess
 
-from .config import CliError, parse_cue, preset_file, q
-
-TITLE_ACCENT = "&H0040D0FF&"  # ASS is BGR: warm orange-yellow
+from .config import STYLE_DEFAULTS, CliError, parse_cue, preset_file, q
 
 
-@functools.lru_cache(maxsize=1)
-def font():
-    """Liberation Sans if fontconfig has it, else whatever fontconfig substitutes, else a platform default."""
+@functools.lru_cache(maxsize=None)
+def font(family=STYLE_DEFAULTS["captions"]["font"]):
+    """`family` if fontconfig has it, else whatever fontconfig substitutes, else a platform default."""
     if shutil.which("fc-match"):
-        r = subprocess.run(["fc-match", "-f", "%{family}", "Liberation Sans"], capture_output=True, text=True)
+        r = subprocess.run(["fc-match", "-f", "%{family}", family], capture_output=True, text=True)
         if r.returncode == 0 and r.stdout.strip():
             return r.stdout.split(",")[0].strip()
-    return "Helvetica" if platform.system() == "Darwin" else "Liberation Sans"
+    return "Helvetica" if platform.system() == "Darwin" else family
+
+
+def style_of(cfg):
+    """The resolved style.captions block (defaults when a hand-built cfg has none)."""
+    return (cfg.get("style") or STYLE_DEFAULTS)["captions"]
 
 
 def esc(text):
@@ -68,8 +71,6 @@ def timed_chunks(line, cap, fps):
     return out
 
 
-CARD_Y = dict(stamp=dict(top=0.12, center=0.38, bottom=0.56), banner=dict(top=0.14, center=0.36, bottom=0.56),
-              corner=dict(top=0.03, center=0.36, bottom=0.56), counter=dict(top=0.12, center=0.38, bottom=0.56))  # fractions of H
 CHAR_W = 0.58  # average glyph width / font size for the bold sans
 
 
@@ -77,7 +78,7 @@ def card_windows(cfg, tl):
     """[(card index, card, start frame, end frame)] with cues resolved on the timeline; overlapping non-corner cards are an error."""
     styles, fps, out = preset_file("styles")["cards"], tl["fps"], []
     for i, cd in enumerate(cfg["cards"]):
-        a = max(0, parse_cue(cd["at"], tl["lines"], fps))
+        a = max(0, parse_cue(cd["at"], tl["lines"], fps, (cfg.get("style") or STYLE_DEFAULTS)["shots"]["preroll"]))
         if a >= tl["frames"]:
             raise CliError(f"cards[{i}] starts after the end ({tl['frames'] / fps:.1f} s) -> stickman set {q(str(cfg['root']))} 'cards[{i}].at=<cue>'")
         out.append((i, cd, a, min(tl["frames"], a + max(2, round(cd.get("dur", styles[cd["style"]]["dur"]) * fps)))))
@@ -111,10 +112,11 @@ def card_events(cfg, tl, windows):
     """(style lines, event lines) for the cards (mux-only, SPEC 9.4); all on Layer 2 above the captions."""
     W, H, fps = cfg["width"], cfg["height"], tl["fps"]
     k, styles = min(W, H) / 1080, preset_file("styles")["cards"]
+    anchors, fam = style_of(cfg)["card_anchors"], style_of(cfg)["font"]  # card_anchors: fractions of H
     ev = []
     for i, cd, a, e in windows:
         st, sp = cd["style"], styles[cd["style"]]
-        y = round(H * CARD_Y[st][cd.get("pos", sp["pos"])])
+        y = round(H * anchors[st][cd.get("pos", sp["pos"])])
         txt = esc(cd.get("text", ""))
         t0, t1 = ts(a / fps), ts(e / fps)
         name = "Card" + st.capitalize()
@@ -137,7 +139,7 @@ def card_events(cfg, tl, windows):
                 ev.append(f"Dialogue: 2,{ts(f / fps)},{ts(min(f + 2, e) / fps)},{name},,0,0,0,,{{\\an5\\q2\\fs{fs}\\pos({W // 2},{y})\\c{col}}}{fmt_counter(cd, v)}")
 
     def fx(name, sp, align, bs=1, outline=0, outc="&H00000000"):  # BorderStyle 3 draws a box in the outline colour
-        return (f"Style: {name},{font()},{round(sp['size'] * k)},{ass_color(sp['fill'])},&H00FFFFFF,{outc},&H64000000,1,0,0,0,100,100,1,0,"
+        return (f"Style: {name},{font(fam)},{round(sp['size'] * k)},{ass_color(sp['fill'])},&H00FFFFFF,{outc},&H64000000,1,0,0,0,100,100,1,0,"
                 f"{bs},{outline},0,{align},0,0,0,1")
 
     sty = [fx("CardStamp", styles["stamp"], 5, outline=round(styles["stamp"]["outline"] * k)),
@@ -153,21 +155,24 @@ def build(cfg, tl):
     style = preset_file("styles")["captions"][cap["style"]]
     W, H = cfg["width"], cfg["height"]
     k = min(W, H) / 1080  # style sizes are specified for a 1080 px short side
-    margin_v = {"vertical": 600, "horizontal": 150, "square": 200}[cfg["format"]]
+    sty = style_of(cfg)
+    fam = font(sty["font"])
+    margin_v = sty["margin_bottom"][cfg["format"]]
     colors = {cid: ass_color(c) for cid, c in cap["colors"].items()}
     ev, warn = [], []
     windows = card_windows(cfg, tl) if cfg["cards"] else []
-    title_end = 3.2
+    title_end = sty["title_dur"]
     first = min((a / fps for _, c, a, _ in windows if c["style"] != "corner"), default=None)
     if first is not None and first < title_end:  # a card in the title window: the title makes room for it
         title_end = first - 0.1
         warn.append(f"title ends at {max(title_end, 0):.1f}s because a card starts at {first:.1f}s" if title_end >= 0.8
                     else f"title skipped: a card starts at {first:.1f}s, too soon to show it -> move the card later with: stickman set {q(str(cfg['root']))} 'cards[N].at=<cue>'")
     if cap["title"] and title_end >= 0.8:
-        words = esc(cfg["title"]).upper().split()
-        mid = (len(words) + 1) // 2
+        words = (esc(cfg["title"]).upper() if sty["title_case"] == "upper" else esc(cfg["title"])).split()
+        mid = (len(words) + 1) // 2 if sty["title_split"] else len(words)
         top, bot = " ".join(words[:mid]), " ".join(words[mid:])
-        txt = top + (f"\\N{{\\c{TITLE_ACCENT}}}{bot}" if bot else "")
+        accent = f"{{\\c{ass_color(sty['title_accent'])}&}}" if sty["title_accent"] else ""
+        txt = top + (f"\\N{accent}{bot}" if bot else "")
         ev.append(f"Dialogue: 1,{ts(0)},{ts(title_end)},Title,,0,0,0,,{{\\fad(150,300)}}{txt}")
     for ln in tl["lines"]:
         chs = timed_chunks(ln, cap, fps)
@@ -192,8 +197,8 @@ WrapStyle: 0
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cap,{font()},{round(style['size'] * k)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,1,0,0,0,100,100,1,0,1,{round(style['outline'] * k)},{round(style['shadow'] * k)},2,{round(80 * k)},{round(80 * k)},{margin_v},1
-Style: Title,{font()},{round(96 * k)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,1,0,0,0,100,100,2,0,1,{round(8 * k)},{round(4 * k)},8,{round(60 * k)},{round(60 * k)},{round(190 * k)},1
+Style: Cap,{fam},{round(style['size'] * k)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,1,0,0,0,100,100,1,0,1,{round(style['outline'] * k)},{round(style['shadow'] * k)},2,{round(80 * k)},{round(80 * k)},{margin_v},1
+Style: Title,{fam},{round(96 * k)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,1,0,0,0,100,100,2,0,1,{round(8 * k)},{round(4 * k)},8,{round(60 * k)},{round(60 * k)},{round(190 * k)},1
 {chr(10).join(card_sty)}{chr(10) if card_sty else ""}
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text

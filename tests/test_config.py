@@ -13,7 +13,7 @@ class ConfigTests(unittest.TestCase):
         return config.validate(raw)
 
     def test_example_valid(self):
-        raw = json.loads((REPO / "examples/purse-debate/episode.json").read_text())
+        raw = json.loads((REPO / "examples/minimal/episode.json").read_text())
         self.assertEqual(self.errs(raw), [])
 
     def test_presets_resolve_to_full_looks(self):

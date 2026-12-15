@@ -28,6 +28,7 @@ Defaults and ranges below come from `stickman_shorts/config.py` and `presets/*.j
 | `audio` | object | see below | |
 | `grade` | object | `{"preset": "warm-film"}` | |
 | `render` | object | see below | |
+| `style` | object | see [style](#style) | taste parameters of the engine's own choices; every default equals the built-in behaviour |
 
 ## world
 
@@ -45,7 +46,7 @@ Landmarks sit at the two ends of the street. Giving only `left` keeps the defaul
 | landmark field | type | default | allowed |
 |---|---|---|---|
 | `kind` | string | required if the side is given | `hospital`, `civic`, `tower`, `school`, `shop`, `bank`, `factory` |
-| `label` | string | `""` | text on the sign (not length-checked; short labels read best) |
+| `label` | string | `""` | text on the sign (not length-checked; the sign has a fixed size, so long text may not fit) |
 | `color` | `#rrggbb` | per kind: hospital `#3f78c8`, civic `#c3c6cf`, tower `#5d8fb8`, school `#b5654a`, shop `#e0a040`, bank `#d8c27a`, factory `#a65a48` | |
 
 `palette` keys (values `#rrggbb`; `houses`, `roofs`, `trees` take a list of them): `lawn`, `walk`, `curb`, `road`, `road_line`, `edge_line`, `houses`, `roofs`, `trees`, `hedge`, `trunk`, `glass`, `trim`.
@@ -67,7 +68,7 @@ Extras keep 1 m from each other and 1.5 m from the cast, stay out of the camera 
 
 ## narrator
 
-An off-screen voice for thought-experiment shorts. It is never drawn.
+An off-screen voice. It is never drawn.
 
 | field | type | default | allowed |
 |---|---|---|---|
@@ -194,7 +195,7 @@ Need `world.crowd.count` > 0 (otherwise `plan` warns and ignores the beat).
 
 ## cards
 
-On-screen text for thought-experiment shorts: `DAY 100`, a counter falling from 1,000 to 12. Cards are drawn at mux time (they live in `build/captions.ass`, not in the scene), so **editing cards needs only `stickman mux`, no re-render**.
+On-screen text: a stamp word, a banner, a corner tag, a counter running from one number to another. Cards are drawn at mux time (they live in `build/captions.ass`, not in the scene), so **editing cards needs only `stickman mux`, no re-render**.
 
 | field | type | default | notes |
 |---|---|---|---|
@@ -214,16 +215,16 @@ On-screen text for thought-experiment shorts: `DAY 100`, a counter falling from 
 | `corner` | small tag at the top-left corner (white text on a dark box). Size 48. May overlap another card |
 | `counter` | big number counting from `from` to `to` (eases out over the first 75 % of `dur`, then holds), with thousands separators. Turns red when it ends lower than it started, green when higher. Size 170 |
 
-Vertical position (fraction of the frame height, at `top` / `center` / `bottom`): `stamp` 12 % / 38 % / 56 %, `banner` 14 % / 36 % / 56 %, `corner` 3 % / 36 % / 56 %, `counter` 12 % / 38 % / 56 %. The defaults are a top band, clear of the captions (lower part of the frame) and of the faces in centred close-ups; `center` and `bottom` can cover both. Sizes are fitted so the text never wraps: stamp, banner and counter text shrinks to fit 90 % of the width (a very long stamp text becomes small).
+Vertical position (fraction of the frame height, at `top` / `center` / `bottom`; override with [`style.captions.card_anchors`](#style)): `stamp` 12 % / 38 % / 56 %, `banner` 14 % / 36 % / 56 %, `corner` 3 % / 36 % / 56 %, `counter` 12 % / 38 % / 56 %. The defaults are a top band, clear of the captions (lower part of the frame) and of the faces in centred close-ups; `center` and `bottom` can cover both. Sizes are fitted so the text never wraps: stamp, banner and counter text shrinks to fit 90 % of the width (a very long stamp text becomes small).
 
 Rules:
 - Two cards may not overlap in time unless one is a `corner`. `stickman set`/validation reports this for numeric cues, and `plan` for every cue (exit 2, with the card numbers).
-- The opening title (`captions.title`, 0 to 3.2 s) gives way to a card: if a non-`corner` card starts before 3.2 s, the title is cut short to end 0.1 s before it, and skipped when that leaves under 0.8 s. `plan` prints a warning either way. A `corner` card never affects the title.
+- The opening title (`captions.title`, 0 to `style.captions.title_dur`, default 3.2 s) gives way to a card: if a non-`corner` card starts before the title ends, the title is cut short to end 0.1 s before it, and skipped when that leaves under 0.8 s. `plan` prints a warning either way. A `corner` card never affects the title.
 
 ```json
-{ "at": "line:2", "text": "DAY 1", "style": "stamp" },
-{ "at": "line:5", "text": "YEAR 3", "style": "corner", "dur": 4.0 },
-{ "at": "line:7+10%", "style": "counter", "from": 1000, "to": 12, "suffix": " workers", "dur": 3.0 }
+{ "at": "line:2", "text": "MARKET DAY", "style": "stamp" },
+{ "at": "line:5", "text": "9 AM", "style": "corner", "dur": 4.0 },
+{ "at": "line:7+10%", "style": "counter", "from": 1000, "to": 12, "suffix": " stalls", "dur": 3.0 }
 ```
 
 ## shots
@@ -244,12 +245,12 @@ Rules:
 
 | cue | meaning |
 |---|---|
-| `"line:3"` | 0.12 s before line 3 starts |
+| `"line:3"` | `style.shots.preroll` (default 0.12 s) before line 3 starts |
 | `"line:3+40%"` | 40 % into line 3 |
 | `"line:3+1.5s"` | 1.5 s after line 3 starts |
 | `12.5` | 12.5 seconds from the start (a plain number) |
 
-Anything else is rejected. Line numbers are 1-based. Explicit shots are sorted by time and each runs until the next one starts. An establishing `wide` shot is added at 0 unless one of your shots lands on frame 0. Two cues on the same frame, or a cue past the end of the video, is an error.
+Anything else is rejected. Line numbers are 1-based. Explicit shots are sorted by time and each runs until the next one starts. An establishing `wide` shot is added at 0 unless one of your shots lands on frame 0 (`style.shots.explicit_opener`: false starts your first shot at 0 instead). Two cues on the same frame, or a cue past the end of the video, is an error.
 
 ### Shot types
 
@@ -288,7 +289,7 @@ Used only with `shots: "auto"`.
 | `max_words` | int | `4` | >= 1, words per chunk |
 | `max_chars` | int | `20` | >= 1, characters per chunk |
 | `uppercase` | bool | `true` | |
-| `title` | bool | `true` | opening title card, first 3.2 s |
+| `title` | bool | `true` | opening title card, first `style.captions.title_dur` seconds (default 3.2) |
 | `colors` | object | first three cast members: `#ffffff`, `#ffe27a`, `#9fe8ff`; `narrator` `#ffffff` | `{cast id: #rrggbb}`; ids must be in `cast`, or be `narrator` when a `narrator` is set |
 
 | style | look |
@@ -311,7 +312,7 @@ Chunk timing is proportional to characters, so it can drift a few hundred ms on 
 | `music` | string or null | `null` | audio file path, absolute or relative to the episode folder; checked at `mux` |
 | `music_db` | number | `-20` | |
 | `duck` | bool | `true` | duck music under dialogue |
-| `lufs` | number | `-14` | loudness target (true peak -1 dB) |
+| `lufs` | number | `-14` | loudness target (true peak: `style.audio.true_peak`, default -1 dB) |
 
 Audio-only changes need just `stickman mux`, and so do caption, grade and [card](#cards) changes.
 
@@ -330,6 +331,52 @@ Audio-only changes need just `stickman mux`, and so do caption, grade and [card]
 
 `draft` renders at half resolution, 8 samples, no depth of field. The `--draft` flag on `stills`, `render`, `mux`, `all` does the same for one run without editing the file, and `mux --draft` writes `out/<slug>_draft.mp4`.
 
+## style
+
+Optional. Every choice the engine makes by itself is a named parameter here; each default reproduces the built-in behaviour, so a file without `style` renders exactly as before. Keys are validated like every other block: an unknown key is an error with its path and the valid names. Groups merge key by key.
+
+| key | type | default | notes |
+|---|---|---|---|
+| `shots.preroll` | number | `0.12` | seconds a cut or a bare `line:N` cue lands before the line starts; 0 to 2. Also used by card, blocking and thumbnail cues |
+| `shots.opener` | string | `wide` | first shot of the auto planner: `wide`, `overhead`, `two` (length: `shot_rules.establishing`) |
+| `shots.explicit_opener` | bool | `true` | explicit `shots`: insert an establishing `wide` at 0 when the first entry starts later; false: the first entry starts at 0 |
+| `shots.two_every` | int | `3` | every Nth line (shorter than `max_len`) opens on `two`; `0` never |
+| `shots.speaker_first` | string | `ots` | `ots` or `cu`: the first shot type of a split line, alternating with the other |
+| `shots.react_cap` | number | `2.2` | seconds, longest `react` cutaway; > 0 |
+| `shots.landmark_beats` | bool | `true` | scale beats on a landmark force a `landmark` shot |
+| `shots.outro` | bool | `true` | auto planner ends with an `outro` shot (`shot_rules.outro` seconds) |
+| `shots.broll` | list | `["crowd","wide","overhead","two"]` | narrator b-roll types in rotation order; distinct subset of those four, must include `wide` or `overhead` |
+| `captions.font` | string | `Liberation Sans` | font family for captions, title and cards |
+| `captions.margin_bottom` | object | `{"vertical": 600, "horizontal": 150, "square": 200}` | caption bottom margin in px, per format |
+| `captions.title_dur` | number | `3.2` | seconds the opening title shows, >= 0 |
+| `captions.title_case` | string | `upper` | `upper` or `as-is` |
+| `captions.title_split` | bool | `true` | two lines, split at the middle word |
+| `captions.title_accent` | `#rrggbb` or null | `#ffd040` | colour of the second title line; null = none |
+| `captions.card_anchors` | object | see [cards](#cards) | `{card style: {top, center, bottom}}`, fractions of the height, 0 to 1 |
+| `thumb.at` | cue or null | `null` | thumbnail frame; null = widest mouth in the first `cu`. `stickman thumb --frame N` / `--at CUE` override |
+| `acting.talk_arms` | number >= 0 | `1.0` | idle arm movement while talking (0 = still) |
+| `acting.talk_body` | number >= 0 | `1.0` | idle spine, head and hip movement while talking |
+| `acting.listen_nod` | number >= 0 | `1.0` | the listener's idle nods |
+| `acting.blink_interval` | `[min, max]` or null | `[2.4, 5.0]` | seconds between blinks; null = none |
+| `audio.duck_threshold` | number | `0.03` | music ducking sidechain threshold, 0 to 1 |
+| `audio.duck_ratio` | number | `8` | music ducking ratio, 1 to 20 |
+| `audio.true_peak` | number | `-1.0` | loudness true-peak ceiling in dBTP, -9 to 0 |
+
+Gestures and face beats are explicit cues and are not affected by `acting`. Acting changes need a render; caption, card, thumbnail and audio keys need only `stickman mux` (or `thumb`).
+
+```json
+"style": { "shots": { "two_every": 0, "preroll": 0 }, "acting": { "talk_arms": 0, "listen_nod": 0 }, "captions": { "title_case": "as-is" } }
+```
+
+## Fixed behaviour (not parameters yet)
+
+These choices are built in and have no `style` key:
+- the auto planner always has a first (establishing) shot; only its type and length are parameters;
+- with a single cast member the auto planner alternates `cu` and `two` (every other `cu` at lens 62);
+- an auto-planned episode whose first line is a narrator line opens on `overhead`;
+- music ducking attack (20 ms) and release (300 ms);
+- size, outline and margin of the opening title and of the thumbnail title.
+
 ## Editing with `set`
 
 ```bash
@@ -340,7 +387,7 @@ stickman set <episode> world.time=golden cast.jake.look.hat=beanie
 - Paths use dots for objects and `[n]` for lists. List indexes are **0-based**: `lines[0].text` is line 1.
 - Alias: `line:N.` is **1-based** and expands to `lines[N-1].`, so `'line:4.text="..."'` is `lines[3].text`.
 - All assignments are applied together, the result is validated, and nothing is written if validation fails.
-- `set` can create `world`, `narrator`, `captions`, `audio`, `grade`, `render`, `shot_rules`, `world.palette`, `world.landmarks`, `world.landmarks.left|right`, `world.crowd`, `narrator.voice`, `captions.colors`, and `cast.<id>.look|voice`. Any other missing parent is treated as a typo and rejected.
+- `set` can create `world`, `narrator`, `captions`, `audio`, `grade`, `render`, `shot_rules`, `world.palette`, `world.landmarks`, `world.landmarks.left|right`, `world.crowd`, `narrator.voice`, `style` and its groups, `captions.colors`, and `cast.<id>.look|voice`. Any other missing parent is treated as a typo and rejected.
 - It cannot append to a list (`lines[8]` past the end fails); edit the file to add lines or beats, or replace a whole list: `'beats=[{"line":1,"gesture":"wave","who":"ann"}]'`.
 
 ## v3: sets and blocking
@@ -349,19 +396,17 @@ Optional and additive: an episode with none of the fields below renders as befor
 
 ```json
 {
-  "world": { "sets": { "london": { "use": "teleporter_hall", "params": { "backdrop": "civic", "label": "LONDON" } },
-                       "gate":   { "use": "airport_gate" } } },
+  "world": { "sets": { "gate": { "use": "airport_gate", "params": { "board_rows": "GATE A  7H  BOARDING|GATE B  9H  ON TIME" } },
+                       "cabin": { "use": "plane_cabin" } } },
   "blocking": [
-    { "at": "line:2",     "place": { "zoe": "london.booth_front" } },               // cut: zoe appears at the mark
-    { "at": "line:2+10%", "walk": { "zoe": "london.booth_inside" }, "dur": 1.4 },
-    { "at": "line:2+45%", "effect": "teleport_out", "on": "zoe", "dur": 0.9 },      // zoe ends hidden
-    { "at": "line:3",     "place": { "zoe": "gate.window" },
-                          "effect": "teleport_in", "on": "zoe", "dur": 0.9 },      // zoe is visible from the effect's end
-    { "at": "line:3+40%", "walk": { "zoe": "gate.seat_1" }, "dur": 1.6 },          // walk/pose only once she's visible
-    { "at": "line:3+70%", "pose": { "zoe": "sit" } }
+    { "at": "line:1",     "place": { "ann": "gate.board", "bob": "gate.seat_1" } },   // cut: both appear at their marks
+    { "at": "line:1",     "pose": { "bob": "sit" } },
+    { "at": "line:2",     "walk": { "ann": "gate.window" }, "dur": 2.0 },             // walk: same set, needs dur
+    { "at": "line:3",     "effect": "teleport_scan", "on": "ann", "dur": 1.2 },       // effect on a visible character
+    { "at": "line:3+60%", "place": { "ann": "gate.seat_2" }, "pose": { "ann": "sit" } }
   ],
-  "shots": [ { "at": "line:2", "type": "set", "set": "london", "cam": "booth" },
-             { "at": "line:3", "type": "set", "set": "gate", "push": 0.5 } ]
+  "shots": [ { "at": "line:1", "type": "set", "set": "gate", "cam": "establish" },
+             { "at": "line:2", "type": "set", "set": "gate", "cam": "board", "push": 0.5 } ]
 }
 ```
 (The `//` comments are for reading; JSON has none.)
@@ -419,7 +464,7 @@ Vertical, 24 fps, afternoon, hospital on the left and civic "STATE" on the right
 
 ```json
 {
-  "title": "Three Way Debate",
+  "title": "Three Voices",
   "format": "horizontal",
   "world": {
     "time": "dusk",
@@ -463,29 +508,27 @@ Vertical, 24 fps, afternoon, hospital on the left and civic "STATE" on the right
 
 No `wide` is listed at frame 0, so an establishing wide is inserted. Check the result with `stickman stills <episode>`.
 
-### Narrated thought experiment
-
-The shape of `examples/this-town/episode.json` (shortened). `stickman new <dir> --example this-town` copies the full file.
+### Narrator, crowd, cards and a world beat
 
 ```json
 {
-  "title": "In This Town, Everyone Gets Paid The Same",
+  "title": "Market Morning",
   "seed": 7,
   "world": {
     "time": "afternoon",
-    "landmarks": { "left": { "kind": "bank", "label": "BANK" }, "right": { "kind": "factory", "label": "WORK" } },
+    "landmarks": { "left": { "kind": "shop", "label": "SHOP" }, "right": { "kind": "school", "label": "SCHOOL" } },
     "crowd": { "count": 14, "spread": "street", "looks": "mixed" }
   },
-  "narrator": { "name": "Narrator", "voice": { "voice_id": "bIHbv24MWmeRgasZH58o", "model": "eleven_v4" } },
+  "narrator": { "name": "Narrator", "voice": { "voice_id": "<voice id>", "model": "eleven_v4" } },
   "cast": {
     "mayor": { "name": "Mayor", "preset": "trench-glasses" },
     "nurse": { "name": "Nurse", "preset": "teal-hoodie" }
   },
   "lines": [
-    { "who": "narrator", "text": "In this town, everyone gets paid exactly the same.", "focus": "town" },
-    { "who": "narrator", "text": "[warm] Day one: the baker, the nurse and the welder all take home the same envelope.", "focus": "crowd" },
-    { "who": "mayor", "text": "[proud] Equal pay. Equal town. Nobody left behind." },
-    { "who": "narrator", "text": "Rent drops. Nobody goes hungry." }
+    { "who": "narrator", "text": "The market opens at nine.", "focus": "town" },
+    { "who": "narrator", "text": "Everyone is already in the street.", "focus": "crowd" },
+    { "who": "mayor", "text": "[calm] Welcome, everyone." },
+    { "who": "narrator", "text": "By noon the light has turned." }
   ],
   "beats": [
     { "line": 2, "span": [0.3, 0.9], "crowd": "cheer", "share": 0.7 },
@@ -493,8 +536,8 @@ The shape of `examples/this-town/episode.json` (shortened). `stickman new <dir> 
     { "line": 4, "span": [0.0, 1.0], "world": { "time": "golden" } }
   ],
   "cards": [
-    { "at": "line:2", "text": "DAY 1", "style": "stamp" },
-    { "at": "line:4+10%", "style": "counter", "from": 1000, "to": 12, "suffix": " workers", "dur": 3.0 }
+    { "at": "line:2", "text": "9 AM", "style": "stamp" },
+    { "at": "line:4+10%", "style": "counter", "from": 0, "to": 12, "suffix": " stalls", "dur": 3.0 }
   ],
   "captions": { "colors": { "mayor": "#ffe27a", "nurse": "#9fe8ff", "narrator": "#ffffff" } }
 }

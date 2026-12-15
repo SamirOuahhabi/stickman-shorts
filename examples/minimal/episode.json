@@ -1,0 +1,25 @@
+{
+  "title": "Directions",
+  "slug": "minimal",
+  "format": "vertical",
+  "fps": 24,
+  "world": {
+    "sets": { "gate": { "use": "airport_gate" } }
+  },
+  "cast": {
+    "ann": { "name": "Ann", "preset": "teal-hoodie" },
+    "bob": { "name": "Bob", "preset": "olive-bomber-cap" }
+  },
+  "lines": [
+    { "who": "ann", "text": "Excuse me, where is gate twelve?" },
+    { "who": "bob", "text": "Straight ahead, past the departure board." },
+    { "who": "ann", "text": "Thank you." }
+  ],
+  "beats": [
+    { "line": 2, "span": [0.3, 0.8], "gesture": "point", "who": "bob" }
+  ],
+  "blocking": [
+    { "at": 0, "place": { "ann": "gate.board", "bob": "gate.seat_1" } },
+    { "at": "line:3", "walk": { "ann": "gate.window" }, "dur": 2 }
+  ]
+}

@@ -4,7 +4,7 @@ import json
 import subprocess
 
 from . import audio, captions
-from .config import CliError, preset_file, q
+from .config import STYLE_DEFAULTS, CliError, parse_cue, preset_file, q
 
 
 def ffmpeg(args, cwd=None):
@@ -159,8 +159,17 @@ def mux(cfg, tl, draft=False):
     return mp4
 
 
-def thumb(cfg, scene, frame=None):
+def thumb(cfg, scene, frame=None, at=None):
+    """Thumbnail from `frame`, else from cue `at`, else style.thumb.at, else the loudest frame of the first close-up (the widest mouth)."""
     p = cfg["paths"]
+    at = at if at is not None else (cfg.get("style") or STYLE_DEFAULTS)["thumb"]["at"]
+    if frame is None and at is not None:
+        try:
+            frame = max(parse_cue(at, scene["lines"], scene["render"]["fps"], (cfg.get("style") or STYLE_DEFAULTS)["shots"]["preroll"]), 0)
+        except (ValueError, TypeError, IndexError) as e:
+            raise CliError(f"thumb cue {at!r}: {e}")
+        if frame >= scene["render"]["frames"]:
+            raise CliError(f"thumb cue {at!r} is past the end of the video -> use a cue inside it, e.g. --at line:1")
     if frame is None:
         cu = next((s for s in scene["shots"] if s["type"] == "cu"), None)
         if cu:
@@ -175,12 +184,15 @@ def thumb(cfg, scene, frame=None):
     check_frames(cfg, "thumb")
     W, H = cfg["width"], cfg["height"]
     k = min(W, H) / 1080
-    words = captions.esc(cfg["title"]).upper().split()
-    mid = (len(words) + 1) // 2
-    txt = " ".join(words[:mid]) + "\\N" + " ".join(words[mid:])
+    sty = captions.style_of(cfg)
+    fam = captions.font(sty["font"])
+    title = captions.esc(cfg["title"])
+    words = (title.upper() if sty["title_case"] == "upper" else title).split()
+    mid = (len(words) + 1) // 2 if sty["title_split"] else len(words)
+    txt = " ".join(words[:mid]) + ("\\N" + " ".join(words[mid:]) if sty["title_split"] else "")
     ass = (f"[Script Info]\nScriptType: v4.00+\nPlayResX: {W}\nPlayResY: {H}\nWrapStyle: 0\n\n[V4+ Styles]\n"
            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
-           f"Style: T,{captions.font()},{round(150 * k)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,1,0,0,0,100,100,2,0,1,{round(12 * k)},{round(5 * k)},8,60,60,{round(170 * k)},1\n\n"
+           f"Style: T,{fam},{round(150 * k)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,1,0,0,0,100,100,2,0,1,{round(12 * k)},{round(5 * k)},8,60,60,{round(170 * k)},1\n\n"
            "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
            f"Dialogue: 0,0:00:00.00,0:00:05.00,T,,0,0,0,,{txt}\n")
     p["build"].mkdir(parents=True, exist_ok=True)

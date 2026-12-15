@@ -9,6 +9,5 @@
     "stripe": { "type": "color", "default": "#f2cb3c", "doc": "colour of the stripe along the fuselage" }
   },
   "marks": {},
-  "cams": {},
-  "made_for": "EP02 The Teleporter Catch"
+  "cams": {}
 }

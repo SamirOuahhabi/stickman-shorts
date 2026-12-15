@@ -10,7 +10,7 @@ from helpers import REPO, build_v2, cli, make_clip, narrated, synth_timeline
 from stickman_shorts import config, plan
 
 LOOK = set(config.DEFAULT_LOOK)
-FIXTURE = REPO / "tests" / "fixtures" / "purse_scene_v1.json"
+FIXTURE = REPO / "tests" / "fixtures" / "ep_v1_scene.json"
 
 
 def crowd_episode(seed, rng):
@@ -26,8 +26,8 @@ def crowd_episode(seed, rng):
 
 
 class V1UnchangedTests(unittest.TestCase):
-    def test_purse_debate_scene_json_is_byte_identical(self):
-        root = REPO / "examples" / "purse-debate"
+    def test_v1_episode_scene_json_is_byte_identical(self):
+        root = REPO / "tests" / "fixtures" / "ep_v1"
         cfg = config.resolve(root)
         who = [ln["who"] for ln in cfg["lines"]]
         lines, frames = synth_timeline([4.1, 5.3, 3.2, 6.8, 4.4, 5.0, 3.9, 2.6], who)
@@ -228,31 +228,25 @@ class CrowdShotTests(unittest.TestCase):
 
 
 class ExampleTests(unittest.TestCase):
-    def test_this_town_validates_and_plans(self):
-        src = REPO / "examples" / "this-town"
+    def test_minimal_validates_and_plans(self):
+        src = REPO / "examples" / "minimal"
         self.assertEqual(config.validate(json.loads((src / "episode.json").read_text())), [])
         with tempfile.TemporaryDirectory() as td:
             root = Path(td) / "t"
             shutil.copytree(src, root)
             lines = json.loads(cli("lines", root, "--json").stdout)
-            self.assertEqual(len(lines), 9)
-            self.assertEqual(lines[0]["who"], "narrator")
+            self.assertEqual(len(lines), 3)
             clips = []
-            for i, d in enumerate([3, 5, 3, 4.5, 4, 5, 5.5, 4, 2.2]):
+            for i, d in enumerate([2.5, 3, 1.5]):
                 make_clip(Path(td) / f"c{i}.wav", tone=d)
                 clips.append(f"{i + 1}={Path(td) / f'c{i}.wav'}")
             self.assertEqual(cli("fetch", root, *clips).returncode, 0)
             r = cli("plan", root)
             self.assertEqual(r.returncode, 0, r.stderr)
             sc = json.loads((root / "build" / "scene.json").read_text())
-            self.assertEqual(len(sc["crowd"]), 14)
-            self.assertEqual({a["action"] for a in sc["crowd_actions"]}, {"cheer", "shrug", "scatter", "return", "gather", "look"})
-            self.assertEqual(len(sc["world_keys"]), 3)
-            ass = (root / "build" / "captions.ass").read_text()
-            for st in ("CardStamp", "CardCorner", "CardCounter"):
-                self.assertIn(f"Style: {st},", ass)
-            self.assertIn("12 workers", ass)
-            self.assertEqual(sc["shots"][0]["type"], "overhead")
+            self.assertEqual([st["id"] for st in sc["sets"]], ["street", "gate"])
+            self.assertTrue(any("walk" in b for b in sc["blocking"]))
+            self.assertEqual(sc["shots"][0]["set"], "gate")
 
 
 if __name__ == "__main__":

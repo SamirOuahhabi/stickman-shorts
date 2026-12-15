@@ -10,9 +10,9 @@ The skill uses the ElevenLabs connector's creative tools (names end in `creative
 - `use_cases: ["conversational"]` for dialogue, `["characters_animation"]` for broader characters;
 - `page_size: 8` keeps results readable.
 
-Prefer voices described as natural/conversational over "narration" or "announcer" voices. Premade voices (`category: premade`) are the most reliable. A voice id must come from the tool or the user, never from memory, with one exception: the ids stored in an episode's `episode.json` were picked that way and can be reused.
+Voice descriptions carry a use case (for example conversational, narration, characters/animation); filter on it to match the role. Premade voices (`category: premade`) are available to every account. A voice id must come from the tool or the user, never from memory, with one exception: the ids stored in an episode's `episode.json` were picked that way and can be reused.
 
-Voices used in the reference episode:
+Example voices (ids as returned by the tool):
 | character | voice | id |
 |---|---|---|
 | young British woman | Lucy – Natural Conversation | `k3aBLZ4CYlclaAsNbEhg` |
@@ -30,11 +30,11 @@ Voices used in the reference episode:
 
 ## Cost
 
-Measured on the reference episode: about 0.5 credits per character per take with `eleven_v4`, so ~1 credit per character with the default 2 takes. A 60 s dialogue (~900 characters) costs about 900–1,100 credits. Get the current rate with `estimate_only: true` on one line before asking the user to approve.
+Measured: about 0.5 credits per character per take with `eleven_v4`, so ~1 credit per character with the default 2 takes. A 60 s dialogue (~900 characters) costs about 900–1,100 credits. Get the current rate with `estimate_only: true` on one line before asking the user to approve.
 
-## Direction tags that worked
+## Direction tags the model accepts
 
-`[exasperated]`, `[dry]`, `[amused]`, `[laughs]`, `[chuckles]`, `[sincere]`, `[warmly]`, `[pause]`, `[thoughtful]`, `[emphatic]`. Put them at the start of the line or right before the phrase they colour; two per line at most.
+`eleven_v4` reads tags in square brackets in the text, for example `[exasperated]`, `[dry]`, `[amused]`, `[laughs]`, `[chuckles]`, `[sincere]`, `[warmly]`, `[pause]`, `[thoughtful]`, `[emphatic]`, `[whispers]`. The tag colours the words that follow it. The engine strips tags from captions.
 
 ## No connector?
 

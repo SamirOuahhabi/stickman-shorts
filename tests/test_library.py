@@ -167,7 +167,6 @@ class ValidateMeta(unittest.TestCase):
         self.assertIn("tags", errors(base_meta(tags="a")))
         self.assertIn("tags", errors(base_meta(tags=[1])))
         self.assertIn("params must be an object", errors(base_meta(params=[])))
-        self.assertIn("made_for", errors(base_meta(made_for=3)))
 
     def test_param_defaults(self):
         P = lambda **s: errors(base_meta(params={"p": s}))

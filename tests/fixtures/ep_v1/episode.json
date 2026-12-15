@@ -1,0 +1,35 @@
+{
+  "title": "Fixture Episode",
+  "slug": "ep-v1",
+  "format": "vertical",
+  "fps": 24,
+  "seed": 3,
+  "world": {
+    "preset": "suburb",
+    "time": "afternoon",
+    "landmarks": {
+      "left": { "kind": "shop", "label": "SHOP" },
+      "right": { "kind": "school", "label": "SCHOOL" }
+    }
+  },
+  "cast": {
+    "ann": { "name": "Ann", "preset": "red-coat-bun", "look": { "scarf": "#f3d7c4" } },
+    "bob": { "name": "Bob", "preset": "olive-bomber-cap" }
+  },
+  "lines": [
+    { "who": "ann", "text": "[calm] The market opens at nine, and the walk there takes about twenty minutes along the river path. We could leave early and be first in line." },
+    { "who": "bob", "text": "[easy] That works for me. I would rather take the bridge, though, because the river path is muddy after all that rain, and the bridge is shorter anyway." },
+    { "who": "ann", "text": "[dry] The bridge is closed on weekends. That is why I suggested the river path." },
+    { "who": "bob", "text": "I had not heard that. The signs by the shop say nothing, and the school side has no notice either. Are you sure it is closed all day, or only in the morning while they repair it?" },
+    { "who": "ann", "text": "[amused] Quite sure. I walked past it yesterday and there was a fence across the whole thing." },
+    { "who": "bob", "text": "[laughs] Fair enough. Then the river path it is, and I will bring boots. [warm] Do you want a coffee on the way?" },
+    { "who": "ann", "text": "Tea, please. And a bag, because we will want to carry things back." },
+    { "who": "bob", "text": "[chuckles] Tea and a bag. Done. Let us go." }
+  ],
+  "beats": [
+    { "line": 4, "span": [0.35, 0.72], "gesture": "raise_arm", "who": "bob" },
+    { "line": 4, "target": "landmark.right", "scale": [0.55, 1.9] },
+    { "line": 5, "span": [0.1, 0.9], "target": "landmark.right", "scale": [1.9, 0.75] },
+    { "line": 5, "face": { "smile": 0.4 }, "who": "ann" }
+  ]
+}

@@ -9,7 +9,7 @@ import subprocess
 import wave
 from pathlib import Path
 
-from .config import CliError, NARRATOR, q
+from .config import STYLE_DEFAULTS, CliError, NARRATOR, q
 
 SR = 24000
 TRIM = ("silenceremove=start_periods=1:start_threshold=-45dB,areverse,"
@@ -180,7 +180,7 @@ def measure_loudness(cfg, duration):
 
 def mix_args(cfg, duration, base, measured=None):
     """(input args, filter_complex chains) producing [aout]; the first audio input is ffmpeg input number `base`."""
-    a = cfg["audio"]
+    a, sty = cfg["audio"], (cfg.get("style") or STYLE_DEFAULTS)["audio"]
     ins = ["-i", str(cfg["paths"]["wav"])]
     chains, mix = [], []
     d_label = "[dlg]"
@@ -213,12 +213,12 @@ def mix_args(cfg, duration, base, measured=None):
         m = f"[{n}:a]atrim=duration={duration:.3f},volume={a['music_db']}dB,afade=t=out:st={max(0, duration - 1.5):.3f}:d=1.5"
         if a["duck"]:
             chains.append(m + "[mus0]")
-            chains.append("[mus0][dsc]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=300[mus]")
+            chains.append(f"[mus0][dsc]sidechaincompress=threshold={sty['duck_threshold']}:ratio={sty['duck_ratio']}:attack=20:release=300[mus]")
         else:
             chains.append(m + "[mus]")
         mix.append("[mus]")
         n += 1
     chains.append("".join(mix) + f"amix=inputs={len(mix)}:normalize=0:duration=longest,"
-                  f"loudnorm=I={a['lufs']}:TP=-1.0:LRA=11{loudnorm_extra(measured)},aformat=channel_layouts=stereo:sample_rates=48000,"
+                  f"loudnorm=I={a['lufs']}:TP={sty['true_peak']}:LRA=11{loudnorm_extra(measured)},aformat=channel_layouts=stereo:sample_rates=48000,"
                   f"atrim=duration={duration:.3f}[aout]")
     return ins, chains

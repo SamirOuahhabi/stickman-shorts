@@ -18,17 +18,15 @@ Each of these cost a render to discover. Don't re-learn them.
 - **Profiles read as backs.** Two characters facing each other exactly along the street look like two black discs from the front camera. Turning each 30° toward the camera side keeps them facing each other and shows the faces.
 - **Cameras inside houses** render a flat wall for the whole shot. A wide shot at y −7.5 sat inside the near row of houses (y −9.3 … −4.3). The layout now keeps the near row at y ≈ −11.5 and `plan` audits every camera against house and landmark footprints.
 - **Close-ups need headroom.** Aim 0.2 m below the head centre, at 1.55 m with a 50 mm lens; 1.15 m at 60 mm cropped the skull.
-- **Put the metaphor behind the speaker.** The street ends in two landmarks; each over-the-shoulder shot looks down the street toward the far end, so each speaker is framed by "their" building. Scaling a landmark on a beat (the STATE building towering during "budgets grow, agencies grow…") is the strongest visual in the piece, for one line of config.
 - **Gestures can kill a shot.** A "point up" arm swung across Jake's face for 5 seconds; pointing back over his shoulder hid the arm behind his body. Raising the arm high to the side reads in every angle. `plan` warns when a raise/wave overlaps the speaker's close-up.
-- **Cut every 3–5 s, pre-roll 0.12 s.** Cutting a hair before the first word feels natural; a reaction shot in the middle of long lines keeps 15 s monologues alive.
 
 ## v2: narrated shorts, crowd and cards
 
 - **A ground plane can hide another.** The road box sat with its top below the lawn's, so the whole road vanished under the grass. Check the top z of every ground plane: road top at 0, lawn top at -0.03 (sidewalk, curb and road all sit above the lawn).
 - **A single character must face the camera.** With no one to face, the group-centre rule left a lone character in profile (a black disc from the front). A single cast now faces the camera, turned 20 degrees toward screen centre, and the engine adds a virtual listener in front of the camera so `cu` frames the face. A lone character never gets `ots` or `react` (no one to look over or react); the planner alternates `cu` and `two`.
 - **Extras must not reuse the protagonists' looks.** Random crowd looks produced a twin of the cast member, so the audience could not tell who the hero was. `mixed` crowds skip the cast's presets and top colours and avoid two identical neighbours.
-- **Titles and cards collide.** A `DAY 1` stamp inside the first 3.2 s landed on the opening title. The title now ends 0.1 s before the first non-corner card, or is skipped when under 0.8 s is left. `plan` says when it does this.
-- **Centred cards cover faces in close-ups.** A stamp at mid-frame sits right on the speaker's face. Cards live in a top band (stamp and counter at 12 % of the height, banner 14 %, corner 3 %), with sizes fitted so they never wrap. Use `center`/`bottom` only on purpose and look at a draft mux.
+- **Titles and cards collide.** A stamp card inside the title window landed on the opening title. The title now ends 0.1 s before the first non-corner card, or is skipped when under 0.8 s is left. `plan` says when it does this.
+- **Centred cards cover faces in close-ups.** A stamp at mid-frame sits right on the speaker's face. The default anchors (`style.captions.card_anchors`) put cards in a top band (stamp and counter at 12 % of the height, banner 14 %, corner 3 %), with sizes fitted so they never wrap. Look at a draft mux after moving them.
 - **Extras block the hero.** A crowd member between camera and subject ruins a close-up. The crowd keeps out of the corridor in front of the cast and `plan` audits `cu` shots for an extra on the camera line.
 - **ffmpeg image2 stops silently at a truncated PNG.** A frame cut short by an interrupted render ended the video early with no error. `render` and `mux` check every frame for the PNG signature and the final IEND chunk, re-render bad frames once, and refuse to mux if any remain.
 
@@ -37,7 +35,6 @@ Each of these cost a render to discover. Don't re-learn them.
 - **One TTS call per line** beats one call for the whole dialogue: exact per-line timing for free, cheap partial re-voicing, and each line can have its own direction tags. Trim each clip's silence before joining (−45 dB), then insert your own gaps (0.35 s reads as a natural turn).
 - **Lip sync from loudness** (per-frame RMS, normalised per line, fast attack / slower release) is convincing on tiny stickman mouths. Phoneme visemes aren't worth it at this scale.
 - **Proportional caption timing** (by characters per chunk) drifts at most a few hundred ms on 4-word chunks. Good enough; word timestamps are the upgrade path.
-- **Never leave dead silence**: a quiet ambience bed under the dialogue makes it feel like a place.
 - **Loudness −14 LUFS** for Shorts/YouTube, true peak −1.
 
 ## Encoding and speed
