@@ -353,3 +353,96 @@ Field rules:
 - Cards are rendered as ASS events in `captions.ass` (styles `CardStamp`, `CardBanner`, `CardCorner`, `CardCounter`, all `Layer` 2 above captions; the banner's bar is a separate drawing event). Counter events are emitted every 2 frames with the interpolated value. Text is escaped like captions.
 - Narrator captions use `captions.colors.narrator` (default `#ffffff`) and the same chunking. Other cast colours default to the first three of `#ffffff`, `#ffe27a`, `#9fe8ff` in cast order.
 - Cards are mux-only: changing them must not change scene.json (so no re-render, and the `.scene_sha` check stays green). `stickman mux` regenerates `captions.ass` through `plan`.
+
+## 10. v3: the asset library (sets, props, effects) and story blocking
+
+Goal: stop every video from being "two people on one street". Each episode can use any number of **sets** (places: a street, a teleporter hall, an airport gate, a plane cabin, a Roman forum, a server room…), cast members move between them (cut to a new place, walk to a mark, sit), and **effects** show what the narration says (a teleport scan, a dissolve). Sets, props and effects live in a **library** that grows with every episode: an asset made for one video is reusable by any later video, and the engine never needs editing to add one. The library is meant to cover any kind of stickman video over time (history, explainers, sketches), not only thought experiments.
+
+Compatibility: everything is optional and additive. An episode with no `world.sets`, no `blocking` and no `set` on shots renders exactly as v2 (same scene.json, same pixels, within EEVEE noise).
+
+### 10.1 Library layout and asset contract
+```
+library/
+  sets/<id>/asset.json   sets/<id>/build.py      # a place
+  props/<id>/asset.json  props/<id>/build.py     # an object, also usable inside sets (booth, plane, landmark_civic…)
+  effects/<id>/asset.json effects/<id>/effect.py # an animation applied to a character or prop over a span
+```
+- `<id>`: slug `[a-z0-9][a-z0-9_]{0,47}`, unique across all kinds. Extra library roots may be added with the env var `STICKMAN_LIBRARY_PATH` (`:`-separated directories with the same layout; later roots cannot shadow an id that already exists, that is an error), so a channel can keep private assets outside the repo.
+- `asset.json` (validated by `stickman library check` and by the test suite):
+  ```json
+  { "id": "teleporter_hall", "kind": "set", "version": 1,
+    "label": "Teleporter hall: one booth, a city backdrop through the glass wall",
+    "tags": ["sci-fi", "travel", "interior"],
+    "params": { "backdrop": { "type": "enum", "values": ["civic", "tower", "none"], "default": "none", "doc": "landmark seen through the glass" },
+                "label":    { "type": "str", "default": "", "doc": "text on the backdrop landmark" },
+                "accent":   { "type": "color", "default": "#5fd3e6" } },
+    "marks": { "booth_inside": "inside the booth, facing out", "booth_front": "1.6 m in front of the booth door, facing it", "spot_a": "…", "spot_b": "…" },
+    "cams":  { "establish": "wide three-quarter view of the hall", "booth": "front view of the booth door" },
+    "street": false,
+    "made_for": "EP02 The Teleporter Catch" }
+  ```
+  `kind` is `set` | `prop` | `effect`. Param `type`: `str`, `int`, `float` (optional `min`/`max`), `bool`, `color` (`#rrggbb`), `enum` (`values`). Every param has a `default`. `marks` and `cams` (sets only; props may declare `marks` too, e.g. a seat) are name → one-line description; the build must return exactly these names (the engine warns on a missing or extra one). A set must declare a cam named `establish`. `made_for` is free text, provenance only.
+- `build.py` (sets and props): `def build(ctx, root, params) -> dict`. It creates geometry parented to `root` (an empty at the asset's origin; +Y is "into the scene", the camera usually looks from −Y; units are metres; ground at z = 0) and returns `{"marks": {name: {"pos": [x, y, z], "facing_deg": f}}, "cams": {name: {"pos": [x, y, z], "look": [x, y, z], "lens": mm}}, "parts": {name: blender_object}}`, all coordinates local to `root`. `parts` are optional named sub-objects that effects or scale beats may animate (e.g. `door`, `glow`). `facing_deg` follows the cast convention (0 = facing the camera at −Y, positive = turned toward +X).
+- `effect.py`: `def apply(ctx, target, start, end, params)`; `target` is the character's root object dict (cast) or a prop/set part object; `start`/`end` are frames. It keyframes whatever it needs (visibility, scale, an added emissive object parented to the target, colour) and leaves the target as it should stay after `end` (e.g. `teleport_out` leaves the character hidden; `teleport_in` leaves it visible).
+- `ctx` (built by the engine, the only API an asset may use besides `bpy`, `bmesh`, `math`, `random`, `mathutils`): `obj, empty, box, cylinder, prism, lathe, torus, ellipsoid, text` (the engine's geometry helpers, same signatures), `toon, flat, env, cloth, ink_flat` (materials), `hexc, shade`, `P` (the episode palette dict), `kf(ob, path, frame, value)`, `prop(id, parent, loc=(0,0,0), rot_deg=0, params={}) -> result dict` (build another library prop inside this asset), `figure(parent, loc, facing_deg, seed, pose="stand"|"sit") -> joints` (a static background stick figure with a seeded crowd look: passengers, a queue), `rng` (a `random.Random` seeded from the episode seed and the set id), `fps`, `warn(msg)`, `Vector`. Assets never read files, the network or the scene JSON.
+- The street of v1/v2 becomes the library set `street` (houses, trees, lamps, road, the two end landmarks, the crowd lives here) and the seven landmark builders become props `landmark_<kind>` (`landmark_hospital` … `landmark_factory`, params `label`, `color`, `w`, `d`, `h`). The engine keeps only sky, sun, characters, cameras, crowd animation and the library loader. `street` takes the plan's layout dict as its params (`asset.json` declares one param `layout` of type `object`, the only place `object` is allowed) and declares `"street": true`; it alone supports the v2 street shot types and the crowd.
+
+### 10.2 episode.json additions
+```json
+{
+  "world": { "time": "afternoon", "landmarks": { … }, "crowd": { … },
+             "sets": { "london": { "use": "teleporter_hall", "params": { "backdrop": "civic", "label": "LONDON" } },
+                       "nyc":    { "use": "teleporter_hall", "params": { "backdrop": "tower", "label": "NYC" } },
+                       "gate":   { "use": "airport_gate",    "params": { "board": "NEW YORK  7H" } },
+                       "cabin":  { "use": "plane_cabin" } } },
+  "blocking": [
+    { "at": "line:2",      "place": { "zoe": "london.booth_front" } },
+    { "at": "line:2+10%",  "walk":  { "zoe": "london.booth_inside" }, "dur": 1.4 },
+    { "at": "line:2+45%",  "effect": "teleport_out", "on": "zoe", "dur": 0.9 },
+    { "at": "line:2+60%",  "place": { "zoe": "nyc.booth_inside" }, "effect": "teleport_in", "on": "zoe", "dur": 0.9 },
+    { "at": "line:3+40%",  "place": { "theo": "gate.seat_1" }, "pose": { "theo": "sit" } },
+    { "at": "line:4",      "place": { "zoe": "street.home", "theo": "street.home" }, "pose": { "theo": "stand" } }
+  ],
+  "shots": [ { "at": "line:2", "type": "set", "set": "london", "cam": "booth" }, { "at": "line:3+40%", "type": "set", "set": "gate" }, … ]
+}
+```
+- `world.sets`: id → `{ "use": <library set id>, "params": {…} }`. Set ids are slugs; `street` is reserved and always exists (it is the v2 street, built from `world.preset`/`landmarks`/`crowd` as before; `use` may not be `street` for another id). `params` are checked against the asset's declared params (unknown key, wrong type, enum value, colour, range → validation error naming the asset and param); missing params take their defaults.
+- `blocking` (top-level list, optional): each entry has `at` (cue, same syntax as shots) and at least one of `place`, `walk`, `pose`, `effect`:
+  - `place`: cast id → `"<set>.<mark>"`, `"street.home"` (the cast member's v2 spot) or `null` (hidden, off stage). Instant: meant to happen on a cut. The character takes the mark's position and facing.
+  - `walk`: cast id → `"<set>.<mark>"` in the set the character is already in (another set is an error), over `dur` seconds (required with `walk`, > 0). Walk cycle as the crowd (§9.2), turning to the travel direction, then to the mark's facing over the last 0.3 s. `plan` warns when `dur` is shorter than distance / 1.8 m·s⁻¹.
+  - `pose`: cast id → `stand` | `sit`. `sit` lowers the hips to seat height (0.47 m), thighs forward, shins down; gestures and faces still play. Applies from `at` (instant).
+  - `effect` + `on` (cast id) + `dur` (> 0) + optional `params`: a library effect over `[at, at + dur]`.
+  - Every cast member starts at `street.home`, standing, visible. Entries are applied in cue order; two entries at the same frame apply in list order.
+  Validation errors: unknown set or mark (marks come from asset.json), unknown cast id, `walk` across sets, a hidden character given `walk`/`pose`/`effect` (other than `teleport_in`-style effects which may reveal: an effect's asset.json may declare `"reveals": true`), unknown effect, `dur` missing.
+- `shots[]` gains `set` (a set id) and `cam` (a cam name of that set), and the new type `set`:
+  - `type: "set"`: the set's named camera (`cam`, default `establish`), static unless `push` is given (then a slow push of `push` metres toward the look point). Valid in any set including `street` (whose `establish` is the v2 `wide`).
+  - Other types (`cu`, `ots`, `two`, `wide`, `react`) frame the cast members who are **in the shot's set at the shot's middle frame**, using their positions at that frame (a cast member mid-walk is framed where they are mid-shot; the camera does not follow). `set` on such a shot is optional: when absent it is the set of `on` (or of the first visible cast member) at the shot's start.
+  - `landmark`, `landmark_wide`, `crowd`, `overhead` are street-only: a shot of these types whose set is not `street` is a validation error (explicit shots) or is replaced by `type: "set"` (auto planner).
+- The auto shot planner (`shots: "auto"`): after planning as v2, every blocking entry with a `place` that moves a cast member into a different set inserts a cut at that cue to `type: "set"` of the new set (at least `min_len`), and every non-street shot type is resolved as above. Explicit shot lists are recommended for set-heavy episodes.
+
+### 10.3 scene.json additions (plan → engine)
+```json
+{ "sets": [ { "id": "street", "use": "street", "origin": [0, 0, 0], "params": { "layout": { … } } },
+            { "id": "london", "use": "teleporter_hall", "origin": [1000, 0, 0], "params": { … all params resolved … } } ],
+  "blocking": [ { "frame": 150, "place": { "zoe": ["london", "booth_front"] } },
+                { "frame": 160, "walk": { "zoe": ["london", "booth_inside"] }, "end": 194 },
+                { "frame": 190, "effect": "teleport_out", "on": "zoe", "end": 212, "params": {} },
+                { "frame": 300, "pose": { "theo": "sit" } } ],
+  "shots": [ { "start": 150, "end": 200, "type": "set", "set": "london", "cam": "booth", … } ] }
+```
+- `sets` lists `street` first, then the episode sets in `world.sets` order; set k is placed at origin `[1000 * k, 0, 0]` (far enough that no camera sees another set; the sky and sun are shared, so every set has the episode's time of day). `sets`, `blocking` and the shot `set`/`cam` keys are written only when the episode uses `world.sets` or `blocking` (a v2 episode's scene.json is unchanged); when written, every shot has `set`.
+- The engine resolves marks and cams from the build results (local → world by adding the origin), keyframes the cast's root location/rotation with CONSTANT interpolation for `place`, the walk with the crowd walk cycle, `pose` as a held pose layer, hidden as scale 0 (like scattered extras), and calls the effect's `apply`.
+
+### 10.4 CLI
+- `stickman library list [--kind set|prop|effect] [--tag t]`: id, kind, label, tags, one per line.
+- `stickman library show <id>`: asset.json pretty-printed with params, marks and cams.
+- `stickman library new <kind> <id> [--label "…"]`: scaffolds `library/<kind>s/<id>/asset.json` and `build.py`/`effect.py` from a commented template that builds a working placeholder (a floor and one mark for sets; a box for props; a scale pop for effects). Refuses to overwrite.
+- `stickman library check`: validates every asset.json (schema above, unique ids, `establish` cam on sets, defaults valid for their types) and imports every build file (no Blender needed: the import must not touch `bpy` at module level). Exit 2 on any problem.
+- `stickman library preview <id> [--params '{…}'] [--out file.png] [--cam name]`: renders a still (1080×1920, EEVEE, `afternoon`) of the asset alone: sets from each declared cam (one PNG per cam, `<id>__<cam>.png`, default into `./library-previews/`), with every mark drawn as a small cone pointing along its facing plus a stand-in stick figure on the first two marks; props from a three-quarter camera fitted to their bounding box; effects applied to a stand-in figure, 4 frames across the span tiled into one PNG. This is how an asset is checked before an episode uses it.
+
+### 10.5 Growing the library (rules for anyone adding assets)
+- Add an asset when a story needs a place or object the library lacks; build it generically (params for anything episode-specific: labels, colours, counts) so the next episode can reuse it. Never hard-code episode text in a build.
+- Same look as the rest: toon/flat materials from `ctx`, the palette, chunky readable shapes, no textures or downloaded models; outlines like the street's (`outline=` on `ctx.obj`).
+- Scale: characters are about 1.75 m tall; doors ≥ 2.1 m; seats 0.47 m high.
+- Keep it cheap: a set should render a still in under ~10 s at final quality.
+- Every new asset gets a preview checked by eye and passes `stickman library check`; the test suite runs `check` on the whole library.
