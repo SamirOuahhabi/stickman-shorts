@@ -36,7 +36,7 @@ On **Customize**, run `stickman presets characters --json` and call AskUserQuest
 3. "Looks" — 2–3 preset pairs that fit the topic, each as "Name A in <preset label> + Name B in <preset label>". Other = they describe outfits; map the description onto look fields (top, colours, hat, hair, scarf, glasses, build) and say what you mapped.
 4. "Voices" — "Match voices to the characters for me (Recommended)" · "Let me hear options first". For "hear options": shortlist 2–3 voices per character with `creative_list_voices`, download each result's free `preview_url` (curl, to the scratchpad) and send the clips with SendUserFile (or list the URLs), then ask one AskUserQuestion per character to pick. Previews cost nothing; never generate custom samples before the cost approval in step 3.
 
-Defaults (Quick start, or anything not asked): vertical, ~60 s (8–10 lines), two characters with contrasting presets, `world.time` afternoon, captions `pop`, grade `warm-film`, ambience `park`, landmarks chosen to fit the topic (`hospital`, `civic`, `tower`, `school`, `shop` with a 1–6 letter label) or none-relevant defaults `civic:TOWN` / `shop:CAFE`.
+Defaults (Quick start, or anything not asked): vertical, ~60 s (8–10 lines), two characters with contrasting presets, `world.time` afternoon, captions `pop`, grade `warm-film`, ambience `park`, landmarks chosen to fit the topic (`hospital`, `civic`, `tower`, `school`, `shop`, `bank`, `factory` with a 1–6 letter label) or none-relevant defaults `civic:TOWN` / `shop:CAFE`. (`bank` and `factory` also exist, mostly for thought-experiment shorts.)
 
 Everything else (time of day, landmarks, caption style, grade, music, a third character) is a later one-line change — mention that once in your summary, don't ask now.
 
@@ -53,6 +53,7 @@ Write `<episode>/script.md` and the lines in `episode.json`. Rules:
 
 Create the episode in one command, voices included (4th `--cast` field), e.g.:
 `stickman new <cwd>/<slug> --title "…" --format vertical --cast ellie:Ellie:red-coat-bun:k3aBLZ4CYlclaAsNbEhg jake:Jake:olive-bomber-cap:bIHbv24MWmeRgasZH58o --left hospital:H --right civic:STATE`
+(other flags: `--time`, `--captions`, `--grade`, `--ambience`, and for narrated shorts `--narrator`, `--narrator-voice ID`, `--crowd N`, see "Narrated shorts")
 then store each voice's readable label: `stickman set <ep> 'cast.ellie.voice.label="Lucy (British, young)"'`. Write the lines and beats into `<episode>/episode.json` (edit the file, or `stickman set`). `set` paths are JSON paths, so `lines[0]` is line 1; the alias `line:1.text=…` uses human numbering. Validate with `stickman lines <episode>`: it checks the whole config and shows what needs voicing. (`plan` needs the audio, so it comes after step 3.)
 
 ## 3. Approve, then voice
@@ -78,6 +79,16 @@ Then voice it (details and gotchas in `docs/ELEVENLABS.md`):
 4. `stickman mux <episode>` → `out/<slug>.mp4` (graded, captioned, ambience, −14 LUFS; a draft render muxes to `out/<slug>_draft.mp4`). `mux` refuses frames rendered from an older scene: after any look/world/shot change, render again first. `stickman thumb <episode>` → thumbnail.
 5. Send the MP4 (and thumbnail) to the user with SendUserFile when the tool exists; otherwise give the path. Summarize: title, length, voices used, credits spent, what's adjustable.
 
+## 4b. Narrated shorts (thought experiments)
+
+Use this instead of a dialogue when the topic is a scenario ("In this town, everyone gets paid the same", "You have X but…"): an off-screen narrator tells it over a town full of extras. Steps 0 to 4 apply as above; differences:
+
+- **Script.** Mostly narrator lines (`who: "narrator"`), at most 1 to 3 cast members who get a line or two. Hook in line 1, escalate day by day or year by year, end on a question or twist, not a verdict. Reference: `examples/this-town/` (`script.md` and `episode.json`). The companion skill **stickman-hooks** (https://github.com/SamirOuahhabi/stickman-hooks) generates these scripts and compiles them into `episode.json`; if the user has it, let it produce the episode, then continue at step 3.
+- **Narrator voice.** `creative_list_voices` with `use_cases: ["narration"]` (other filters as in `docs/ELEVENLABS.md`), pick a calm, clear voice that contrasts with the cast voices. Then `stickman new <cwd>/<slug> --title "…" --narrator --narrator-voice <voice_id> --crowd 14 --cast mayor:Mayor:trench-glasses:<voice_id> …` and store the label: `stickman set <ep> 'narrator.voice.label="Will (American, young)"'`. The scaffold's cast defaults to Ellie and Jake when `--cast` is omitted; rename or replace it. `--crowd N` is 0 to 30; 12 to 16 reads as a busy town.
+- **Beats** (edit `episode.json`; `set` cannot append): crowd actions `cheer`, `shrug`, `nod`, `laugh`, `point`/`look` (need `toward: <cast id>`), `freeze`, `gather` (optional `toward`), `scatter`, `return`, each with a `share` (0 to 1) and a `span`; walking actions need most of a line (`span` `[0, 1]`) or `plan` extends them and warns. World beats `{"world": {"time": "dusk"}}` crossfade the light (afternoon, golden, dusk). Landmark `scale` beats still work. Optional `lines[].focus` (`town`, `crowd`, `landmark.left|right`, a cast id) steers the camera on narrator lines.
+- **Cards** (`cards`): `stamp` ("DAY 1"), `banner`, `corner` ("YEAR 3", may overlap another card) and `counter` (`from`, `to`, `prefix`, `suffix`). They are **mux-only**: to add, reword or retime a card, edit `episode.json` and run `stickman mux`; no re-render. Two non-corner cards may not overlap, and a card in the first 3.2 s shortens or removes the opening title.
+- **Stills-sheet checks** (in addition to step 4): the crowd does not block the protagonist in `cu`/`two` shots (`plan` warns about an extra in front of a close-up: re-seed with `world.crowd.seed`), nobody stands inside a house or landmark, `overhead` shots read as a model town (a high view down the middle of the street with the crowd readable; landmarks are framed by `landmark_wide`, not by overhead), `crowd` shots show people and not an empty road, a single character faces the camera. Cards do not show in stills; check them in a draft mux (`render --draft`, then `mux --draft`) and make sure none covers a face or collides with captions.
+
 ## 5. Changes the user may ask for
 
 | They say | Do |
@@ -86,12 +97,13 @@ Then voice it (details and gotchas in `docs/ELEVENLABS.md`):
 | "Jake should wear a beanie", "give her glasses" | `stickman set <ep> cast.jake.look.hat=beanie` / `cast.ellie.look.glasses=true` |
 | "horizontal version" | `stickman set <ep> format=horizontal`, stills (framing changes: check them), render, mux |
 | "change line 3" | `stickman set <ep> 'line:3.text="…"'` (always quote text values), `stickman lines <ep> --changed`, re-voice only that line (needs their OK for the credits), then stills → render → mux |
+| "change a card's text or timing" | edit `cards[N]` (`stickman set <ep> 'cards[0].text="DAY 2"'`), mux only |
 | "add music" | ask for a file path (royalty-free; we don't generate music), `stickman set <ep> audio.music=/abs/path.mp3`, mux only |
 | "captions smaller / different style" | `captions.style` = `pop`/`clean`/`karaoke`, mux only |
 | "a third character" | add to `cast` + lines, voice the new lines, full rebuild |
 | "make another one" | new topic → step 1 (their earlier setup answers are good defaults: offer "Same setup as last time" as the recommended option) |
 
-Mux-only changes (captions, grade, music, ambience) take seconds; look/world/shot changes need stills → render (minutes); script changes need new voice (credits).
+Mux-only changes (captions, cards, grade, music, ambience) take seconds; look/world/shot changes need stills → render (minutes); script changes need new voice (credits).
 
 ## 6. When something breaks
 

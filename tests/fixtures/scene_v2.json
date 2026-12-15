@@ -1,0 +1,1117 @@
+{
+ "version": 2,
+ "seed": 3,
+ "render": {
+  "width": 1080,
+  "height": 1920,
+  "fps": 24,
+  "frames": 240,
+  "samples": 8,
+  "dof": true,
+  "frames_dir": "/tmp/stickman-fixture/v2/frames",
+  "stills_dir": "/tmp/stickman-fixture/v2/stills",
+  "blend": "/tmp/stickman-fixture/v2/scene.blend"
+ },
+ "world": {
+  "preset": "suburb",
+  "time": {
+   "sun_energy": 3.2,
+   "sun_elevation_deg": 42,
+   "sun_azimuth_deg": -35,
+   "sun_color": "#fff4e0",
+   "sky_bottom": "#eaf1f2",
+   "sky_top": "#79b4e6",
+   "ambient": 0.45
+  },
+  "palette": {
+   "lawn": "#8cc068",
+   "walk": "#e8dcc4",
+   "curb": "#d6d1c7",
+   "road": "#7d8796",
+   "road_line": "#f2cb3c",
+   "edge_line": "#f4f4f0",
+   "houses": [
+    "#f2c6b4",
+    "#f6e3a7",
+    "#bfe0d0",
+    "#cfd6f2",
+    "#f4d2df",
+    "#e6d3bd",
+    "#d9ecb8"
+   ],
+   "roofs": [
+    "#a85a4a",
+    "#6d7690",
+    "#8a6a8f",
+    "#5f7f74"
+   ],
+   "trees": [
+    "#6fae4f",
+    "#7dba58",
+    "#63a148"
+   ],
+   "hedge": "#5e9b48",
+   "trunk": "#8a6448",
+   "glass": "#a9d4f0",
+   "trim": "#fbfaf6"
+  },
+  "landmarks": {
+   "left": {
+    "kind": "bank",
+    "label": "BANK",
+    "color": "#d8cfb4"
+   },
+   "right": {
+    "kind": "factory",
+    "label": "WORK",
+    "color": "#a9553f"
+   }
+  },
+  "layout": {
+   "houses": [
+    {
+     "x": -8,
+     "y": 14.2,
+     "w": 5.8,
+     "d": 5.0,
+     "h": 5.4,
+     "front": -1,
+     "wall": "#f2c6b4",
+     "roof": "#a85a4a"
+    },
+    {
+     "x": -1.5,
+     "y": 14.2,
+     "w": 6.2,
+     "d": 5.0,
+     "h": 5.8,
+     "front": -1,
+     "wall": "#bfe0d0",
+     "roof": "#6d7690"
+    },
+    {
+     "x": 6,
+     "y": 14.2,
+     "w": 5.6,
+     "d": 5.0,
+     "h": 5.2,
+     "front": -1,
+     "wall": "#f6e3a7",
+     "roof": "#5f7f74"
+    },
+    {
+     "x": -3,
+     "y": -11.5,
+     "w": 5.8,
+     "d": 5.0,
+     "h": 5.4,
+     "front": 1,
+     "wall": "#f4d2df",
+     "roof": "#8a6a8f"
+    }
+   ],
+   "trees": [
+    {
+     "x": -4.5,
+     "y": 10.6,
+     "s": 0.95,
+     "color": "#6fae4f"
+    },
+    {
+     "x": 3.5,
+     "y": 10.6,
+     "s": 1.0,
+     "color": "#7dba58"
+    }
+   ],
+   "lamps": [
+    {
+     "x": -2.1,
+     "y": 1.0
+    }
+   ],
+   "landmarks": {
+    "left": {
+     "x": -17,
+     "y": 5.0,
+     "w": 12,
+     "d": 8,
+     "h": 10
+    },
+    "right": {
+     "x": 17,
+     "y": 5.0,
+     "w": 14,
+     "d": 9,
+     "h": 10.7
+    }
+   }
+  }
+ },
+ "cast": [
+  {
+   "id": "mayor",
+   "name": "Mayor",
+   "x": 0.0,
+   "facing_deg": 20.0,
+   "look": {
+    "top": "coat",
+    "top_color": "#b8935a",
+    "accent": "#efe2c6",
+    "bottom": "pants",
+    "bottom_color": "#3a3f4f",
+    "shoes": "#f1ede6",
+    "hat": "none",
+    "hat_color": "#f1e9d6",
+    "hair": "none",
+    "scarf": null,
+    "glasses": true,
+    "build": 1.0,
+    "height": 1.04,
+    "face_scale": 1.45
+   }
+  }
+ ],
+ "crowd": [
+  {
+   "id": "x01",
+   "x": -9.5,
+   "y": 2.0,
+   "facing_deg": 90.2,
+   "phase": 0.07,
+   "look": {
+    "top": "coat",
+    "top_color": "#c9573f",
+    "accent": "#e4ab9f",
+    "bottom": "pants",
+    "bottom_color": "#2c3346",
+    "shoes": "#f1ede6",
+    "hat": "none",
+    "hat_color": "#f1e9d6",
+    "hair": "bun",
+    "scarf": null,
+    "glasses": false,
+    "build": 0.96,
+    "height": 0.94,
+    "face_scale": 1.45
+   }
+  },
+  {
+   "id": "x02",
+   "x": -7.2,
+   "y": 8.8,
+   "facing_deg": 3.9,
+   "phase": 0.51,
+   "look": {
+    "top": "jacket",
+    "top_color": "#7d6aa6",
+    "accent": "#beb4d2",
+    "bottom": "pants",
+    "bottom_color": "#3d5a80",
+    "shoes": "#f4f1ea",
+    "hat": "cap",
+    "hat_color": "#f1e9d6",
+    "hair": "none",
+    "scarf": null,
+    "glasses": false,
+    "build": 1.01,
+    "height": 0.97,
+    "face_scale": 1.45
+   }
+  },
+  {
+   "id": "x03",
+   "x": -5.0,
+   "y": 3.2,
+   "facing_deg": 23.0,
+   "phase": 0.09,
+   "look": {
+    "top": "hoodie",
+    "top_color": "#d9803f",
+    "accent": "#ecc09f",
+    "bottom": "pants",
+    "bottom_color": "#3a3f4f",
+    "shoes": "#f1ede6",
+    "hat": "none",
+    "hat_color": "#f1e9d6",
+    "hair": "none",
+    "scarf": null,
+    "glasses": false,
+    "build": 0.91,
+    "height": 0.98,
+    "face_scale": 1.45
+   }
+  },
+  {
+   "id": "x04",
+   "x": -3.4,
+   "y": 6.5,
+   "facing_deg": -2.5,
+   "phase": 0.22,
+   "look": {
+    "top": "jacket",
+    "top_color": "#d7a84a",
+    "accent": "#ebd4a4",
+    "bottom": "pants",
+    "bottom_color": "#3a3f4f",
+    "shoes": "#f4f1ea",
+    "hat": "beanie",
+    "hat_color": "#f1e9d6",
+    "hair": "none",
+    "scarf": null,
+    "glasses": false,
+    "build": 0.98,
+    "height": 1.04,
+    "face_scale": 1.45
+   }
+  },
+  {
+   "id": "x05",
+   "x": 2.8,
+   "y": 5.0,
+   "facing_deg": -23.1,
+   "phase": 0.4,
+   "look": {
+    "top": "coat",
+    "top_color": "#c46f8a",
+    "accent": "#e2b7c4",
+    "bottom": "pants",
+    "bottom_color": "#23262e",
+    "shoes": "#e8e4dc",
+    "hat": "none",
+    "hat_color": "#f1e9d6",
+    "hair": "none",
+    "scarf": "#e8c9a0",
+    "glasses": false,
+    "build": 1.03,
+    "height": 1.05,
+    "face_scale": 1.45
+   }
+  },
+  {
+   "id": "x06",
+   "x": 4.5,
+   "y": 2.2,
+   "facing_deg": -35.3,
+   "phase": 0.29,
+   "look": {
+    "top": "hoodie",
+    "top_color": "#5a7fa8",
+    "accent": "#acbfd4",
+    "bottom": "pants",
+    "bottom_color": "#2c3346",
+    "shoes": "#f1ede6",
+    "hat": "none",
+    "hat_color": "#f1e9d6",
+    "hair": "ponytail",
+    "scarf": null,
+    "glasses": false,
+    "build": 1.1,
+    "height": 0.93,
+    "face_scale": 1.45
+   }
+  },
+  {
+   "id": "x07",
+   "x": 6.0,
+   "y": 8.2,
+   "facing_deg": -51.5,
+   "phase": 0.82,
+   "look": {
+    "top": "tee",
+    "top_color": "#4f8f7a",
+    "accent": "#a7c7bc",
+    "bottom": "shorts",
+    "bottom_color": "#5b7f6e",
+    "shoes": "#f1ede6",
+    "hat": "headband",
+    "hat_color": "#e8564a",
+    "hair": "none",
+    "scarf": null,
+    "glasses": false,
+    "build": 0.93,
+    "height": 0.94,
+    "face_scale": 1.45
+   }
+  },
+  {
+   "id": "x08",
+   "x": 7.6,
+   "y": 4.3,
+   "facing_deg": -49.4,
+   "phase": 0.37,
+   "look": {
+    "top": "jacket",
+    "top_color": "#6f8a3a",
+    "accent": "#b7c49c",
+    "bottom": "pants",
+    "bottom_color": "#2a2d33",
+    "shoes": "#e8e4dc",
+    "hat": "none",
+    "hat_color": "#f1e9d6",
+    "hair": "none",
+    "scarf": null,
+    "glasses": true,
+    "build": 0.94,
+    "height": 1.0,
+    "face_scale": 1.45
+   }
+  },
+  {
+   "id": "x09",
+   "x": 9.6,
+   "y": 6.8,
+   "facing_deg": -89.9,
+   "phase": 0.21,
+   "look": {
+    "top": "tee",
+    "top_color": "#c9573f",
+    "accent": "#e4ab9f",
+    "bottom": "skirt",
+    "bottom_color": "#3d4a6b",
+    "shoes": "#f1ede6",
+    "hat": "beret",
+    "hat_color": "#f1e9d6",
+    "hair": "none",
+    "scarf": null,
+    "glasses": false,
+    "build": 1.01,
+    "height": 0.93,
+    "face_scale": 1.45
+   }
+  },
+  {
+   "id": "x10",
+   "x": -1.8,
+   "y": 9.0,
+   "facing_deg": -3.6,
+   "phase": 0.59,
+   "look": {
+    "top": "coat",
+    "top_color": "#7d6aa6",
+    "accent": "#beb4d2",
+    "bottom": "pants",
+    "bottom_color": "#3a3f4f",
+    "shoes": "#f1ede6",
+    "hat": "none",
+    "hat_color": "#f1e9d6",
+    "hair": "none",
+    "scarf": null,
+    "glasses": true,
+    "build": 1.04,
+    "height": 0.98,
+    "face_scale": 1.45
+   }
+  },
+  {
+   "id": "x11",
+   "x": -6.0,
+   "y": 0.0,
+   "facing_deg": 113.6,
+   "phase": 0.7,
+   "look": {
+    "top": "coat",
+    "top_color": "#d9803f",
+    "accent": "#ecc09f",
+    "bottom": "pants",
+    "bottom_color": "#2c3346",
+    "shoes": "#f1ede6",
+    "hat": "none",
+    "hat_color": "#f1e9d6",
+    "hair": "bun",
+    "scarf": null,
+    "glasses": false,
+    "build": 0.99,
+    "height": 0.96,
+    "face_scale": 1.45
+   }
+  },
+  {
+   "id": "x12",
+   "x": 8.6,
+   "y": 0.0,
+   "facing_deg": -88.0,
+   "phase": 0.88,
+   "look": {
+    "top": "jacket",
+    "top_color": "#d7a84a",
+    "accent": "#ebd4a4",
+    "bottom": "pants",
+    "bottom_color": "#3d5a80",
+    "shoes": "#f4f1ea",
+    "hat": "cap",
+    "hat_color": "#f1e9d6",
+    "hair": "none",
+    "scarf": null,
+    "glasses": false,
+    "build": 0.95,
+    "height": 1.0,
+    "face_scale": 1.45
+   }
+  },
+  {
+   "id": "x13",
+   "x": 9.4,
+   "y": 9.4,
+   "facing_deg": -6.6,
+   "phase": 0.12,
+   "look": {
+    "top": "hoodie",
+    "top_color": "#c46f8a",
+    "accent": "#e2b7c4",
+    "bottom": "pants",
+    "bottom_color": "#3a3f4f",
+    "shoes": "#f1ede6",
+    "hat": "none",
+    "hat_color": "#f1e9d6",
+    "hair": "none",
+    "scarf": null,
+    "glasses": false,
+    "build": 1.05,
+    "height": 0.96,
+    "face_scale": 1.45
+   }
+  },
+  {
+   "id": "x14",
+   "x": 3.2,
+   "y": 9.6,
+   "facing_deg": -46.3,
+   "phase": 0.49,
+   "look": {
+    "top": "jacket",
+    "top_color": "#5a7fa8",
+    "accent": "#acbfd4",
+    "bottom": "pants",
+    "bottom_color": "#3a3f4f",
+    "shoes": "#f4f1ea",
+    "hat": "beanie",
+    "hat_color": "#f1e9d6",
+    "hair": "none",
+    "scarf": null,
+    "glasses": false,
+    "build": 0.98,
+    "height": 1.03,
+    "face_scale": 1.45
+   }
+  }
+ ],
+ "crowd_actions": [
+  {
+   "action": "look",
+   "start": 10,
+   "end": 10,
+   "members": [
+    "x05",
+    "x06",
+    "x07"
+   ],
+   "toward": [
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "action": "cheer",
+   "start": 20,
+   "end": 70,
+   "ramp": 8,
+   "members": [
+    "x02",
+    "x04",
+    "x10"
+   ]
+  },
+  {
+   "action": "shrug",
+   "start": 30,
+   "end": 80,
+   "ramp": 8,
+   "members": [
+    "x12"
+   ]
+  },
+  {
+   "action": "point",
+   "start": 40,
+   "end": 90,
+   "ramp": 8,
+   "members": [
+    "x07"
+   ],
+   "toward": [
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "action": "nod",
+   "start": 50,
+   "end": 90,
+   "ramp": 8,
+   "members": [
+    "x14"
+   ]
+  },
+  {
+   "action": "laugh",
+   "start": 60,
+   "end": 110,
+   "ramp": 8,
+   "members": [
+    "x08"
+   ]
+  },
+  {
+   "action": "gather",
+   "start": 62,
+   "end": 130,
+   "members": [
+    "x03",
+    "x04",
+    "x05",
+    "x06",
+    "x11"
+   ],
+   "targets": {
+    "x03": [
+     -0.49,
+     2.91
+    ],
+    "x04": [
+     2.49,
+     3.94
+    ],
+    "x05": [
+     2.1,
+     1.4
+    ],
+    "x06": [
+     0.75,
+     1.4
+    ],
+    "x11": [
+     -1.61,
+     1.4
+    ]
+   },
+   "toward": [
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "action": "scatter",
+   "start": 110,
+   "end": 200,
+   "members": [
+    "x01",
+    "x09",
+    "x13"
+   ],
+   "targets": {
+    "x01": [
+     -17.5,
+     2.0
+    ],
+    "x09": [
+     17.5,
+     6.8
+    ],
+    "x13": [
+     17.5,
+     9.4
+    ]
+   }
+  },
+  {
+   "action": "freeze",
+   "start": 130,
+   "end": 175,
+   "members": [
+    "x02",
+    "x12",
+    "x14"
+   ]
+  },
+  {
+   "action": "return",
+   "start": 185,
+   "end": 239,
+   "members": [
+    "x03",
+    "x04",
+    "x05",
+    "x06",
+    "x11"
+   ]
+  }
+ ],
+ "world_keys": [
+  {
+   "start": 0,
+   "end": 0,
+   "time": {
+    "sun_energy": 3.2,
+    "sun_elevation_deg": 42,
+    "sun_azimuth_deg": -35,
+    "sun_color": "#fff4e0",
+    "sky_bottom": "#eaf1f2",
+    "sky_top": "#79b4e6",
+    "ambient": 0.45
+   }
+  },
+  {
+   "start": 120,
+   "end": 215,
+   "time": {
+    "sun_energy": 1.8,
+    "sun_elevation_deg": 6,
+    "sun_azimuth_deg": -75,
+    "sun_color": "#ff9a6b",
+    "sky_bottom": "#f3a98a",
+    "sky_top": "#4a5a94",
+    "ambient": 0.38
+   }
+  }
+ ],
+ "narrator": {
+  "name": "Narrator"
+ },
+ "env": {
+  "mayor": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.283,
+   0.253,
+   0.032,
+   0.0,
+   0.0,
+   0.0,
+   0.104,
+   0.285,
+   0.251,
+   0.027,
+   0.0,
+   0.0,
+   0.0,
+   0.325,
+   0.86,
+   0.743,
+   0.064,
+   0.0,
+   0.0,
+   0.0,
+   0.339,
+   0.864,
+   0.735,
+   0.049,
+   0.0,
+   0.0,
+   0.0,
+   0.353,
+   0.868,
+   0.726,
+   0.034,
+   0.0,
+   0.0,
+   0.0,
+   0.367,
+   0.872,
+   0.717,
+   0.019,
+   0.0,
+   0.0,
+   0.0,
+   0.381,
+   0.876,
+   0.707,
+   0.004,
+   0.0,
+   0.0,
+   0.0,
+   0.395,
+   0.879,
+   0.698,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.408,
+   0.882,
+   0.688,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.141,
+   0.295,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0
+  ]
+ },
+ "lines": [
+  {
+   "index": 1,
+   "who": "narrator",
+   "text": "In this town, everyone gets paid the same.",
+   "start": 4,
+   "end": 120
+  },
+  {
+   "index": 2,
+   "who": "mayor",
+   "text": "Equal pay. Equal town.",
+   "start": 140,
+   "end": 205
+  },
+  {
+   "index": 3,
+   "who": "narrator",
+   "text": "By dusk, nobody went to work.",
+   "start": 210,
+   "end": 238
+  }
+ ],
+ "gestures": [
+  {
+   "who": "mayor",
+   "gesture": "raise_arm",
+   "start": 145,
+   "end": 190,
+   "ramp": 10
+  }
+ ],
+ "faces": [
+  {
+   "who": "mayor",
+   "start": 140,
+   "end": 200,
+   "brow": 0.4,
+   "eyes": 1.0,
+   "smile": 0.3,
+   "ramp": 8
+  }
+ ],
+ "props": [
+  {
+   "target": "landmark.left",
+   "keys": [
+    [
+     0,
+     0.8
+    ],
+    [
+     100,
+     0.8
+    ],
+    [
+     220,
+     1.2
+    ]
+   ]
+  },
+  {
+   "target": "landmark.right",
+   "keys": [
+    [
+     0,
+     1.0
+    ],
+    [
+     100,
+     1.0
+    ],
+    [
+     220,
+     0.7
+    ]
+   ]
+  }
+ ],
+ "shots": [
+  {
+   "id": "S00_overhead",
+   "type": "overhead",
+   "start": 0,
+   "end": 39,
+   "on": null,
+   "listener": null,
+   "target": null,
+   "lens": null,
+   "fstop": null,
+   "push": null
+  },
+  {
+   "id": "S01_crowd",
+   "type": "crowd",
+   "start": 40,
+   "end": 79,
+   "on": null,
+   "listener": null,
+   "target": null,
+   "lens": null,
+   "fstop": null,
+   "push": null
+  },
+  {
+   "id": "S02_overhead_explicit",
+   "type": "overhead",
+   "start": 80,
+   "end": 109,
+   "on": null,
+   "listener": null,
+   "target": null,
+   "lens": 24,
+   "fstop": 11,
+   "push": null,
+   "pos": [
+    -4,
+    -6,
+    13
+   ],
+   "look": [
+    0,
+    5,
+    0
+   ],
+   "pos_end": [
+    -2,
+    -5,
+    11
+   ]
+  },
+  {
+   "id": "S03_crowd",
+   "type": "crowd",
+   "start": 110,
+   "end": 159,
+   "on": null,
+   "listener": null,
+   "target": null,
+   "lens": null,
+   "fstop": null,
+   "push": null
+  },
+  {
+   "id": "S04_crowd_gather",
+   "type": "crowd",
+   "start": 160,
+   "end": 179,
+   "on": null,
+   "listener": null,
+   "target": null,
+   "lens": null,
+   "fstop": null,
+   "push": null
+  },
+  {
+   "id": "S05_cu",
+   "type": "cu",
+   "start": 180,
+   "end": 199,
+   "on": "mayor",
+   "listener": null,
+   "target": null,
+   "lens": null,
+   "fstop": null,
+   "push": null
+  },
+  {
+   "id": "S06_landmark_wide",
+   "type": "landmark_wide",
+   "start": 200,
+   "end": 219,
+   "on": null,
+   "listener": null,
+   "target": "landmark.left",
+   "lens": null,
+   "fstop": null,
+   "push": null
+  },
+  {
+   "id": "S07_overhead_dusk",
+   "type": "overhead",
+   "start": 220,
+   "end": 239,
+   "on": null,
+   "listener": null,
+   "target": null,
+   "lens": null,
+   "fstop": null,
+   "push": null
+  }
+ ]
+}

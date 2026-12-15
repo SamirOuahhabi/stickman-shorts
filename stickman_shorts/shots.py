@@ -4,8 +4,9 @@ Frames are inclusive on both ends in the output ({start, end}); internally a sho
 with start/end plus type, on, listener, target.
 """
 import math
+import random
 
-from .config import parse_cue
+from .config import NARRATOR, parse_cue
 
 
 def listener_of(on, xs):
@@ -93,13 +94,66 @@ def post_condition(shots, frames, min_len, outro_f):
 
 def _finish(shots, frames, min_len, outro_f):
     for i, s in enumerate(shots):
+        s.pop("_nar", None)
         s["id"] = f"S{i:02d}_{s['type']}"
     post_condition(shots, frames, min_len, outro_f)
     return shots
 
 
-def plan_auto(lines, xs, beats, rules, fps, frames):
-    """lines: timeline lines; xs: {cast id: x}; beats: raw beats; returns the shots list."""
+def _split_long(shots, max_len, cycle):
+    """Narrator b-roll shots that grew past max_len (identical neighbours were merged) are cut again, cycling `cycle`."""
+    key = lambda s: (s["type"], s["on"], s["target"])
+    out = []
+    for i, s in enumerate(shots):
+        n = math.ceil((s["end"] - s["start"] + 1) / max_len)
+        if not s.get("_nar") or s["type"] not in cycle or n < 2:
+            out.append(s)
+            continue
+        nxt = shots[i + 1] if i + 1 < len(shots) else None
+        seqs = [[cycle[(cycle.index(s["type"]) + off + j) % len(cycle)] for j in range(n)] for off in range(len(cycle))]
+        seq = seqs[0] if not out else next((q for q in seqs if (q[0], None, None) != key(out[-1] if out else s) and not (nxt and (q[-1], None, None) == key(nxt))), seqs[0])
+        L = s["end"] - s["start"] + 1
+        edges = [s["start"] + round(L * j / n) for j in range(n + 1)]
+        out += [dict(s, start=edges[j], end=edges[j + 1] - 1, type=t) for j, t in enumerate(seq)]
+    for i in range(1, len(out)):  # splitting can leave a twin neighbour: move that b-roll shot to another cycle type
+        s, nxt = out[i], out[i + 1] if i + 1 < len(out) else None
+        if s.get("_nar") and s["type"] in cycle and key(out[i - 1]) == key(s):
+            opts = [cycle[(cycle.index(s["type"]) + d) % len(cycle)] for d in range(1, len(cycle))]
+            s["type"] = next((t for t in opts if not (nxt and (t, None, None) == key(nxt))), opts[0])
+    return out
+
+
+def _narrator_opener(k, focus, xs, beats, crowd, rot, ptr, prev, rng):
+    """(type, on, target) that opens narrator line k (SPEC 9.3). `rot` is the seeded rotation, `ptr` a one-item list."""
+    no = k + 1
+    fk = focus[k] if focus else None
+    on_line = [b for b in beats if b.get("line") == no]
+    if fk == "town":
+        return ("overhead", None, None)
+    if fk == "crowd":
+        return ("crowd", None, None) if crowd else ("overhead", None, None)
+    if fk in xs:
+        has_beat = any(b.get("who") == fk and ("gesture" in b or "face" in b) for b in on_line)
+        return ("cu", fk, None) if has_beat or len(xs) < 2 else ("two", None, None)
+    if fk:
+        return ("landmark_wide", None, fk)
+    if crowd and any("crowd" in b for b in on_line):
+        return ("crowd", None, None)
+    if any("world" in b for b in on_line):
+        return (rng.choice(("overhead", "wide")), None, None)
+    for _ in range(len(rot)):
+        op = (rot[ptr[0] % len(rot)], None, None)
+        ptr[0] += 1
+        if op != prev:
+            break
+    return op
+
+
+def plan_auto(lines, xs, beats, rules, fps, frames, focus=None, seed=0, crowd=False):
+    """lines: timeline lines; xs: {cast id: x}; beats: raw beats; returns the shots list.
+
+    Narrator lines (who == "narrator") are b-roll: `focus` (per-line list of hints or None), `seed` (rotation)
+    and `crowd` (is there a crowd to show) decide their shots (SPEC 9.3)."""
     min_len, max_len = round(rules["min_len"] * fps), round(rules["max_len"] * fps)
     outro_f = round(rules["outro"] * fps)
     lead = round(0.12 * fps)
@@ -107,7 +161,12 @@ def plan_auto(lines, xs, beats, rules, fps, frames):
     outro_start = max(frames - outro_f, 1)
     sc = 0
     first_cut = lines[0]["start"] + round(rules["establishing"] * fps)
-    shots = [_shot(0, max(first_cut, min_len) - 1, "wide")]
+    nar_first = lines[0]["who"] == NARRATOR and (not focus or focus[0] in (None, "town"))  # focus "town" is overhead anyway
+    shots = [dict(_shot(0, max(first_cut, min_len) - 1, "overhead" if nar_first else "wide"), _nar=nar_first)]
+    avail = ["overhead", "wide"] + (["crowd"] if crowd else []) + (["two"] if len(xs) >= 2 else [])
+    cycle = [t for t in ("crowd", "wide", "overhead", "two") if t in avail]
+    rng = random.Random(seed)
+    rot, ptr = rng.sample(avail, len(avail)), [0]
     cuts = [max(first_cut, min_len)]
     for ln in lines[1:]:
         cuts.append(max(ln["start"] - lead, cuts[-1] + min_len))
@@ -116,10 +175,21 @@ def plan_auto(lines, xs, beats, rules, fps, frames):
         a, b = cuts[k], cuts[k + 1]  # region [a, b) belongs to this line
         if b - a <= 0:
             continue
-        who, lis = ln["who"], listener_of(ln["who"], xs)
+        who = ln["who"]
         spoken = max(1, min(b, ln["end"]) - max(a, ln["start"]))  # split by speech length; the trailing gap rides on the last segment
         n = max(1, min(math.ceil(spoken / max_len), (b - a) // min_len))
         edges = [a + round((b - a) * j / n) for j in range(n + 1)]
+        if who == NARRATOR:
+            prev = shots[-1]
+            seq = [_narrator_opener(k, focus, xs, beats, crowd, rot, ptr, (prev["type"], prev["on"], prev["target"]), rng)]
+            for _ in range(n - 1):
+                t = seq[-1][0]
+                seq.append((cycle[(cycle.index(t) + 1) % len(cycle)] if t in cycle else cycle[0], None, None))
+            for j, (t, on, tgt) in enumerate(seq):
+                if edges[j + 1] > edges[j]:
+                    shots.append(dict(_shot(edges[j], edges[j + 1] - 1, t, on=on, listener=listener_of(on, xs) if t == "cu" else None, target=tgt), _nar=True))
+            continue
+        lis = listener_of(who, xs)
         open_two = not single and (k + 1) % 3 == 0 and spoken < max_len
         types, idx0 = [], sc
         for j in range(n):
@@ -147,8 +217,11 @@ def plan_auto(lines, xs, beats, rules, fps, frames):
                                    lens=62 if single and t == "cu" and ((idx0 + j) // 2) % 2 else None))
     # rule 6: never two consecutive (type, on); alternate ots <-> cu
     for p, s in zip(shots, shots[1:]):
-        if (p["type"], p["on"]) == (s["type"], s["on"]):
-            s["type"] = {"ots": "cu", "cu": "ots"}.get(s["type"], s["type"])
+        if (p["type"], p["on"]) == (s["type"], s["on"]) and not s.get("_nar"):
+            if single and s["type"] == "cu":  # one person: never ots (no listener); fall back to the full-body shot
+                s.update(type="two", on=None, listener=None, lens=None)
+            elif not single:
+                s["type"] = {"ots": "cu", "cu": "ots"}.get(s["type"], s["type"])
     # rule 5: landmark beats
     by_line = {}
     for ln_i, tgt, a, e in scale_windows(lines, beats):
@@ -166,14 +239,22 @@ def plan_auto(lines, xs, beats, rules, fps, frames):
         e = min(max(e, a + min_len - 1), outro_start - 1)
         a = min(a, e - min_len + 1)  # near the outro: extend backwards so the shot keeps min_len
         a = max(a, shots[0]["end"] + 1)  # keep the establishing wide intact
+        e = max(e, min(a + min_len - 1, outro_start - 1))  # a beat inside the establishing shot slides out of it
+        if e < a:
+            continue
         who = ln["who"]
-        shots = _overlay(shots, a, e, _shot(a, e, "landmark", on=who, listener=listener_of(who, xs), target=tgt))
+        if who == NARRATOR:  # nobody talks on screen: no over-the-shoulder framing
+            new = dict(_shot(a, e, "landmark_wide", target=tgt), _nar=True)
+        else:
+            new = _shot(a, e, "landmark", on=who, listener=listener_of(who, xs), target=tgt)
+        shots = _overlay(shots, a, e, new)
         forced.add((ln_i, tgt))
     shots = [s for s in shots if s["start"] < outro_start]
     if shots[-1]["end"] >= outro_start:
         shots[-1]["end"] = outro_start - 1
     shots.append(_shot(outro_start, frames - 1, "outro"))
-    return _finish(_fix(shots, frames, min_len, outro_start, round(2.2 * fps) + 1), frames, min_len, outro_f)
+    shots = _split_long(_fix(shots, frames, min_len, outro_start, round(2.2 * fps) + 1), max_len, cycle)
+    return _finish(shots, frames, min_len, outro_f)
 
 
 def plan_explicit(spec, lines, xs, rules, fps, frames):

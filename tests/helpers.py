@@ -74,3 +74,24 @@ def random_timeline(seed):
             a = rng.uniform(0, 0.6)
             beats.append(dict(line=li, span=[a, a + rng.uniform(0.2, 0.4)], target=rng.choice(["landmark.left", "landmark.right"]), scale=[0.5, 1.8]))
     return lines, frames, xs, beats
+
+
+def narrated(**over):
+    """Valid v2 episode: narrator + two cast + crowd of 14; lines alternate narrator / ann / narrator / bob."""
+    raw = dict(title="Town", narrator=dict(name="Narrator"), world=dict(crowd=dict(count=14)),
+               cast=dict(ann=dict(name="Ann", preset="teal-hoodie"), bob=dict(name="Bob", preset="olive-bomber-cap")),
+               lines=[dict(who=w, text="Some words here.") for w in ("narrator", "ann", "narrator", "bob")])
+    raw.update(over)
+    return raw
+
+
+def build_v2(raw, durs=(3, 4, 3, 5), draft=False):
+    """(scene, cfg, tl, warnings) from synthetic timing; no audio needed."""
+    import tempfile
+    from stickman_shorts import config, plan
+    with tempfile.TemporaryDirectory() as td:
+        cfg = config.resolve(td, raw)
+    lines, frames = synth_timeline(list(durs)[:len(raw["lines"])], [ln["who"] for ln in raw["lines"]])
+    tl = dict(fps=24, frames=frames, duration=frames / 24, lines=lines, env={c: [0.0] * frames for c in raw.get("cast", {})})
+    warns = []
+    return plan.build_scene(cfg, tl, draft, warns), cfg, tl, warns

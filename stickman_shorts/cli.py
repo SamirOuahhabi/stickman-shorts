@@ -37,9 +37,10 @@ def write_json(path, data):
 
 # ---------------------------------------------------------------- new / presets / set
 
-def template_lines(ids):
+def template_lines(ids, narrator=False):
     n = max(4, 2 * len(ids))
-    return [dict(who=ids[i % len(ids)], text=f"Replace this with line {i + 1}.") for i in range(n)]
+    who = lambda i: config.NARRATOR if narrator and i % 2 == 0 else ids[(i // 2 if narrator else i) % len(ids)]
+    return [dict(who=who(i), text=f"Replace this with line {i + 1}.") for i in range(n)]
 
 
 def cmd_new(a):
@@ -60,7 +61,7 @@ def cmd_new(a):
         raw = dict(title="Untitled Short", format="vertical",
                    world=dict(preset="suburb", time="afternoon"),
                    cast=dict(ellie=dict(name="Ellie", preset="red-coat-bun"), jake=dict(name="Jake", preset="olive-bomber-cap")))
-        raw["lines"] = template_lines(list(raw["cast"]))
+        raw["lines"] = template_lines(list(raw["cast"]), a.narrator or a.narrator_voice is not None)
     if a.title:
         raw["title"] = a.title
         raw["slug"] = config.slugify(a.title)
@@ -78,13 +79,19 @@ def cmd_new(a):
         raw["cast"] = cast
         ids = list(cast)
         for i, ln in enumerate(raw["lines"]):
-            if ln["who"] not in cast:
+            if ln["who"] not in cast and ln["who"] != config.NARRATOR:
                 ln["who"] = ids[i % len(ids)]
-        kept = [b for b in raw.get("beats", []) if b.get("who", ids[0]) in cast]
+        kept = [b for b in raw.get("beats", []) if b.get("who", ids[0]) in cast and b.get("toward", ids[0]) in cast]
         if len(kept) < len(raw.get("beats", [])):
             out(f"warning: dropped {len(raw['beats']) - len(kept)} beat(s) whose cast member is not in --cast")
         raw["beats"] = kept
+    if a.narrator or a.narrator_voice is not None:
+        nar = raw.setdefault("narrator", dict(name="Narrator"))
+        if a.narrator_voice:
+            nar["voice"] = dict(voice_id=a.narrator_voice, model="eleven_v4")
     w = raw.setdefault("world", dict(preset="suburb"))
+    if a.crowd is not None:
+        w.setdefault("crowd", {})["count"] = a.crowd
     if a.time:
         w["time"] = a.time
     for side in ("left", "right"):
@@ -118,7 +125,7 @@ def cmd_presets(a):
         elif k == "worlds":
             data[k] = {i: {"label": v["label"], "times": list(v["times"]), "landmark_kinds": list(config.KINDS)} for i, v in d.items()}
         else:
-            data[k] = {"captions": {i: v["label"] for i, v in d["captions"].items()}, "grades": {i: v["label"] for i, v in d["grades"].items()}}
+            data[k] = {g: {i: v["label"] for i, v in d[g].items()} for g in ("captions", "cards", "grades")}
     if a.json:
         out(json.dumps(data if not a.kind else data[a.kind], indent=2, ensure_ascii=False))
         return
@@ -136,7 +143,7 @@ def cmd_presets(a):
                     out(f"  {grp[:-1]:<9}{i:<15}{label}")
 
 
-SECTIONS = ("world", "captions", "audio", "grade", "render", "shot_rules")
+SECTIONS = ("world", "captions", "audio", "grade", "render", "shot_rules", "narrator")
 
 
 def parse_path(path):
@@ -152,6 +159,7 @@ def parse_path(path):
 def may_create(keys):
     """Intermediate objects `set` may create; anything else missing is treated as a typo."""
     return (len(keys) == 1 and keys[0] in SECTIONS or keys in (["world", "palette"], ["captions", "colors"], ["world", "landmarks"])
+            or keys in (["world", "crowd"], ["narrator", "voice"])
             or len(keys) == 3 and keys[0] == "cast" and keys[2] in ("look", "voice")
             or len(keys) == 3 and keys[:2] == ["world", "landmarks"] and keys[2] in ("left", "right"))
 
@@ -187,7 +195,8 @@ def cmd_set(a):
             except CliError:
                 raise
             except (IndexError, TypeError, KeyError):
-                raise CliError(f"{path}: cannot set (no such list index or not an object) -> list entries are 0-based: lines[0] is line 1")
+                have = f" (that list has {len(node)} entries: indexes 0 to {len(node) - 1})" if isinstance(node, list) else ""
+                raise CliError(f"{path}: cannot set (no such list index or not an object){have} -> list entries are 0-based: lines[0] is line 1")
         done.append(path + (f" (line {toks[1] + 1})" if toks[0] == "lines" and len(toks) > 1 and isinstance(toks[1], int) else ""))
     errs = config.validate(new)
     if errs:
@@ -201,9 +210,8 @@ def cmd_set(a):
 def cmd_lines(a):
     cfg = config.resolve(a.dir)
     rows = []
-    cast = {c["id"]: c for c in cfg["cast"]}
     for ln, st in audio.line_status(cfg):
-        v = cast[ln["who"]]["voice"] or {}
+        v = audio.voice_of(cfg, ln["who"])
         rows.append(dict(line=ln["index"], who=ln["who"], voice=v.get("label", "-"), voice_id=v.get("voice_id", "-"),
                          model=v.get("model", "-"), chars=len(ln["text"]), status=st))
     if a.changed:
@@ -211,9 +219,9 @@ def cmd_lines(a):
     if a.json:
         out(json.dumps(rows, indent=2, ensure_ascii=False))
         return
-    out(f"{'line':>4}  {'who':<8}{'voice':<48}{'voice_id':<24}{'model':<14}{'chars':>5}  status")
+    out(f"{'line':>4}  {'who':<10}{'voice':<48}{'voice_id':<24}{'model':<14}{'chars':>5}  status")
     for r in rows:
-        out(f"{r['line']:>4}  {r['who']:<8}{r['voice'][:46]:<48}{r['voice_id']:<24}{r['model']:<14}{r['chars']:>5}  {r['status']}")
+        out(f"{r['line']:>4}  {r['who']:<10}{r['voice'][:46]:<48}{r['voice_id']:<24}{r['model']:<14}{r['chars']:>5}  {r['status']}")
     todo = [str(r["line"]) for r in rows if r["status"] != "ok"]
     if todo:
         out(f"-> lines {', '.join(todo)} need audio: generate them, then: stickman fetch {q(str(a.dir))} " + " ".join(f"{n}=<url-or-path>" for n in todo))
@@ -503,6 +511,9 @@ def build_parser():
     p.add_argument("--captions")
     p.add_argument("--grade")
     p.add_argument("--ambience")
+    p.add_argument("--narrator", action="store_true", help="add an off-screen narrator (lines may use who: narrator)")
+    p.add_argument("--narrator-voice", metavar="ID", help="ElevenLabs voice id for the narrator (implies --narrator)")
+    p.add_argument("--crowd", type=int, metavar="N", help="extras walking the street (0-30)")
     p.add_argument("--force", action="store_true")
     p = add("presets", cmd_presets, "list preset ids", dir_=False)
     p.add_argument("kind", nargs="?", choices=["characters", "worlds", "styles"])

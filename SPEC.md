@@ -1,6 +1,6 @@
 # stickman-shorts: technical spec
 
-A dialogue short pipeline: per-line ElevenLabs voice clips → a 3D toon stickman scene rendered by Blender EEVEE → graded MP4 with burned captions, ambience and optional music. Everything is driven by one `episode.json` per episode.
+A dialogue short pipeline (v2 adds narrated thought-experiment shorts, section 9): per-line ElevenLabs voice clips → a 3D toon stickman scene rendered by Blender EEVEE → graded MP4 with burned captions, ambience and optional music. Everything is driven by one `episode.json` per episode.
 
 Hard constraints:
 - **Python 3.10+, stdlib only.** No numpy, no pip installs. Blender's bundled Python runs `blender/engine.py` (also no numpy).
@@ -28,7 +28,8 @@ blender/engine.py        runs inside Blender: builds + animates the scene from s
 presets/characters.json  outfit library
 presets/worlds.json      set palettes and time-of-day lighting
 presets/styles.json      caption styles and grades
-examples/purse-debate/   the reference episode (episode.json, script.md); audio not committed
+examples/purse-debate/   the reference dialogue episode (episode.json, script.md); audio not committed
+examples/this-town/      the reference narrated episode (narrator, crowd, cards, world beats); audio not committed
 tests/                   unittest suites (stdlib), fixtures generated with ffmpeg
 docs/                    CONFIG.md, LESSONS.md, ELEVENLABS.md
 ```
@@ -86,10 +87,10 @@ Field rules:
 - `lines[].who` must be a key of `cast`. Lines are 1-indexed everywhere a human types them (`beats[].line`, CLI args).
 - `lines[].audio` is optional; default `audio/NN.mp3` (NN = 2-digit 1-based index). `lines[].gap_after` overrides `audio.gap` for that line.
 - Text inside `[...]` is a voice direction for ElevenLabs v3/v4: kept for TTS, stripped for captions.
-- `cast`: 1 to 3 characters. Default positions: evenly spaced along X, 1.2 m apart, centred on x = 0, on the near sidewalk (y = 0). Each faces the centre of the group, turned `turn` degrees (default 30) toward the camera side (−Y). `cast.<id>.x`, `cast.<id>.turn` override.
+- `cast`: 1 to 3 characters (0 to 3 when a `narrator` is set, section 9). Default positions: evenly spaced along X, 1.2 m apart, centred on x = 0, on the near sidewalk (y = 0). Each faces the centre of the group, turned `turn` degrees (default 30) toward the camera side (−Y). `cast.<id>.x`, `cast.<id>.turn` override. A character at the group centre faces straight at the camera. A single character always faces the camera: `facing_deg` is ±20° (+20 when x ≤ 0, else −20, i.e. turned toward screen centre) and `turn` is ignored. Ids like `x01` and `narrator` are reserved.
 - `cast.<id>.look` overrides fields of the preset (section 3). `preset` is optional (defaults to the first preset); a cast entry may define a whole `look` inline.
-- `beats`: each beat needs `line`; `span` is a fraction pair inside that line's duration (default `[0, 1]`). A beat has exactly one action key: `gesture` (needs `who`), `face` (needs `who`), or `target` + `scale` (prop scale animated linearly from `scale[0]` to `scale[1]` across the span, holding the end value afterwards; before the first scale beat the prop holds the first beat's `scale[0]`). Valid gestures: `raise_arm`, `point`, `shrug`, `hand_on_heart`, `cross_arms`, `wave`, `laugh`, `nod`. Face fields: `brow` (−1 angry … 1 worried), `eyes` (0.6 squint … 1.4 wide), `smile` (−1 … 1).
-- `shots`: `"auto"` or an explicit list of `{ "at": "<cue>", "type": "...", "on": "<cast id>", "target": "landmark.left|landmark.right", "lens": 50, "fstop": 2.8 }`. Cue syntax: `"line:3"` (cut 0.12 s before line 3 starts), `"line:3+40%"` (40 % into line 3), `"line:3+1.5s"`, or a number of seconds. Explicit lists still get the establishing shot at 0 unless the first entry is at 0.
+- `beats`: each beat needs `line`; `span` is a fraction pair inside that line's duration (default `[0, 1]`). A beat has exactly one of the action keys `gesture` (needs `who`), `face` (needs `who`), `target` (+ `scale`), `crowd` or `world` (the last two are v2, section 9). The `target` action is `target` + `scale` (prop scale animated linearly from `scale[0]` to `scale[1]` across the span, holding the end value afterwards; before the first scale beat the prop holds the first beat's `scale[0]`). Valid gestures: `raise_arm`, `point`, `shrug`, `hand_on_heart`, `cross_arms`, `wave`, `laugh`, `nod`. Face fields: `brow` (−1 angry … 1 worried), `eyes` (0.6 squint … 1.4 wide), `smile` (−1 … 1).
+- `shots`: `"auto"` or an explicit list of `{ "at": "<cue>", "type": "...", "on": "<cast id>", "target": "landmark.left|landmark.right", "lens": 50, "fstop": 2.8 }`. Cue syntax: `"line:3"` (cut 0.12 s before line 3 starts), `"line:3+40%"` (40 % into line 3), `"line:3+1.5s"`, or a number of seconds. Explicit lists still get the establishing shot at 0 unless the first entry is at 0. `type` is one of the shot types in section 6 (including `crowd` and `overhead`). `on` is required for `ots`, `cu`, `react` and must be a cast id (never `narrator`).
 - `render.quality`: `final` (configured samples, full res), `draft` (50 % res, 8 samples, no DOF).
 
 Validation errors name the field path (`lines[3].who: unknown cast id "jak"`) and the CLI exits 2.
@@ -113,19 +114,19 @@ Validation errors name the field path (`lines[3].who: unknown cast id "jak"`) an
 | `height` | 0.9 … 1.1 (uniform scale) | 1.0 |
 | `face_scale` | 1.0 … 1.8 (feature size; 1.45 reads on phones) | 1.45 |
 
-Ship at least 8 presets with our own names, e.g. `red-coat-bun`, `olive-bomber-cap`, `teal-hoodie`, `mustard-jacket-beanie`, `navy-coat-scarf`, `plum-hoodie-ponytail`, `white-tee-headband`, `charcoal-suit-glasses`. Do not make a blue hoodie preset.
+Ship at least 8 presets with our own names; there are 10: `red-coat-bun`, `olive-bomber-cap`, `teal-hoodie`, `mustard-jacket-beanie`, `navy-coat-scarf`, `plum-hoodie-ponytail`, `white-tee-headband`, `charcoal-suit-glasses`, `coral-tee-beret`, `trench-glasses` (tan trench coat, glasses). Do not make a blue hoodie preset.
 
-`presets/worlds.json`: `{ "suburb": { "times": { "afternoon": {...}, "golden": {...}, "dusk": {...}, "overcast": {...} }, "palette": {...} } }`. A time: `sun_energy`, `sun_elevation_deg`, `sun_azimuth_deg`, `sun_color`, `sky_bottom`, `sky_top`, `ambient` (RGB 0..1 grey level for world lighting). A palette: `lawn`, `walk`, `curb`, `road`, `road_line`, `edge_line`, `houses` (list), `roofs` (list), `trees` (list), `hedge`, `trunk`, `glass`, `trim`. Landmark kinds: `hospital` (white block, coloured band, square sign with the label), `civic` (steps, 6 columns, pediment, label on the entablature), `tower` (glass office tower, label on a roof sign), `school` (brick block, clock, label over the door), `shop` (low shopfront, awning, label sign). Landmark `color` optional.
+`presets/worlds.json`: `{ "suburb": { "times": { "afternoon": {...}, "golden": {...}, "dusk": {...}, "overcast": {...} }, "palette": {...} } }`. A time: `sun_energy`, `sun_elevation_deg`, `sun_azimuth_deg`, `sun_color`, `sky_bottom`, `sky_top`, `ambient` (RGB 0..1 grey level for world lighting). A palette: `lawn`, `walk`, `curb`, `road`, `road_line`, `edge_line`, `houses` (list), `roofs` (list), `trees` (list), `hedge`, `trunk`, `glass`, `trim`. A world also has `crowd_colors` (a muted list used for extras' clothes). Landmark kinds: `hospital` (white block, coloured band, square sign with the label), `civic` (steps, 6 columns, pediment, label on the entablature), `tower` (glass office tower, label on a roof sign), `school` (brick block, clock, label over the door), `shop` (low shopfront, awning, label sign), `bank` (columns, "$" pediment, label), `factory` (saw-tooth roof, chimney, label). Landmark `color` optional; defaults per kind (config.py `KIND_COLORS`): hospital `#3f78c8`, civic `#c3c6cf`, tower `#5d8fb8`, school `#b5654a`, shop `#e0a040`, bank `#d8c27a`, factory `#a65a48`. Footprints (w × d × h m, scale 1): hospital 12×8×10, civic 14×9×10.7, tower 9×9×30, school 14×8×7, shop 10×6×4, bank 12×8×9, factory 16×9×8 (height excludes the chimney).
 
-`presets/styles.json`: caption styles `pop` (bold, 74 px at 1080 wide, 7 px outline, scale-pop 86 % → 100 % over 90 ms), `clean` (no pop, 64 px, 4 px outline, soft shadow), `karaoke` (pages of up to 3 chunks, current chunk highlighted). Grades: `warm-film` (vignette PI/5, grain 2), `clean` (none), `punchy` (vignette PI/4, eq contrast 1.06 saturation 1.12, grain 2).
+`presets/styles.json` has three sections, `captions`, `cards` and `grades`. Caption styles: `pop` (bold, 74 px at 1080 wide, 7 px outline, scale-pop 86 % → 100 % over 90 ms), `clean` (no pop, 64 px, 4 px outline, soft shadow), `karaoke` (pages of up to 3 chunks, current chunk highlighted). Card styles (section 9.1): `stamp` (size 150, outline 10, fill `#ffd84a`), `banner` (size 64, fill white), `corner` (size 48, fill white), `counter` (size 170, outline 8, fill white, `up` `#6ee07a`, `down` `#ff5a4a`); each has `dur` (1.8 s, corner 3.5 s) and `pos` (`top`). Grades: `warm-film` (vignette PI/5, grain 2), `clean` (none), `punchy` (vignette PI/4, eq contrast 1.06 saturation 1.12, grain 2).
 
 ## 4. CLI (`bin/stickman <cmd> <episode_dir> [options]`)
 
 | command | does |
 |---|---|
-| `new <dir> [--example purse-debate] [--title T] [--format vertical\|horizontal\|square] [--cast id:Name:preset[:voice_id] …] [--time afternoon\|golden\|dusk\|overcast] [--left kind:LABEL] [--right kind:LABEL] [--captions pop\|clean\|karaoke] [--grade warm-film\|clean\|punchy] [--ambience park\|street\|none]` | scaffold an episode folder. Without flags: a minimal 2-character template with the defaults. Each flag writes the matching field, so Claude can turn the user's setup answers into one command. Never prompts. Refuses to overwrite an existing episode.json unless `--force` |
-| `presets [characters\|worlds\|styles] [--json]` | list preset ids with their one-line labels (Claude uses this to build question options) |
-| `set <dir> <json-path>=<value> …` | edit episode.json fields in place, e.g. `cast.jake.look.hat=beanie`, `world.time=golden`, `lines[3].text="…"`; values parsed as JSON when valid, else strings; validates after writing and reverts on error |
+| `new <dir> [--example purse-debate] [--title T] [--format vertical\|horizontal\|square] [--cast id:Name:preset[:voice_id] …] [--time afternoon\|golden\|dusk\|overcast] [--left kind:LABEL] [--right kind:LABEL] [--captions pop\|clean\|karaoke] [--grade warm-film\|clean\|punchy] [--ambience park\|street\|none] [--narrator] [--narrator-voice ID] [--crowd N]` | scaffold an episode folder. `--narrator` adds `narrator: {name: "Narrator"}` and, in the default template, makes every other line (1st, 3rd, …) a narrator line; `--narrator-voice ID` stores `narrator.voice {voice_id: ID, model: eleven_v4}` and implies `--narrator`; `--crowd N` (0 to 30) writes `world.crowd.count`; `--example` accepts `purse-debate` or `this-town` (any folder in `examples/`). Without flags: a minimal 2-character template with the defaults. Each flag writes the matching field, so Claude can turn the user's setup answers into one command. Never prompts. Refuses to overwrite an existing episode.json unless `--force` |
+| `presets [characters\|worlds\|styles] [--json]` | list preset ids with their one-line labels (Claude uses this to build question options); worlds list times and landmark kinds, styles list caption, card and grade styles |
+| `set <dir> <json-path>=<value> …` | edit episode.json fields in place, e.g. `cast.jake.look.hat=beanie`, `world.time=golden`, `world.crowd.count=12`, `lines[3].text="…"`; values parsed as JSON when valid, else strings; validates after writing and reverts on error |
 | `lines <dir> [--changed]` | print a table: line no, who, voice label, voice_id, model, chars, status (`ok`, `missing`, `stale` when manifest sha ≠ current text+voice sha). `--changed` lists only missing/stale. `--json` prints the same as JSON for Claude to iterate |
 | `fetch <dir> N=<url-or-path> …` | download (urllib) or copy each clip to `audio/NN.<ext>`, record sha + src in manifest. Refuses non-http(s) URLs other than local file paths. Validates with ffprobe that it is audio |
 | `prep <dir>` | audio → `build/dialogue.wav` + `build/timeline.json` (section 5) |
@@ -200,6 +201,8 @@ Per-frame RMS per line, normalised by that line's 95th-percentile RMS, clipped t
   - `landmark`: low angle near `listener`'s shoulder looking up past `on` to `target`, lens 30, f/8.
   - `landmark_wide`: wide low view of the group with `target` filling the background, lens 28, f/8.
   - `outro`: two-shot pulling back 2.2 m, lens 34.
+  - `crowd` and `overhead`: section 9.3.
+  - Single cast (one character): the engine adds a virtual listener 0.35 m to the side and 1.2 m toward the camera of the character, so `cu` frames the face from the front, not the profile. `ots` and `react` never occur for a single cast (nobody to look over / react).
 - The engine must also accept `"pos"`, `"look"`, `"pos_end"` on a shot (world coords) and use them verbatim when present.
 
 ### Shot planner rules (`shots.py`, `shots == "auto"`)
@@ -210,7 +213,7 @@ Input: timeline lines, cast ids, beats, rules. Output: the shots list above.
 3. A line longer than `max_len` is split into near-equal segments no shorter than `min_len`. Segment pattern: first `ots` on the speaker, then `cu` on the speaker; if `reactions` and the line has ≥ 3 segments, the middle segment is `react` (on = listener, still the speaker talking, ≤ 2.2 s).
 4. Every 3rd line (index 3, 6, …) whose length < `max_len` opens on `two` instead of `ots`.
 5. A scale beat on a landmark during a line forces a `landmark` shot covering that beat's span (clamped to ≥ `min_len`), and the next line's first shot becomes `landmark_wide` if that landmark is still changing during it.
-6. Never two consecutive shots with the same `(type, on)`: alternate `ots` ↔ `cu`.
+6. Never two consecutive shots with the same `(type, on)`: alternate `ots` ↔ `cu`. With a single cast member there is no `ots`/`react`: the pattern is `cu` ↔ `two` (every other `cu` uses lens 62) and a repeated `cu` becomes `two`.
 7. `outro` starts `outro` seconds before the last frame of the last line + tail.
 8. Listener = the nearest other cast member to `on` by x.
 9. Post-condition (assert in code + test): contiguous cover, every shot ≥ `min_len·fps` frames except the outro may be shorter only if the timeline itself is shorter.
@@ -244,8 +247,109 @@ Look (all built in code, no external assets):
 - **Character** (built facing −Y, Z up, joints as empties, rigid meshes parented): hip height 0.935, torso 0.46 (lathe body, 74 % depth), head radius 0.212 sitting on the hood (no neck), upper arm 0.30, forearm 0.27, thigh 0.43, shin 0.43, mitten hands with a thumb, cuffs and hem in `accent`, shoes with light soles. Coat adds a flared tail on the hips; hoodie adds a hood ring and drawstrings; jacket adds a zip; tee shows black forearms. Hair/hats/scarf/glasses per look.
 - **Face**: tiny cream ellipsoid eyes at ±15.5° azimuth, −1° elevation; mouth = cream torus at −15.5°; brows (when `face.brow` ≠ 0 or `eyes` > 1.15) as small capsules at +10.5° elevation tilted by brow. Features scaled by `face_scale`.
 - **Animation** (keyframe every 2nd frame): mouth Z scale = 0.14 + 1.05·env (X 1 − 0.15·env); talk level = windowed mean of env (±10 frames) × 1.8 clipped; idle breathing and sway on a continuous clock with a per-character phase; speaking adds torso lean, head bob, right-arm gesturing, left arm secondary; listeners get occasional nods; blinks every 2.4–5 s (seeded). Gestures blend in/out over `ramp` frames on top. `raise_arm` raises the right arm high to the side (not across the face). `point` aims the right forearm at the nearest other character. `shrug` lifts both forearms palms-up with shoulders. `hand_on_heart` puts the right hand on the chest. `cross_arms` folds both forearms across the torso. `wave` oscillates the raised right forearm. `laugh` tips the head back with quick small bounces. `nod` adds two nods.
-- **World `suburb`**: street along X: near sidewalk (y −1.7 … 1.3) with joints every 2 m, curb, road (y 1.5 … 8.5) with dashed centre line and edge lines, far curb + sidewalk, houses across the road (y ≈ 14) and behind the camera (y ≈ −11.5) with gable roofs, trim, framed windows, doors, hedges, blob trees with outlines, one lamppost near the group. Landmarks at x = ±17 on the road centreline facing the group; each landmark is parented to an empty at its base so `props` scale it.
+- **World `suburb`**: street along X: near sidewalk (y −1.7 … 1.3) with joints every 2 m, curb, road (y 1.5 … 8.5; its top is at z 0, above the lawn top at z −0.03, or the lawn hides it) with dashed centre line and edge lines, far curb + sidewalk, houses across the road (y ≈ 14) and behind the camera (y ≈ −11.5) with gable roofs, trim, framed windows, doors, hedges, blob trees with outlines, one lamppost near the group (its bulb glows in v2 scenes, below). Landmarks at x = ±17 on the road centreline facing the group; each landmark is parented to an empty at its base so `props` scale it.
 - Sky: gradient world for camera rays, flat `ambient` grey for lighting (Light Path → Is Camera Ray).
 - Colour management `Standard`, no film transparency.
 - Cameras: one camera per shot with a Track-To on a target empty, DOF focused on the target, timeline markers bind cameras to shot starts. `stills` mode renders frame `start + 0.6·(end − start)` per shot as `<id>.png`; `render` renders PNG frames.
 - Save the .blend to `render.blend` before rendering so humans can open it.
+
+## 9. v2: narrated thought-experiment shorts (narrator, crowd, cards, world changes)
+
+Goal: "In this town, …" / "In a world where …" / "You have X but …" shorts: an off-screen narrator over a small town full of extras, with on-screen cards ("DAY 100", a counter falling from 1,000 to 12), time passing, buildings growing. Everything below is optional and additive: v1 episodes stay valid and render identically. The v2 keys appear in `scene.json` only when used (narrator, crowd, a crowd beat or a world beat); a v1 episode produces the same scene.json as before. Reference episode: `examples/this-town/`. The companion skill [stickman-hooks](https://github.com/SamirOuahhabi/stickman-hooks) writes these scripts and compiles them into `episode.json`.
+
+### 9.1 episode.json additions
+```json
+{
+  "narrator": { "name": "Narrator", "voice": { "voice_id": "…", "label": "…", "model": "eleven_v4" } },
+  "cast": { "mayor": { "name": "Mayor", "preset": "trench-glasses" } },
+  "world": { "preset": "suburb", "time": "afternoon",
+             "landmarks": { "left": { "kind": "bank", "label": "BANK" }, "right": { "kind": "factory", "label": "WORK" } },
+             "crowd": { "count": 14, "spread": "street", "looks": "mixed", "seed": 7 } },
+  "lines": [
+    { "who": "narrator", "text": "In this town, everyone gets paid the same.", "focus": "town" },
+    { "who": "narrator", "text": "Day one: the baker is thrilled.", "focus": "mayor" },
+    { "who": "mayor", "text": "[proud] Equal pay. Equal town." }
+  ],
+  "beats": [
+    { "line": 2, "span": [0.2, 0.9], "crowd": "cheer", "share": 0.7 },
+    { "line": 3, "span": [0.0, 1.0], "crowd": "scatter", "share": 0.5 },
+    { "line": 3, "span": [0.0, 0.6], "crowd": "gather", "toward": "mayor" },
+    { "line": 3, "crowd": "look", "toward": "mayor" },
+    { "line": 3, "span": [0.0, 1.0], "world": { "time": "dusk" } }
+  ],
+  "cards": [
+    { "at": "line:2", "text": "DAY 1", "style": "stamp" },
+    { "at": "line:3", "text": "YEAR 3", "style": "corner", "dur": 4.0 },
+    { "at": "line:3+20%", "style": "counter", "from": 1000, "to": 12, "suffix": " workers", "dur": 2.5 }
+  ]
+}
+```
+Field rules:
+- `narrator` (optional object): `name` (default "Narrator"), `voice` like a cast voice. When present, `lines[].who` may be `"narrator"`; `narrator` is reserved (not a cast key) and may be a key of `captions.colors`. The narrator is never drawn; its lines are voiced and captioned like any other.
+- `cast`: 0 to 3 characters when `narrator` is present (1 to 3 without it). With 0 cast and 0 crowd, `plan` warns ("empty street"). Cast ids matching `x01`-style are reserved for extras.
+- `lines[].focus` (optional, narrator lines only; a validation error otherwise): `"town"`, `"crowd"`, `"landmark.left"`, `"landmark.right"` or a cast id. Camera hint for the auto planner (9.3).
+- `world.crowd`: `count` 0–30 (default 0), `spread` `street` (sidewalks + road, default) | `sidewalks` | `around` (a loose ring 3–7 m around the cast centre), `looks` `"mixed"` (default) | a preset id | a non-empty list of preset ids, `seed` (default episode seed + 1). `mixed` draws from the presets the cast does not use (all presets if that leaves none), with `build` 0.9–1.1 and `height` 0.92–1.06, top and bottom colours from the world's muted `crowd_colors` minus the cast's top colours, and no two adjacent extras with the same preset and colours. Extras therefore never reuse a protagonist's look.
+- `world.landmarks.*.kind` gains `bank` and `factory` (section 3).
+- Crowd beats: `{ "line", "span", "crowd": <action>, "share": 0–1, "toward": <cast id> }`. `share` (default 1) picks a seeded subset of the eligible extras (at least one when share > 0). `toward` must be a cast id; it is required for `point` and `look`, optional for `gather`, and not allowed on other beats (`share` and `toward` are rejected unless the beat has `crowd`). Actions:
+  - `cheer` (both arms up, small bounces, smile), `shrug` (both forearms palms-up, shoulders lift), `nod`, `laugh`, `point` (arm aims at `toward`), `look` (members turn to face `toward` over a few frames and keep facing it until another turn; the beat is instantaneous in the plan: end = start),
+  - `freeze` (the idle breathing clock stops for the span: "time stands still"),
+  - `gather` (walk to ring points 1.6–3.5 m around `toward`, or around the cast centre when `toward` is absent; ring points ≥ 0.9 m apart, ≥ 1 m from the cast, never in the camera corridor), `scatter` (walk out to |x| ≥ 16.5, off screen; they stay gone until `return`), `return` (walk back to their home spots; only members that are away take part, so `share` applies to those).
+  Movement uses a walk cycle and faces the direction of travel, then turns to `toward` (or the cast centre for `gather`, their original facing for `return`). The span is the walking time: the plan makes it at least distance / 2.2 m·s⁻¹ by moving the end later and warns when it had to (and again when it then runs past the last frame). A crowd beat with no crowd (`count` 0), or with nobody left to act (everyone gone, nobody away for `return`, share 0), is a plan warning, not an error.
+- World beats: `{ "line", "span", "world": { "time": "<time preset>" } }` (the object must contain only `time`): lighting and sky crossfade over the span to that time of day, then hold. Several allowed (afternoon → golden → dusk).
+- `beats[]` needs exactly one of `gesture`, `face`, `target`, `crowd`, `world`.
+- `cards` (top-level list; mux-only, so editing cards never needs a re-render): `at` (cue, same syntax as shots), `text` (required except for `counter`), `style`, `dur` seconds (> 0; default 1.8, `corner` 3.5), `pos` `top|center|bottom` (default `top` for every style), and for `counter` only: `from`, `to` (required numbers), `prefix`, `suffix`, `decimals` (0–4, default 0). Vertical position is the card's anchor as a fraction of the frame height H:
+
+  | style | top (default) | center | bottom |
+  |---|---|---|---|
+  | `stamp` | 0.12 | 0.38 | 0.56 |
+  | `banner` | 0.14 | 0.36 | 0.56 |
+  | `corner` | 0.03 | 0.36 | 0.56 |
+  | `counter` | 0.12 | 0.38 | 0.56 |
+
+  Styles (sizes for a 1080 px short side, scaled by `min(W, H) / 1080`):
+  - `stamp`: huge word(s) centred horizontally on the anchor, pops 135 % → 100 % in 120 ms with a −4° tilt, yellow `#ffd84a` fill, 10 px black outline, fades out over the last 200 ms. Size 150, shrunk so the text fits 90 % of the width.
+  - `banner`: full-width black bar (70 % opacity, height 2 × the font size) centred on the anchor with white text, slides in from the left in 150 ms. Size 64, fitted.
+  - `corner`: small tag with a dark box at the left edge (x = 40 px), anchor at its top; stays `dur`. Size 48, not fitted.
+  - `counter`: big number centred on the anchor, counting `from` → `to` with an ease-out over the first 75 % of `dur`, then holds; thousands separators, sign before the prefix. White while counting; at the end red `#ff5a4a` when falling, green `#6ee07a` when rising. Size 170, outline 8, fitted to the longer of the `from` and `to` strings.
+  Fitting uses 0.58 × font size per glyph (and 1.35× for the stamp pop) against 90 % of the width; cards never wrap. Cards sit in a top band so they stay out of the captions area (the captions occupy the lower part of the frame) and, at the default positions, off the faces of centred close-ups; `center` and `bottom` can cover faces and captions.
+  Overlap rules: two cards overlapping in time is an error unless one is `corner` (checked by `set`/validation for numeric cues, and by `plan` for all cues, which exits 2). A card whose start is past the end of the video is an error at `plan`.
+  Title interaction: the opening title shows 0–3.2 s. If a non-corner card starts before 3.2 s, the title is shortened to end 0.1 s before it; if that leaves under 0.8 s, the title is skipped. Both cases print a `plan` warning. `corner` cards never affect the title.
+
+### 9.2 scene.json additions (plan → engine)
+```json
+{
+  "crowd": [ { "id": "x01", "x": 3.1, "y": 5.4, "facing_deg": -20.0, "phase": 0.37, "look": { …full look… } } ],
+  "crowd_actions": [
+    { "action": "cheer", "start": 300, "end": 420, "ramp": 8, "members": ["x01", "x04"] },
+    { "action": "look", "start": 300, "end": 300, "members": ["x01"], "toward": [0.6, 0.0] },
+    { "action": "gather", "start": 500, "end": 590, "members": ["x01", "x02"], "toward": [0.0, 0.0], "targets": { "x01": [1.8, 1.2], "x02": [-2.0, 2.4] } }
+  ],
+  "world_keys": [ { "start": 0, "end": 0, "time": { …resolved afternoon… } }, { "start": 900, "end": 1000, "time": { …resolved dusk… } } ],
+  "narrator": { "name": "Narrator" }
+}
+```
+- `toward` in `look`, `point` and `gather` actions is an `[x, y]` point (the cast member's x on y = 0, or the cast centre), not an id. `ramp` (8) appears on `cheer`, `shrug`, `nod`, `laugh`, `point`, `freeze`; movement actions have `targets` instead. A `look` has `end == start`.
+- `crowd`, `crowd_actions` and `world_keys` are written when the episode has a narrator, a crowd, or any crowd/world beat (they can be empty lists); `narrator` only when set. A plain v1 episode has none of these keys.
+- Crowd placement (plan, seeded, deterministic): min 1.0 m between extras, ≥ 1.5 m from any cast member, never in the camera corridor in front of the cast (y < 0.5 and |x − cast_centre| < 3.5), inside x ∈ [−10, 10], y ∈ [−1.6, 10.5] for `street` (road included), sidewalks (y −1.6…1.3 and 8.8…10.5) only for `sidewalks`. If they do not fit, fewer are placed and `plan` warns. Extras face roughly toward the cast centre ±40° (seeded). Extras are full characters (same builder as cast), with no lip-sync, idle breathing/sway, occasional head turns and blinks.
+- Crowd animation (engine): movement is linear in position with an ease-in-out from wherever the member is at `start` to its target by `end`; legs and arms swing in a walk cycle (1.9 steps/s) and the body yaws toward travel, then to the arrival facing. Extras with |x| > 13.5 are scaled to 0 (they are inside the end landmarks or off screen), which is how `scatter` makes them vanish; `crowd` shots ignore them.
+- `world_keys`: the first key is always the episode's time at frame 0. The engine keyframes sun energy/colour/angles, sky colours and ambient between a key's end and the next key's start (linear in RGB). Street lamp bulbs add a warm emission that rises as the ambient grey level falls below 0.4 (full strength at 0.25; `dusk` is 0.38, so faint). Lamp glow exists only in scenes with `world_keys`.
+- `env` has no entry for the narrator; narrator lines appear in `lines` with `"who": "narrator"`. Captions colour them with `captions.colors.narrator` (default `#ffffff`).
+- Audit adds: an extra whose home or `gather` target lies inside a house/landmark footprint; a `cu` on a cast member with an extra within 0.35 m of the camera-to-subject segment at the shot's middle frame.
+
+### 9.3 Shot planner additions
+- Narrator lines are "b-roll": nobody is talking on screen. Each narrator line opens on a shot chosen in this order:
+  1. `focus: "town"` → `overhead`. `focus: "crowd"` → `crowd` (`overhead` if there is no crowd).
+  2. `focus` = cast id → `cu` on that character if the line has a gesture/face beat for it or the cast has fewer than 2 members, else `two`.
+  3. `focus` = `landmark.*` → `landmark_wide` with that target.
+  4. No focus: a line with a crowd beat (and a crowd) → `crowd`; a line with a world beat → `overhead` or `wide` (seeded); otherwise a seeded rotation over the available types (`overhead`, `wide`, `crowd` if there is a crowd, `two` if cast ≥ 2), skipping the previous shot's type.
+  Scale beats on a landmark still force a landmark shot (rule 5), which for a narrator line is `landmark_wide`.
+- Long narrator lines split at `max_len` as in rule 3, cycling `crowd` → `wide` → `overhead` → `two` (those available) instead of ots/cu (no `react`).
+- New shot types (engine defaults when lens/fstop/push are null):
+  - `crowd`: plan writes `pos`, `look`, `pos_end`: the camera 9 m back (y − 9) and 4.5 m up, aimed at the centroid of the visible extras (|x| ≤ 13.5) at the shot's middle frame (the cast centre / y 3 if none), look height 0.9, lateral dolly 1.5 m, lens 30, f/8.
+  - `overhead`: high three-quarter view down the middle of the street (about 10 m of it; landmarks out of frame), from (cast centre − 4, −6, 15) looking at (cast centre, 5, 0), slow push 2 m, lens 32, f/11 (the "model town" look).
+- Rule 1 (establishing wide) still applies, but when line 1 is a narrator line with no focus (or `focus: "town"`), the opening shot is `overhead`, not `wide`.
+
+### 9.4 Mux additions
+- Cards are rendered as ASS events in `captions.ass` (styles `CardStamp`, `CardBanner`, `CardCorner`, `CardCounter`, all `Layer` 2 above captions; the banner's bar is a separate drawing event). Counter events are emitted every 2 frames with the interpolated value. Text is escaped like captions.
+- Narrator captions use `captions.colors.narrator` (default `#ffffff`) and the same chunking. Other cast colours default to the first three of `#ffffff`, `#ffe27a`, `#9fe8ff` in cast order.
+- Cards are mux-only: changing them must not change scene.json (so no re-render, and the `.scene_sha` check stays green). `stickman mux` regenerates `captions.ass` through `plan`.

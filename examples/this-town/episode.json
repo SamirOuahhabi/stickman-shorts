@@ -1,0 +1,57 @@
+{
+  "title": "In This Town, Everyone Gets Paid The Same",
+  "slug": "this-town",
+  "format": "vertical",
+  "fps": 24,
+  "seed": 7,
+  "world": {
+    "preset": "suburb",
+    "time": "afternoon",
+    "landmarks": {
+      "left": { "kind": "bank", "label": "BANK" },
+      "right": { "kind": "factory", "label": "WORK" }
+    },
+    "crowd": { "count": 14, "spread": "street", "looks": "mixed" }
+  },
+  "narrator": {
+    "name": "Narrator",
+    "voice": { "voice_id": "bIHbv24MWmeRgasZH58o", "label": "Will – Relaxed Optimist (American, young)", "model": "eleven_v4" }
+  },
+  "cast": {
+    "mayor": {
+      "name": "Mayor",
+      "preset": "trench-glasses",
+      "voice": { "voice_id": "k3aBLZ4CYlclaAsNbEhg", "label": "Lucy – Natural Conversation (British, young)", "model": "eleven_v4" }
+    },
+    "nurse": { "name": "Nurse", "preset": "teal-hoodie" }
+  },
+  "lines": [
+    { "who": "narrator", "text": "In this town, everyone gets paid exactly the same.", "focus": "town" },
+    { "who": "narrator", "text": "[warm] Day one: the baker, the nurse and the welder all take home the same envelope.", "focus": "crowd" },
+    { "who": "mayor", "text": "[proud] Equal pay. Equal town. Nobody left behind." },
+    { "who": "narrator", "text": "Rent drops. Nobody goes hungry. People sleep a little easier." },
+    { "who": "narrator", "text": "[thoughtful] Year three: the hardest jobs start to feel like a bad deal." },
+    { "who": "nurse", "text": "[tired] I love this work. I just wish it bought a little more than the easy job next door." },
+    { "who": "narrator", "text": "[quiet] Some people quietly move on. The factory shifts get thin, and the shelves start to empty." },
+    { "who": "narrator", "text": "[curious] Then, one evening, the town gathers to talk about it.", "gap_after": 0.5 },
+    { "who": "narrator", "text": "[softly] So tell me: is that fair?" }
+  ],
+  "beats": [
+    { "line": 2, "span": [0.3, 0.9], "crowd": "cheer", "share": 0.7 },
+    { "line": 3, "span": [0.0, 0.5], "gesture": "hand_on_heart", "who": "mayor" },
+    { "line": 4, "span": [0.0, 1.0], "world": { "time": "golden" } },
+    { "line": 5, "span": [0.0, 1.0], "crowd": "shrug", "share": 0.5 },
+    { "line": 6, "span": [0.2, 0.7], "gesture": "shrug", "who": "nurse" },
+    { "line": 7, "span": [0.0, 1.0], "crowd": "scatter", "share": 0.5 },
+    { "line": 7, "span": [0.0, 1.0], "world": { "time": "dusk" } },
+    { "line": 8, "span": [0.0, 1.0], "crowd": "return" },
+    { "line": 8, "span": [0.3, 1.0], "crowd": "gather", "toward": "mayor", "share": 0.8 },
+    { "line": 9, "crowd": "look", "toward": "mayor" }
+  ],
+  "cards": [
+    { "at": "line:2", "text": "DAY 1", "style": "stamp" },
+    { "at": "line:5", "text": "YEAR 3", "style": "corner", "dur": 4.0 },
+    { "at": "line:7+10%", "style": "counter", "from": 1000, "to": 12, "suffix": " workers", "dur": 3.0 }
+  ],
+  "captions": { "style": "pop", "colors": { "mayor": "#ffe27a", "nurse": "#9fe8ff", "narrator": "#ffffff" } }
+}

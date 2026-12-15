@@ -4,6 +4,8 @@ usage: blender -b --factory-startup -P blender/engine.py -- <abs scene.json> <st
   stills : one PNG per shot (frame start + 0.6 * (end - start)) as <shot id>.png in render.stills_dir
   render : PNG frames f_####.png in render.frames_dir (optional frame range A-B)
   lineup : look-dev; ignores shots, puts the whole cast side by side on the sidewalk, writes lineup.png
+v2 (all optional): crowd + crowd_actions (extras built with build_character), world_keys (time-of-day keys),
+  bank/factory landmarks, crowd/overhead shots. The narrator is never built.
 Axes: Z up, characters are built facing -Y, the street runs along X. No numpy, no external assets.
 """
 import bpy, bmesh, json, math, os, random, re, sys, traceback
@@ -483,8 +485,11 @@ PALETTE = dict(lawn="#8cc068", walk="#e8dcc4", curb="#d6d1c7", road="#7d8796", r
 TIME = dict(sun_energy=3.2, sun_elevation_deg=42, sun_azimuth_deg=-35, sun_color="#ffffff", sky_bottom="#eaf1f2", sky_top="#79b4e6",
             ambient=(0.45, 0.47, 0.52))
 LM_DEFAULT = dict(left=dict(x=-17, y=5.0, w=12, d=8, h=10), right=dict(x=17, y=5.0, w=14, d=9, h=10.7))
-LM_COLOR = dict(hospital="#3f78c8", civic="#c3c6cf", tower="#5d8fb8", school="#b6634a", shop="#e0a14a")
+LM_COLOR = dict(hospital="#3f78c8", civic="#c3c6cf", tower="#5d8fb8", school="#b6634a", shop="#e0a14a", bank="#d8cfb4",
+                factory="#a9553f")
 P = dict(PALETTE)
+WORLD = {}  # handles for world_keys animation (sun, sky nodes, lamp bulb), filled by build_world
+WORLD_KEYS = []
 
 
 def build_house(h):
@@ -521,7 +526,22 @@ def build_tree(t, rnd):
 def build_lamp(lp):
     g = empty("lamp", loc=(lp["x"], lp["y"], 0))
     obj("pole", cylinder(0.05, 3.6, 12), env("#3b3f4a"), g, outline=0.01)
-    obj("lhead", ellipsoid(0.2, 0.2, 0.14), env("#fff3c4"), g, (0, 0, 3.7), outline=0.01)
+    obj("lhead", ellipsoid(0.2, 0.2, 0.14), bulb_material() if WORLD_KEYS else env("#fff3c4"), g, (0, 0, 3.7), outline=0.01)
+
+
+def bulb_material():
+    """lamp bulb: the usual env toon plus a warm emission whose strength world_keys animates (v2 only)"""
+    if "bulb" not in WORLD:
+        m = toon("bulb", hexc("#fff3c4"), bands=(0.66, 0.84, 1.0), cut=0.6)
+        nt = m.node_tree
+        em = next(n for n in nt.nodes if n.bl_idname == "ShaderNodeEmission")
+        out = next(n for n in nt.nodes if n.bl_idname == "ShaderNodeOutputMaterial")
+        add, glow = nt.nodes.new("ShaderNodeAddShader"), nt.nodes.new("ShaderNodeEmission")
+        glow.inputs["Color"].default_value = (1.0, 0.8, 0.4, 1)
+        glow.inputs["Strength"].default_value = 0.0
+        nt.links.new(em.outputs[0], add.inputs[0]); nt.links.new(glow.outputs[0], add.inputs[1]); nt.links.new(add.outputs[0], out.inputs[0])
+        WORLD["bulb"] = glow.inputs["Strength"]
+    return bpy.data.materials["bulb"]
 
 
 def lm_text(name, label, size, maxw, color, parent, loc):
@@ -542,7 +562,7 @@ def lm_hospital(g, w, d, h, color, label):
     obj("door", box(0.2 * w, 0.06, min(0.2 * w, 0.27 * h)), e(P["glass"]), g, (0, -d / 2 - 0.03, 0), smooth=False)
 
 
-def lm_civic(g, w, d, h, color, label):
+def lm_civic(g, w, d, h, color, label, cols=(-0.357, -0.214, -0.071, 0.071, 0.214, 0.357), sym=None):
     e = lambda c: env(c)
     stone, dark = e(color), e(shade(color, -0.25))
     st = 0.033 * h
@@ -550,12 +570,49 @@ def lm_civic(g, w, d, h, color, label):
         obj("step", box(w * sw, d * sd, st, i * st), stone, g, smooth=False, outline=0.02)
     z0, ch = 3 * st, 0.58 * h
     obj("cella", box(0.75 * w, 0.667 * d, ch, z0), dark, g, (0, 0.09 * d, 0), smooth=False, outline=0.02)
-    for cx in (-0.357, -0.214, -0.071, 0.071, 0.214, 0.357):
+    for cx in cols:
         obj("col", cylinder(0.027 * w, ch, 16, z0), e("#eceef2"), g, (cx * w, -0.356 * d, 0), outline=0.02)
     eh = 0.103 * h
     obj("entab", box(0.857 * w, 0.867 * d, eh, z0 + ch), stone, g, smooth=False, outline=0.02)
     obj("ped", prism(0.886 * w, 0.889 * d, 0.224 * h, z0 + ch + eh), dark, g, smooth=False, outline=0.02)
     lm_text("label", label, 0.77 * eh, 0.78 * w, "#2a2d38", g, (0, -0.44 * d, z0 + ch + eh / 2))
+    if sym:  # gold symbol on the pediment face
+        lm_text("sym", sym, 0.17 * h, 0.2 * w, "#c9a227", g, (0, -0.4445 * d - 0.05, z0 + ch + eh + 0.075 * h))
+
+
+def lm_bank(g, w, d, h, color, label):
+    lm_civic(g, w, d, h, color, label, cols=(-0.3, -0.15, 0.0, 0.15, 0.3), sym="$")
+    obj("vault", box(0.1 * w, 0.06, 0.28 * h, 0.099 * h), env("#8a6a2f"), g, (0, -0.245 * d - 0.03, 0), smooth=False)
+
+
+def sawtooth(w, d, h, z0=0.0):
+    """right-triangle prism: slope rising toward +X, vertical glazed face at +X, extruded along Y"""
+    def b(bm):
+        v = [bm.verts.new(p) for p in ((-w / 2, -d / 2, z0), (w / 2, -d / 2, z0), (w / 2, -d / 2, z0 + h),
+                                       (-w / 2, d / 2, z0), (w / 2, d / 2, z0), (w / 2, d / 2, z0 + h))]
+        for f in ((0, 1, 2), (5, 4, 3), (0, 3, 4, 1), (1, 4, 5, 2), (2, 5, 3, 0)):
+            bm.faces.new([v[i] for i in f])
+    return b
+
+
+def lm_factory(g, w, d, h, color, label):
+    e = lambda c: env(c)
+    hall = 0.62 * h
+    obj("body", box(w, d, hall), e(color), g, smooth=False, outline=0.03)
+    obj("plinth", box(w + 0.1, d + 0.1, 0.05 * h), e(shade(color, -0.3)), g, smooth=False)
+    n = 4
+    for i in range(n):
+        obj("saw", sawtooth(w / n, d + 0.2, 0.2 * h, hall), e("#6d7690"), g, (-w / 2 + (i + 0.5) * w / n, 0, 0), smooth=False, outline=0.02)
+        obj("sawglass", box(0.02, d * 0.9, 0.15 * h, hall + 0.02 * h), e(P["glass"]), g, (-w / 2 + (i + 1) * w / n + 0.01, 0, 0), smooth=False)
+    cx, cy = 0.3 * w, 0.2 * d
+    obj("chimney", cylinder(0.05 * w, 1.0 * h, 20), e(shade(color, -0.15)), g, (cx, cy, 0), outline=0.03)
+    obj("chimtop", cylinder(0.062 * w, 0.06 * h, 20, 0.97 * h), e("#2a2d38"), g, (cx, cy, 0), outline=0.02)
+    obj("band", box(w + 0.1, d + 0.1, 0.04 * h, 0.5 * h), e(shade(color, 0.25)), g, smooth=False)
+    obj("sign", box(0.5 * w, 0.25, 0.12 * h, 0.4 * h), e("#20242e"), g, (0, -d / 2 - 0.1, 0), smooth=False, outline=0.02)
+    lm_text("label", label, 0.09 * h, 0.46 * w, "#f6f2e8", g, (0, -d / 2 - 0.26, 0.46 * h))
+    for x in (-0.38, -0.2, 0.2, 0.38):
+        obj("win", box(0.1 * w, 0.06, 0.12 * h), e(P["glass"]), g, (x * w, -d / 2 - 0.03, 0.15 * h), smooth=False)
+    obj("door", box(0.2 * w, 0.06, 0.26 * h), e("#4a4f5c"), g, (0, -d / 2 - 0.03, 0), smooth=False)
 
 
 def lm_tower(g, w, d, h, color, label):
@@ -610,7 +667,11 @@ def lm_shop(g, w, d, h, color, label):
     obj("door", box(0.15 * w, 0.06, 0.42 * h), e("#6e5a7e"), g, (0.34 * w, -d / 2 - 0.03, 0), smooth=False)
 
 
-LANDMARKS = dict(hospital=lm_hospital, civic=lm_civic, tower=lm_tower, school=lm_school, shop=lm_shop)
+LANDMARKS = dict(hospital=lm_hospital, civic=lm_civic, tower=lm_tower, school=lm_school, shop=lm_shop, bank=lm_bank, factory=lm_factory)
+
+
+def grey3(a):
+    return (a,) * 3 if isinstance(a, (int, float)) else tuple(a[:3])
 
 
 def build_world(world):
@@ -627,11 +688,11 @@ def build_world(world):
     for x in range(-30, 31, 2):
         big("joint", shade(P["walk"], -0.1), 0.03, 3.0, 0.005, 0.0, (x, -0.2, 0))
     big("curb", "curb", 60, 0.25, 0.17, -0.15, (0, 1.42, 0))
-    big("road", "road", 60, 7.0, 0.1, -0.2, (0, 5.0, 0))
+    big("road", "road", 60, 7.0, 0.13, -0.13, (0, 5.0, 0))  # top at 0, above the lawn (-0.03)
     for x in range(-29, 30, 3):
-        big("dash", "road_line", 1.6, 0.16, 0.01, -0.1, (x, 5.0, 0))
+        big("dash", "road_line", 1.6, 0.16, 0.01, 0.0, (x, 5.0, 0))
     for y in (1.75, 8.25):
-        big("edge", "edge_line", 60, 0.1, 0.01, -0.1, (0, y, 0))
+        big("edge", "edge_line", 60, 0.1, 0.01, 0.0, (0, y, 0))
     big("curb_far", "curb", 60, 0.25, 0.17, -0.15, (0, 8.6, 0))
     big("walk_far", "walk", 60, 2.4, 0.15, -0.15, (0, 9.9, 0))
     for h in layout.get("houses", []):
@@ -657,6 +718,7 @@ def build_world(world):
     # lighting, sky: gradient for camera rays, flat ambient grey for light
     sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
     COL.objects.link(sun)
+    WORLD["sun"] = sun
     sun.data.energy, sun.data.angle = tm["sun_energy"], math.radians(3)
     sun.data.color = hexc(tm["sun_color"])
     sun.rotation_euler = (math.radians(90 - tm["sun_elevation_deg"]), 0, math.radians(tm["sun_azimuth_deg"]))
@@ -669,12 +731,12 @@ def build_world(world):
     wr.color_ramp.elements[0].position, wr.color_ramp.elements[0].color = 0.0, (*hexc(tm["sky_bottom"]), 1)
     wr.color_ramp.elements[1].position, wr.color_ramp.elements[1].color = 0.45, (*hexc(tm["sky_top"]), 1)
     wn.links.new(tc.outputs["Generated"], sep.inputs[0]); wn.links.new(sep.outputs["Z"], wr.inputs[0])
-    amb_v = tm["ambient"]
-    amb_v = (amb_v,) * 3 if isinstance(amb_v, (int, float)) else tuple(amb_v[:3])
+    amb_v = grey3(tm["ambient"])
     lp, amb, sky, ms = (wn.nodes.new("ShaderNodeLightPath"), wn.nodes.new("ShaderNodeBackground"),
                         wn.nodes.new("ShaderNodeBackground"), wn.nodes.new("ShaderNodeMixShader"))
     amb.inputs[0].default_value = (*amb_v, 1)
     wn.links.new(wr.outputs[0], sky.inputs[0])
+    WORLD["ramp"], WORLD["amb"] = wr, amb
     wn.links.new(lp.outputs["Is Camera Ray"], ms.inputs[0]); wn.links.new(amb.outputs[0], ms.inputs[1]); wn.links.new(sky.outputs[0], ms.inputs[2])
     wn.links.new(ms.outputs[0], wn.nodes["World Output"].inputs[0])
     return roots, layout
@@ -735,6 +797,8 @@ def arm_pose(kind, side, j, t, point_dir):
         T, pole, lift = S + point_dir * 0.56, V(-0.4, 0.3, -1), 0.0
     elif kind == "shrug":
         T, pole, lift = V(-0.36, -0.30, 0.33), V(-1, 0.3, -0.7), 0.035
+    elif kind == "cheer":  # both arms up, a little pumping
+        T, pole, lift = V(-0.36 + 0.05 * math.sin(t * 9 + (side == "L")), -0.06, 0.84), V(-0.3, 0.6, -1), 0.0
     elif kind == "cross_arms":
         T, pole, lift = (V(0.13, -0.16, 0.21), V(-0.4, -0.5, -0.8), 0.0) if side == "R" else (V(0.13, -0.25, 0.28), V(-0.4, -0.6, -0.8), 0.0)
     else:
@@ -748,7 +812,7 @@ def animate(chars, frames, N, FPS, seed, scene):
     for ci, cid in enumerate(order):
         c = chars[cid]
         j = c["j"]
-        envv = scene["env"].get(cid) or []
+        envv = scene.get("env", {}).get(cid) or []
         gests = [g for g in scene.get("gestures", []) if g.get("who") == cid]
         faces = [g for g in scene.get("faces", []) if g.get("who") == cid]
         rnd = random.Random(seed * 131 + ci)
@@ -851,6 +915,261 @@ def animate(chars, frames, N, FPS, seed, scene):
                 kf(ob, "rotation_euler", f, rr.to_euler())
 
 
+# ---------------------------------------------------------------- v2: crowd, world keys
+def ease(u):
+    return clamp(u) ** 2 * (3 - 2 * clamp(u))
+
+
+def yaw_to(src, dst):
+    """facing_deg (rotation about Z of a -Y built character) that looks from src toward dst"""
+    return math.degrees(math.atan2(dst.x - src.x, -(dst.y - src.y)))
+
+
+def unwrap(a, b):
+    return a + (b - a + 180) % 360 - 180
+
+
+class Member:
+    """one extra: where it is (pos), which way it faces (yaw) and its gestures at any frame, from crowd_actions"""
+
+    def __init__(self, c, j, look, idx):
+        self.id, self.j, self.look, self.idx = c["id"], j, look, idx
+        self.home = Vector((c["x"], c["y"]))
+        self.facing, self.phase = c.get("facing_deg", 0.0), c.get("phase", 0.0)
+        self.moves, self.turns, self.gests, self.freezes = [], [], [], []  # moves/turns: (f0, f1, from, to), time-ordered
+
+    def _at(self, segs, f, rest, lerp):
+        v = rest
+        for f0, f1, a, b in segs:
+            if f < f0:
+                break
+            v = b if f >= f1 else lerp(a, b, ease((f - f0) / (f1 - f0)))
+        return v
+
+    def pos(self, f):
+        return self._at(self.moves, f, self.home, lambda a, b, u: a + (b - a) * u)
+
+    def yaw(self, f):
+        return self._at(self.turns, f, self.facing, lambda a, b, u: a + (b - a) * u)
+
+    def turn(self, f0, f1, target):
+        self.turns.append((f0, f1, self.yaw(f0), unwrap(self.yaw(f0), target)))
+        self.turns.sort(key=lambda s: s[0])
+
+    def speed(self, f, FPS):
+        """m/s while walking, else 0"""
+        for f0, f1, a, b in self.moves:
+            if f0 < f < f1:
+                u = (f - f0) / (f1 - f0)
+                return (b - a).length / ((f1 - f0) / FPS) * 6 * u * (1 - u)
+        return 0.0
+
+
+def plan_crowd(built, actions, chars):
+    """built: [(scene crowd entry, joints, look)] -> {id: Member} with movement, turns, gestures and freezes resolved from crowd_actions (in start order)"""
+    xs = [c["pos"].x for c in chars.values()]
+    centre = Vector((sum(xs) / len(xs) if xs else 0.0, 0.0))
+
+    def where(t):
+        if isinstance(t, str) and t in chars:
+            return Vector((chars[t]["pos"].x, chars[t]["pos"].y))
+        return Vector((t[0], t[1])) if isinstance(t, (list, tuple)) and len(t) >= 2 else None
+
+    ms = {}
+    for i, (c, j, look) in enumerate(built):
+        ms[c["id"]] = Member(c, j, look, i)
+    for a in sorted(actions, key=lambda a: a.get("start", 0)):
+        kind, s, e = a.get("action"), a.get("start", 0), a.get("end", a.get("start", 0))
+        tw = where(a.get("toward"))
+        for cid in a.get("members", []):
+            m = ms.get(cid)
+            if m is None:
+                warn(f"crowd action {kind!r}: unknown member {cid!r}")
+                continue
+            if kind in ("gather", "scatter", "return"):
+                tgt = where((a.get("targets") or {}).get(cid))
+                if tgt is None and kind == "return":
+                    tgt = m.home
+                if tgt is None:
+                    warn(f"crowd action {kind!r}: no target for {cid}, skipped")
+                    continue
+                p0 = m.pos(s)
+                m.moves.append((s, max(e, s + 1), p0, tgt))
+                if (tgt - p0).length > 0.05:
+                    m.turn(s, s + 8, yaw_to(p0, tgt))
+                    end_face = yaw_to(tgt, tw or centre) if kind == "gather" or tw else (m.facing if kind == "return" else None)
+                    if end_face is not None:
+                        m.turn(e, e + 10, end_face)
+            elif kind == "look":
+                if tw is None:
+                    warn(f"crowd action 'look': needs toward, skipped for {cid}")
+                    continue
+                m.turn(s, s + max(a.get("ramp", 8), 6), yaw_to(m.pos(s), tw))
+            elif kind == "freeze":
+                m.freezes.append((s, e))
+            elif kind in ("cheer", "shrug", "nod", "laugh", "point"):
+                m.gests.append((kind, s, e, a.get("ramp", 8), tw))
+            else:
+                warn(f"unknown crowd action {kind!r} ignored")
+    return ms
+
+
+def animate_crowd(ms, frames, N, FPS, seed):
+    for m in ms.values():
+        j, ph = m.j, 2 * math.pi * m.phase
+        rnd = random.Random(seed * 977 + m.idx)
+        blinks, t = set(), rnd.uniform(1, 4)
+        while t * FPS < N:
+            blinks.update(int(t * FPS) + k for k in range(-1, 3)); t += rnd.uniform(2.4, 5.0)
+        turns, t = [], rnd.uniform(1.5, 5)  # occasional head turns: (clock frame, length, yaw)
+        while t * FPS < N:
+            turns.append((int(t * FPS), rnd.randint(18, 40), rnd.choice((-1, 1)) * rnd.uniform(0.35, 0.7))); t += rnd.uniform(3, 8)
+        moves = bool(m.moves)
+        hide = moves and any(abs(p.x) > OFFSCREEN_X for _, _, a, b in m.moves for p in (a, b))
+        smiles = any(g[0] in ("laugh", "cheer") for g in m.gests)
+        lifts = any(g[0] == "shrug" for g in m.gests)
+        h = j["root"].scale.x
+        for ob, _ in j["brows"]:
+            ob.scale = (0, 0, 0)
+        j["mouth"].scale = (1, 1, 0.14)
+        closed = lambda f: f in blinks or f + 1 in blinks
+        frozen = 0.0  # frames of idle clock held so far
+        for f in frames:
+            if any(a <= f <= b for a, b in m.freezes):
+                frozen += 2 if f - 2 >= 0 else 0  # the idle clock stops while frozen
+            fc = f - frozen
+            t = fc / FPS
+            g1 = math.sin(t * 2.1 + ph) * 0.6 + math.sin(t * 3.3 + 2 * ph) * 0.4
+            g2 = math.sin(t * 1.6 + 0.7 + ph) * 0.6 + math.sin(t * 4.0 + ph) * 0.4
+            hip_z = HIP_H + 0.008 * math.sin(t * 1.7 + ph)
+            spine = [0.04 + 0.015 * math.sin(t * 0.9 + ph), 0.02 * math.sin(t * 0.7 + ph), 0.0]
+            head = [-0.04 + 0.03 * g2, 0.06 * math.sin(t * 0.6 + ph) + sum(
+                y * blend_in(fc, a, a + n, 6) for a, n, y in turns if a - 1 <= fc <= a + n + 1), 0.08 * math.sin(t * 0.5 + 2 * ph)]
+            ra, rf = (-0.1 + 0.02 * g1, 0.14, 0.0), (-0.12, 0.0, 0.0)
+            la, lf = (-0.06, -0.12, 0.0), (-0.15, 0.0, 0.0)
+            lift, smile = 0.0, 0.0
+            yaw = m.yaw(f)
+            for kind, gs, ge, ramp, tw in m.gests:
+                w = blend_in(f, gs, ge, ramp)
+                if w <= 0:
+                    continue
+                u = (f - gs) / max(1, ge - gs)
+                if kind == "nod":
+                    head[0] += 0.24 * w * (0.5 - 0.5 * math.cos(4 * math.pi * u))
+                    continue
+                if kind == "laugh":
+                    bounce = abs(math.sin(t * 13 + ph))
+                    head[0] += -0.3 * w - 0.08 * w * bounce
+                    spine[0] += -0.05 * w + 0.03 * w * bounce
+                    hip_z += 0.02 * w * bounce
+                    smile += 0.9 * w
+                    continue
+                pd = Vector((0, -1, 0.1))
+                if kind == "point" and tw is not None:
+                    p = m.pos(f)
+                    dv = Vector((tw.x - p.x, tw.y - p.y, 0.2))
+                    dv = Matrix.Rotation(-math.radians(yaw), 3, "Z") @ dv
+                    pd = dv.normalized()
+                if kind == "cheer":
+                    hip_z += 0.07 * w * abs(math.sin(t * 8 + ph)); smile += 0.8 * w
+                for side in ("R", "L"):
+                    pose = arm_pose(kind, side, j, t, pd)
+                    if not pose:
+                        continue
+                    sh, el, lf_ = pose
+                    if side == "R":
+                        ra, rf = lerp3(ra, sh, w), lerp3(rf, el, w)
+                    else:
+                        la, lf = lerp3(la, sh, w), lerp3(lf, el, w)
+                    lift = max(lift, lf_ * w)
+                if kind == "shrug":
+                    head[1] += 0.1 * w
+            pos = m.pos(f)
+            kf(j["root"], "location", f, (pos.x, pos.y, 0.0))
+            kf(j["root"], "rotation_euler", f, (0, 0, math.radians(yaw)))
+            if hide:
+                s_ = 0.0 if abs(pos.x) > OFFSCREEN_X else h
+                kf(j["root"], "scale", f, (s_, s_, s_))
+            if moves:  # walk cycle: legs from the hips, knees bend, opposite arm swing, bob
+                sp = m.speed(f, FPS)
+                amp = clamp(sp / 0.9) ** 0.7
+                phi = 2 * math.pi * 0.95 * (f / FPS)  # 1.9 steps/s
+                A = 0.3 + 0.1 * clamp(sp / 2.2)
+                hip_z += amp * (0.02 * math.cos(2 * phi) - 0.03)
+                spine[0] += 0.08 * amp
+                spine[2] += 0.04 * amp * math.sin(phi)
+                for side, sgn in (("R", 1), ("L", -1)):
+                    ph_ = phi if side == "R" else phi + math.pi
+                    th_rest = (-0.06 * j[side]["sx"], 0.05 * j[side]["sx"], 0)
+                    kf(j[side]["th"], "rotation_euler", f, (th_rest[0] - amp * A * math.sin(ph_), th_rest[1], 0))
+                    kf(j[side]["kn"], "rotation_euler", f, (0.04 + amp * 0.55 * max(0.0, math.cos(ph_)), 0, 0))
+                    swing = amp * 0.45 * math.sin(ph_)  # arm opposite its own-side leg: back when that leg is forward
+                    if side == "R":
+                        ra = (ra[0] + swing, ra[1], 0.0); rf = (rf[0] - 0.25 * amp, 0.0, 0.0)
+                    else:
+                        la = (la[0] + swing, la[1], 0.0); lf = (lf[0] - 0.25 * amp, 0.0, 0.0)
+            kf(j["hips"], "location", f, (0, 0, hip_z))
+            kf(j["spine"], "rotation_euler", f, tuple(spine))
+            kf(j["head"], "rotation_euler", f, tuple(head))
+            kf(j["R"]["sh"], "rotation_euler", f, ra); kf(j["R"]["el"], "rotation_euler", f, rf)
+            kf(j["L"]["sh"], "rotation_euler", f, la); kf(j["L"]["el"], "rotation_euler", f, lf)
+            if lifts:
+                for side in ("R", "L"):
+                    kf(j[side]["sh"], "location", f, j[side]["base"] + Vector((0, 0, lift)))
+            if smiles:
+                sm = clamp(smile, -1, 1)
+                kf(j["mouth"], "scale", f, (1.0 * (1 + 0.45 * sm), 1, 0.14 * (1 - 0.25 * sm) + 0.35 * sm))
+            if f == 0 or closed(f) or closed(f - 2) or closed(f + 2):  # key only around blinks
+                for ob in j["eyes"]:
+                    kf(ob, "scale", f, (1, 1, 0.12 if closed(f) else 1.0))
+
+
+OFFSCREEN_X = 13.5  # extras beyond this |x| are inside the end landmarks / off screen: scaled to 0
+
+
+def world_state(tm):
+    t = dict(TIME)
+    t.update(tm or {})
+    return dict(energy=float(t["sun_energy"]), elev=float(t["sun_elevation_deg"]), azim=float(t["sun_azimuth_deg"]),
+                sun=hexc(t["sun_color"]), bottom=hexc(t["sky_bottom"]), top=hexc(t["sky_top"]), amb=grey3(t["ambient"]))
+
+
+def mix_state(a, b, w):
+    return {k: (a[k] + (b[k] - a[k]) * w if isinstance(a[k], float) else lerp3(a[k], b[k], w)) for k in a}
+
+
+def animate_world(keys, N):
+    """keyframe sun, sky and ambient through world_keys (linear between a key's end and the next key's start);
+    lamp bulbs glow when ambient < 0.4"""
+    S = [(k.get("start", 0), k.get("end", k.get("start", 0)), world_state(k.get("time"))) for k in sorted(keys, key=lambda k: k.get("start", 0))]
+
+    def at(f):
+        cur = S[0][2]
+        for i in range(1, len(S)):
+            s, e, st = S[i]
+            if f < s:
+                break
+            cur = st if f >= e else mix_state(S[i - 1][2], st, (f - s) / (e - s))
+        return cur
+
+    fs = {0, N - 1}
+    for i, (s, e, _) in enumerate(S):
+        fs |= {s, e}
+        if i:
+            fs |= set(range(s, e, 2))
+    ramp, amb, sun = WORLD["ramp"], WORLD["amb"], WORLD["sun"]
+    for f in sorted(x for x in fs if 0 <= x < max(N, 1)):
+        st = at(f)
+        kf(sun.data, "energy", f, st["energy"])
+        kf(sun.data, "color", f, st["sun"])
+        kf(sun, "rotation_euler", f, (math.radians(90 - st["elev"]), 0, math.radians(st["azim"])))
+        kf(ramp.color_ramp.elements[0], "color", f, (*st["bottom"], 1))
+        kf(ramp.color_ramp.elements[1], "color", f, (*st["top"], 1))
+        kf(amb.inputs[0], "default_value", f, (*st["amb"], 1))
+        if "bulb" in WORLD:
+            kf(WORLD["bulb"], "default_value", f, 6.0 * clamp((0.4 - sum(st["amb"]) / 3) / 0.15))
+
+
 def prop_keys(prop, N):
     """expand [[frame, scale], ...] to linear-interpolated keys: hold before the first key and after the last"""
     ks = sorted(prop["keys"])
@@ -864,7 +1183,7 @@ def prop_keys(prop, N):
 
 # ---------------------------------------------------------------- cameras
 SHOT_DEFAULTS = dict(wide=(32, 8.0), two=(40, 5.6), ots=(42, 2.8), cu=(50, 2.2), react=(50, 2.2),
-                     landmark=(30, 8.0), landmark_wide=(28, 8.0), outro=(34, 5.6))
+                     landmark=(30, 8.0), landmark_wide=(28, 8.0), outro=(34, 5.6), crowd=(30, 8.0), overhead=(32, 11.0))
 
 
 def toward(a, b, d):
@@ -887,7 +1206,7 @@ def make_camera(name, start, end, p0, look, lens, p1, fstop, dof):
     return c
 
 
-def shot_geometry(sh, chars, layout, aspect):
+def shot_geometry(sh, chars, layout, aspect, crowd=None):
     """-> (pos0, look, pos1, lens, fstop). Default framings per SPEC section 6."""
     typ = sh.get("type") or "two"
     if typ not in SHOT_DEFAULTS:
@@ -895,14 +1214,15 @@ def shot_geometry(sh, chars, layout, aspect):
         typ = "two"
     lens0, f0 = SHOT_DEFAULTS[typ]
     lens, fstop = sh.get("lens") or lens0, sh.get("fstop") or f0
-    cl = list(chars.values())
+    cl = list(chars.values()) or [dict(pos=Vector((0, 0, 0)), head=Vector((0, 0, 1.5)))]  # narrator-only scenes may have no cast
     me_c = chars.get(sh.get("on")) or cl[0]
     li_c = chars.get(sh.get("listener"))
     if li_c is None:
         oth = [c for c in cl if c is not me_c]
         li_c = min(oth, key=lambda c: abs(c["pos"].x - me_c["pos"].x)) if oth else None
     me = me_c["head"]
-    other = li_c["head"] if li_c else me + Vector((1.2, 0, 0))
+    # alone: a virtual listener in front (camera side), so cu frames the face, not the profile
+    other = li_c["head"] if li_c else me + Vector((0.35, -1.2, 0))
     xs = [c["pos"].x for c in cl]
     cx, span = sum(xs) / len(xs), max(xs) - min(xs)
     sens = 36.0 if aspect >= 1 else 36.0 * aspect
@@ -911,7 +1231,7 @@ def shot_geometry(sh, chars, layout, aspect):
     def dist(base):  # keep wide groups (3 people) in frame
         return max(base, (span + 1.1) / (2 * hfov_t))
 
-    push = sh.get("push")
+    push, p1 = sh.get("push"), None
     if typ == "wide":
         p0, look, dpush = Vector((cx - 4.5, -7.5, 2.3)), Vector((cx + 0.4, 0.5, 1.2)), 2.0
         p0.y = -max(7.5, dist(7.5))
@@ -925,6 +1245,39 @@ def shot_geometry(sh, chars, layout, aspect):
     elif typ in ("cu", "react"):
         p0 = toward(me, other, 1.55) + Vector((0, -0.75, -0.12))
         look, dpush = me + Vector((0, 0, -0.2)), 0.12
+    elif typ == "crowd":  # 9 m back, 4.5 m up, on the centroid of the visible extras at the middle frame, lateral dolly
+        mid = (sh["start"] + sh["end"]) // 2
+        pts = [p for p in (m.pos(mid) for m in (crowd or {}).values()) if abs(p.x) < OFFSCREEN_X]
+        casts = [Vector((c["pos"].x, c["pos"].y)) for c in chars.values()]
+        allp = pts + casts
+        cen = sum(allp, Vector((0, 0))) / len(allp) if allp else Vector((cx, 4.0))
+        if casts:  # pull the aim toward the cast so it sits in the lower part of the frame
+            cc = sum(casts, Vector((0, 0))) / len(casts)
+            cen = cen * 0.7 + cc * 0.3
+        lat = 1.5 if push is None else push
+        p0, look = Vector((cen.x - lat / 2, cen.y - 9.0, 4.5)), Vector((cen.x, cen.y, 1.0))
+        fw = Vector((look.x - p0.x, look.y - p0.y, 0)).normalized()
+        rt = Vector((fw.y, -fw.x, 0))
+        for c in chars.values():  # a cast member is fully in frame (>= 8 % margin over the dolly) or clearly out
+            d = Vector((c["pos"].x - p0.x, c["pos"].y - p0.y, 0))
+            depth = d.dot(fw)
+            if depth < 0.5:
+                continue
+            hw = 0.4 / (depth * hfov_t)
+            x0, x1 = d.dot(rt) / (depth * hfov_t), (d.dot(rt) - lat) / (depth * hfov_t)
+            lo, hi = min(x0, x1) - hw, max(x0, x1) + hw
+            if lo > 1.08 or hi < -1.08 or (lo >= -0.92 and hi <= 0.92):
+                continue
+            # shift the camera sideways to the nearest of: fully in, clearly out
+            ctr, half = (lo + hi) / 2, (hi - lo) / 2
+            if max(abs(lo), abs(hi)) < 1.6 and half < 0.92:
+                sft = (ctr - max(-(0.92 - half), min(0.92 - half, ctr))) * depth * hfov_t
+            else:
+                sft = (lo - 1.1 if ctr > 0 else hi + 1.1) * depth * hfov_t
+            p0, look = p0 + rt * sft, look + rt * sft
+        p1 = p0 + Vector((lat, 0, 0))
+    elif typ == "overhead":  # model-town view of the whole street
+        p0, look, dpush = Vector((cx - 4.0, -6.0, 15.0)), Vector((cx, 5.0, 0.0)), 2.0
     else:  # landmark, landmark_wide
         side = (sh.get("target") or "landmark.right").split(".")[-1]
         lm = dict(LM_DEFAULT.get(side, LM_DEFAULT["right"]))
@@ -938,7 +1291,7 @@ def shot_geometry(sh, chars, layout, aspect):
         else:
             sg = 1 if lm["x"] > cx else -1
             p0, look, dpush = Vector((cx - sg * 3.2, -3.4, 1.0)), Vector((cx + sg * 6.0, 3.2, 3.0)), 0.3
-    p1 = toward(p0, look, dpush if push is None else push)
+    p1 = p1 if p1 is not None else toward(p0, look, dpush if push is None else push)
     if sh.get("pos"):  # explicit world coords are used verbatim
         p0 = Vector(sh["pos"])
         look = Vector(sh["look"]) if sh.get("look") else look
@@ -971,9 +1324,10 @@ def run():
     scn = bpy.context.scene
     COL = scn.collection
     init_materials()
+    WORLD_KEYS[:] = scene.get("world_keys") or []
     roots, layout = build_world(scene.get("world") or {})
 
-    cast = scene["cast"]
+    cast = scene.get("cast", [])
     if mode == "lineup":
         R = dict(R, width=2400, height=900)
         n = len(cast)
@@ -985,6 +1339,12 @@ def run():
         j = build_character(c["id"], look, pos, c.get("facing_deg", 0.0))
         chars[c["id"]] = dict(j=j, look=look, pos=pos, facing=c.get("facing_deg", 0.0),
                               head=pos + Vector((0, 0, (HIP_H + HEAD_Z) * look["height"])))
+
+    built = []  # crowd extras: same builder as the cast, no lip-sync
+    for c in ([] if mode == "lineup" else scene.get("crowd", [])):
+        look = resolve_look(c["id"], c.get("look"))
+        built.append((c, build_character(c["id"], look, Vector((c["x"], c["y"], 0.0)), c.get("facing_deg", 0.0)), look))
+    crowd = plan_crowd(built, scene.get("crowd_actions", []), chars)
 
     pick_engine(scn)
     scn.eevee.taa_render_samples = int(R.get("samples", 24))
@@ -1010,6 +1370,9 @@ def run():
     else:
         frames = sorted(set(range(0, N, 2)) | {N - 1})
         animate(chars, frames, N, FPS, seed, scene)
+        animate_crowd(crowd, frames, N, FPS, seed)
+        if WORLD_KEYS:
+            animate_world(WORLD_KEYS, N)
         for pr in scene.get("props", []):
             root = roots.get((pr.get("target") or "").split(".")[-1])
             if root is None or not pr.get("keys"):
@@ -1019,7 +1382,7 @@ def run():
                 kf(root, "scale", f, (s, s, s))
         shots = scene["shots"]
         for i, sh in enumerate(shots):
-            p0, look, p1, lens, fstop = shot_geometry(sh, chars, layout, aspect)
+            p0, look, p1, lens, fstop = shot_geometry(sh, chars, layout, aspect, crowd)
             make_camera(sh["id"], sh["start"], sh["end"], p0, look, lens, p1, fstop, R.get("dof", True))
         scn.camera = bpy.data.objects[shots[0]["id"]]
 

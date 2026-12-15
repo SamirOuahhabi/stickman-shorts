@@ -2,6 +2,12 @@
 
 Turn a topic into an animated 3D toon stickman dialogue video, as a Claude Code skill. Claude writes the script, ElevenLabs voices each line, Blender (EEVEE) renders a low-poly street with puffy cel-shaded stickmen, and ffmpeg grades, captions and mixes the result into an MP4 cut like a real short: wide shots, over-the-shoulder, close-ups, reactions. Vertical 9:16, horizontal 16:9 or square.
 
+Two formats:
+- **Dialogue**: 1 to 3 characters talk on screen (the reference is `examples/purse-debate`).
+- **Narrated thought experiment** (v2): an off-screen narrator walks through a "In this town, …" / "In a world where …" / "You have X but …" scenario over a small town full of extras. A crowd of up to 30 townspeople cheers, shrugs, gathers or walks off, the sky moves from afternoon to dusk, buildings grow, and on-screen cards (`DAY 1` stamp, `YEAR 3` tag, a counter falling from 1,000 to 12) mark the passing of time. The reference is `examples/this-town`.
+
+The companion skill [stickman-hooks](https://github.com/SamirOuahhabi/stickman-hooks) writes thought-experiment scripts and compiles them into an `episode.json` for this pipeline.
+
 ![demo](docs/demo.gif)
 
 ## Quick start
@@ -33,14 +39,18 @@ Everything lives in one `episode.json` ([full reference](docs/CONFIG.md)). Ask C
 
 | what | options |
 |---|---|
-| Characters (1 to 3) | `red-coat-bun` Red coat, cream trim, hair bun; `olive-bomber-cap` Olive bomber jacket, cream cap; `teal-hoodie` Teal hoodie, charcoal pants; `mustard-jacket-beanie` Mustard jacket, cream beanie; `navy-coat-scarf` Navy coat, sand scarf; `plum-hoodie-ponytail` Plum hoodie, ponytail; `white-tee-headband` White tee, red headband, green shorts; `charcoal-suit-glasses` Charcoal jacket, glasses; `coral-tee-beret` Coral tee, cream beret, skirt |
+| Characters (1 to 3; 0 to 3 with a narrator) | `red-coat-bun` Red coat, cream trim, hair bun; `olive-bomber-cap` Olive bomber jacket, cream cap; `teal-hoodie` Teal hoodie, charcoal pants; `mustard-jacket-beanie` Mustard jacket, cream beanie; `navy-coat-scarf` Navy coat, sand scarf; `plum-hoodie-ponytail` Plum hoodie, ponytail; `white-tee-headband` White tee, red headband, green shorts; `charcoal-suit-glasses` Charcoal jacket, glasses; `coral-tee-beret` Coral tee, cream beret, skirt; `trench-glasses` Tan trench coat, glasses (10 presets in all) |
 | Look overrides | top (`hoodie` `coat` `jacket` `tee`), bottom (`pants` `shorts` `skirt`), hat (`none` `cap` `beanie` `headband` `beret`), hair (`none` `bun` `ponytail`), scarf, glasses, colours, build, height, face size |
 | Format | `vertical` 1080x1920, `horizontal` 1920x1080, `square` 1080x1080 |
 | Time of day | `afternoon`, `golden`, `dusk`, `overcast` |
-| Landmarks (left and right, with a text label) | `hospital`, `civic`, `tower`, `school`, `shop` |
+| Landmarks (left and right, with a text label) | `hospital`, `civic`, `tower`, `school`, `shop`, `bank`, `factory` |
+| Narrator (v2) | `narrator` with an ElevenLabs voice; lines use `who: "narrator"`; never drawn, voiced and captioned like any line; `lines[].focus` steers the b-roll camera |
+| Crowd (v2) | `world.crowd`: 0 to 30 extras, `spread` `street`/`sidewalks`/`around`, `looks` `mixed` or preset ids. Beats: `cheer`, `shrug`, `nod`, `laugh`, `point`, `look`, `freeze`, `gather`, `scatter`, `return` |
+| World beats (v2) | `{"world": {"time": "dusk"}}` crossfades the light and sky over a span of a line; street lamps glow at dusk |
+| Cards (v2) | `cards`: `stamp`, `banner`, `corner`, `counter`. Mux-only: editing cards never needs a re-render |
 | Beats: gestures | `raise_arm`, `point`, `shrug`, `hand_on_heart`, `cross_arms`, `wave`, `laugh`, `nod` |
 | Beats: faces and props | `face` (`brow`, `eyes`, `smile`); a landmark that grows or shrinks as the argument escalates |
-| Shots | automatic (`wide`, `two`, `ots`, `cu`, `react`, `landmark`, `landmark_wide`, `outro`) or your own list |
+| Shots | automatic (`wide`, `two`, `ots`, `cu`, `react`, `landmark`, `landmark_wide`, `outro`, and for v2 `crowd` and `overhead`, the model-town view) or your own list |
 | Caption styles | `pop`, `clean`, `karaoke` |
 | Grades | `warm-film`, `clean`, `punchy` |
 | Ambience | `park`, `street`, `none` |
@@ -52,7 +62,7 @@ Everything lives in one `episode.json` ([full reference](docs/CONFIG.md)). Ask C
 
 | command | does |
 |---|---|
-| `new <dir>` | scaffold an episode (`--example`, `--title`, `--format`, `--cast id:Name:preset[:voice_id]`, `--time`, `--left`/`--right kind:LABEL`, `--captions`, `--grade`, `--ambience`, `--force`) |
+| `new <dir>` | scaffold an episode (`--example`, `--title`, `--format`, `--cast id:Name:preset[:voice_id]`, `--time`, `--left`/`--right kind:LABEL`, `--captions`, `--grade`, `--ambience`, `--narrator`, `--narrator-voice ID`, `--crowd N`, `--force`); `--example` takes `purse-debate` or `this-town` |
 | `presets [characters\|worlds\|styles] [--json]` | list preset ids and labels |
 | `set <dir> path=value ...` | edit `episode.json` in place; validated, reverted on error |
 | `lines <dir> [--changed] [--json]` | per-line status: `ok`, `missing` or `stale` audio, plus character counts |
@@ -85,7 +95,15 @@ $S render my-short --draft && $S mux my-short --draft
 $S render my-short && $S mux my-short               # final: my-short/out/my-short.mp4
 ```
 
-Edit `my-short/episode.json` to add lines (the scaffold has 4 placeholder lines; `set` cannot append), beats and shots. Try the reference episode with `$S new demo --example purse-debate`.
+Edit `my-short/episode.json` to add lines (the scaffold has 4 placeholder lines; `set` cannot append), beats and shots. Try the reference episodes with `$S new demo --example purse-debate` (dialogue) or `$S new town --example this-town` (narrated).
+
+### Narrated shorts
+
+```bash
+$S new town --title "In This Town" --narrator --narrator-voice <voice_id> --crowd 14 --left bank:BANK --right factory:WORK
+```
+
+The scaffold has a narrator and two cast members; narrator lines alternate with cast lines in the placeholder script (`set` cannot append lines, so edit the file). Add crowd and world beats and cards by hand (see [docs/CONFIG.md](docs/CONFIG.md)); `stickman stills` then shows the overhead, crowd and landmark shots. Card edits need only `stickman mux`.
 
 ## How it works
 
@@ -106,7 +124,7 @@ render   Blender EEVEE, PNG frames   build/frames/
 mux      ffmpeg: grade + burned captions + ambience/music, -14 LUFS   out/<slug>.mp4
 ```
 
-Per-line voice clips give exact timing and let a script edit re-voice only the lines that changed. Frames rendered from an older scene are refused at `mux`; render again after any look, world or shot change.
+Per-line voice clips give exact timing and let a script edit re-voice only the lines that changed. Frames rendered from an older scene are refused at `mux`; render again after any look, world or shot change. Cards are the exception: they live in `captions.ass`, not in the scene, so changing them needs only `mux`.
 
 ## Costs
 
@@ -126,7 +144,8 @@ bin/stickman             CLI entry
 stickman_shorts/         CLI: config, audio, captions, shots, plan, media
 blender/engine.py        runs inside Blender: builds, animates and renders the scene
 presets/                 characters, worlds, styles
-examples/purse-debate/   reference episode
+examples/purse-debate/   reference dialogue episode
+examples/this-town/      reference narrated episode (narrator, crowd, cards, world beats)
 docs/                    CONFIG.md, ELEVENLABS.md, LESSONS.md
 tests/                   unittest suites
 ```

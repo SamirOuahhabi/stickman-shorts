@@ -22,6 +22,16 @@ Each of these cost a render to discover. Don't re-learn them.
 - **Gestures can kill a shot.** A "point up" arm swung across Jake's face for 5 seconds; pointing back over his shoulder hid the arm behind his body. Raising the arm high to the side reads in every angle. `plan` warns when a raise/wave overlaps the speaker's close-up.
 - **Cut every 3–5 s, pre-roll 0.12 s.** Cutting a hair before the first word feels natural; a reaction shot in the middle of long lines keeps 15 s monologues alive.
 
+## v2: narrated shorts, crowd and cards
+
+- **A ground plane can hide another.** The road box sat with its top below the lawn's, so the whole road vanished under the grass. Check the top z of every ground plane: road top at 0, lawn top at -0.03 (sidewalk, curb and road all sit above the lawn).
+- **A single character must face the camera.** With no one to face, the group-centre rule left a lone character in profile (a black disc from the front). A single cast now faces the camera, turned 20 degrees toward screen centre, and the engine adds a virtual listener in front of the camera so `cu` frames the face. A lone character never gets `ots` or `react` (no one to look over or react); the planner alternates `cu` and `two`.
+- **Extras must not reuse the protagonists' looks.** Random crowd looks produced a twin of the cast member, so the audience could not tell who the hero was. `mixed` crowds skip the cast's presets and top colours and avoid two identical neighbours.
+- **Titles and cards collide.** A `DAY 1` stamp inside the first 3.2 s landed on the opening title. The title now ends 0.1 s before the first non-corner card, or is skipped when under 0.8 s is left. `plan` says when it does this.
+- **Centred cards cover faces in close-ups.** A stamp at mid-frame sits right on the speaker's face. Cards live in a top band (stamp and counter at 12 % of the height, banner 14 %, corner 3 %), with sizes fitted so they never wrap. Use `center`/`bottom` only on purpose and look at a draft mux.
+- **Extras block the hero.** A crowd member between camera and subject ruins a close-up. The crowd keeps out of the corridor in front of the cast and `plan` audits `cu` shots for an extra on the camera line.
+- **ffmpeg image2 stops silently at a truncated PNG.** A frame cut short by an interrupted render ended the video early with no error. `render` and `mux` check every frame for the PNG signature and the final IEND chunk, re-render bad frames once, and refuse to mux if any remain.
+
 ## Audio and captions
 
 - **One TTS call per line** beats one call for the whole dialogue: exact per-line timing for free, cheap partial re-voicing, and each line can have its own direction tags. Trim each clip's silence before joining (−45 dB), then insert your own gaps (0.35 s reads as a natural turn).

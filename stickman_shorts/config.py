@@ -10,16 +10,21 @@ PRESETS = REPO / "presets"
 
 FORMATS = {"vertical": (1080, 1920), "horizontal": (1920, 1080), "square": (1080, 1080)}
 TIMES = ("afternoon", "golden", "dusk", "overcast")
-KINDS = ("hospital", "civic", "tower", "school", "shop")
-KIND_COLORS = {"hospital": "#3f78c8", "civic": "#c3c6cf", "tower": "#5d8fb8", "school": "#b5654a", "shop": "#e0a040"}
+KINDS = ("hospital", "civic", "tower", "school", "shop", "bank", "factory")
+KIND_COLORS = {"hospital": "#3f78c8", "civic": "#c3c6cf", "tower": "#5d8fb8", "school": "#b5654a", "shop": "#e0a040", "bank": "#d8c27a", "factory": "#a65a48"}
 GESTURES = ("raise_arm", "point", "shrug", "hand_on_heart", "cross_arms", "wave", "laugh", "nod")
-SHOT_TYPES = ("wide", "two", "ots", "cu", "react", "landmark", "landmark_wide", "outro")
+SHOT_TYPES = ("wide", "two", "ots", "cu", "react", "landmark", "landmark_wide", "outro", "crowd", "overhead")
 AMBIENCE = ("park", "street", "none")
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
-KEYS = dict(world=("preset", "time", "landmarks", "palette"), grade=("preset",), cast=("name", "preset", "look", "voice", "x", "turn"),
-            voice=("voice_id", "label", "model"), line=("who", "text", "gap_after", "audio"),
-            beat=("line", "span", "gesture", "face", "target", "scale", "who"),
+NARRATOR = "narrator"  # reserved id: the off-screen narrator
+CROWD_ACTIONS = ("cheer", "shrug", "nod", "laugh", "point", "look", "freeze", "gather", "scatter", "return")
+CARD_STYLES = ("stamp", "banner", "corner", "counter")
+KEYS = dict(world=("preset", "time", "landmarks", "palette", "crowd"), grade=("preset",), cast=("name", "preset", "look", "voice", "x", "turn"),
+            voice=("voice_id", "label", "model"), line=("who", "text", "gap_after", "audio", "focus"),
+            beat=("line", "span", "gesture", "face", "target", "scale", "who", "crowd", "share", "toward", "world"),
+            narrator=("name", "voice"), crowd=("count", "spread", "looks", "seed"),
+            card=("at", "text", "style", "dur", "pos", "from", "to", "prefix", "suffix", "decimals"),
             shot=("at", "type", "on", "target", "lens", "fstop"), landmark=("kind", "label", "color"))
 q = shlex.quote  # for paths inside suggested commands
 
@@ -38,7 +43,7 @@ DEFAULTS = dict(
     grade=dict(preset="warm-film"), render=dict(quality="final", samples=24),
 )
 CAST_COLORS = ("#ffffff", "#ffe27a", "#9fe8ff")
-TOP_KEYS = ("title", "slug", "format", "fps", "seed", "world", "cast", "lines", "beats", "shots", "shot_rules",
+TOP_KEYS = ("title", "slug", "format", "fps", "seed", "world", "narrator", "cast", "lines", "beats", "cards", "shots", "shot_rules",
             "captions", "audio", "grade", "render")
 
 
@@ -80,6 +85,14 @@ def validate(raw):
     """Return a list of 'field.path: message' strings (empty = valid)."""
     errs = []
     add = lambda path, msg: errs.append(f"{path}: {msg}")
+
+    def check_voice(p, v):
+        if not (isinstance(v, dict) and isinstance(v.get("voice_id"), str) and v["voice_id"]):
+            add(p, "must be an object with a voice_id string")
+        else:
+            for k in v:
+                if k not in KEYS["voice"]:
+                    add(f"{p}.{k}", f"unknown field (valid: {', '.join(KEYS['voice'])})")
     if not isinstance(raw, dict):
         return ["(root): episode.json must be an object"]
     chars, worlds, styles = preset_file("characters"), preset_file("worlds"), preset_file("styles")
@@ -130,6 +143,18 @@ def validate(raw):
     amb = raw.get("audio", {}).get("ambience", "park") if isinstance(raw.get("audio"), dict) else "park"
     if amb not in AMBIENCE:
         add("audio.ambience", f"must be one of {', '.join(AMBIENCE)}")
+    nar = raw.get("narrator")
+    has_nar = isinstance(nar, dict)
+    if "narrator" in raw and not has_nar:
+        add("narrator", "must be an object {name, voice}")
+    elif has_nar:
+        for k in nar:
+            if k not in KEYS["narrator"]:
+                add(f"narrator.{k}", f"unknown field (valid: {', '.join(KEYS['narrator'])})")
+        if not isinstance(nar.get("name", ""), str):
+            add("narrator.name", "must be a string")
+        if nar.get("voice") is not None:
+            check_voice("narrator.voice", nar["voice"])
     if isinstance(raw.get("captions"), dict):
         cs = raw["captions"].get("style", "pop")
         if cs not in styles["captions"]:
@@ -141,7 +166,7 @@ def validate(raw):
             for cid, v in cols.items():
                 if not (isinstance(v, str) and HEX.match(v)):
                     add(f"captions.colors.{cid}", "must be #rrggbb")
-                elif isinstance(raw.get("cast"), dict) and cid not in raw["cast"]:
+                elif isinstance(raw.get("cast"), dict) and cid not in raw["cast"] and not (has_nar and cid == NARRATOR):
                     add(f"captions.colors.{cid}", f"unknown cast id \"{cid}\"")
     for k in (raw.get("grade") if isinstance(raw.get("grade"), dict) else {}):
         if k not in KEYS["grade"]:
@@ -182,13 +207,37 @@ def validate(raw):
             add(f"world.landmarks.{side}.label", "must be a string")
         if "color" in lm and not (isinstance(lm["color"], str) and HEX.match(lm["color"])):
             add(f"world.landmarks.{side}.color", "must be #rrggbb")
+    cr = w.get("crowd", {})
+    if not isinstance(cr, dict):
+        add("world.crowd", "must be an object {count, spread, looks, seed}")
+    else:
+        for k in cr:
+            if k not in KEYS["crowd"]:
+                add(f"world.crowd.{k}", f"unknown field (valid: {', '.join(KEYS['crowd'])})")
+        if "count" in cr and not (isinstance(cr["count"], int) and not isinstance(cr["count"], bool) and 0 <= cr["count"] <= 30):
+            add("world.crowd.count", "must be an integer 0 to 30")
+        if cr.get("spread", "street") not in ("street", "sidewalks", "around"):
+            add("world.crowd.spread", "must be street, sidewalks or around")
+        lk = cr.get("looks", "mixed")
+        for pid in ([lk] if isinstance(lk, str) else lk if isinstance(lk, list) and lk else [None]):
+            if pid != "mixed" and pid not in chars:
+                add("world.crowd.looks", f"must be \"mixed\", a preset id, or a non-empty list of preset ids -> run: stickman presets characters")
+                break
+        if "seed" in cr and not (isinstance(cr["seed"], int) and not isinstance(cr["seed"], bool)):
+            add("world.crowd.seed", "must be an integer")
 
-    cast = raw.get("cast")
+    cast = raw.get("cast", {} if has_nar else None)
     ids = []
-    if not isinstance(cast, dict) or not 1 <= len(cast) <= 3:
-        add("cast", "required object with 1 to 3 characters")
+    lo = 0 if has_nar else 1
+    if not isinstance(cast, dict) or not lo <= len(cast) <= 3:
+        add("cast", f"required object with {lo} to 3 characters" + ("" if has_nar else " (0 is allowed when a narrator is set)"))
     else:
         ids = list(cast)
+        for cid in cast:
+            if re.fullmatch(r"x\d\d", cid):
+                add(f"cast.{cid}", "ids like x01 are reserved for crowd extras -> rename the cast member")
+        if NARRATOR in cast:
+            add(f"cast.{NARRATOR}", "\"narrator\" is a reserved id -> rename the cast member, or use the top-level narrator field")
         for cid, c in cast.items():
             p = f"cast.{cid}"
             if not isinstance(c, dict):
@@ -217,13 +266,8 @@ def validate(raw):
                     add(f"{p}.look.{k}", "must be true or false")
                 elif k in LOOK_RANGES and not (_num(v) and LOOK_RANGES[k][0] <= v <= LOOK_RANGES[k][1]):
                     add(f"{p}.look.{k}", f"must be a number {LOOK_RANGES[k][0]} to {LOOK_RANGES[k][1]}")
-            v = c.get("voice")
-            if v is not None and not (isinstance(v, dict) and isinstance(v.get("voice_id"), str) and v["voice_id"]):
-                add(f"{p}.voice", "must be an object with a voice_id string")
-            elif isinstance(v, dict):
-                for k in v:
-                    if k not in KEYS["voice"]:
-                        add(f"{p}.voice.{k}", f"unknown field (valid: {', '.join(KEYS['voice'])})")
+            if c.get("voice") is not None:
+                check_voice(f"{p}.voice", c["voice"])
 
     lines = raw.get("lines")
     nl = 0
@@ -236,8 +280,15 @@ def validate(raw):
             if not isinstance(ln, dict):
                 add(p, "must be an object {who, text}")
                 continue
-            if ln.get("who") not in ids:
-                add(f"{p}.who", f"unknown cast id \"{ln.get('who')}\" (line {i + 1}; cast: {', '.join(ids)})")
+            if ln.get("who") not in ids and not (has_nar and ln.get("who") == NARRATOR):
+                add(f"{p}.who", f"unknown cast id \"{ln.get('who')}\" (line {i + 1}; cast: {', '.join([i for i in ids if i != NARRATOR] + ([NARRATOR] if has_nar else []))})"
+                    + ("" if has_nar or ln.get("who") != NARRATOR else " -> add a narrator first: stickman set <dir> 'narrator={\"name\":\"Narrator\"}'"))
+            if "focus" in ln:
+                f = ln["focus"]
+                if ln.get("who") != NARRATOR:
+                    add(f"{p}.focus", "only narrator lines can have a focus")
+                elif f not in (*ids, "crowd", "town", "landmark.left", "landmark.right"):
+                    add(f"{p}.focus", f"must be a cast id, crowd, town, landmark.left or landmark.right (cast: {', '.join(ids) or 'none'})")
             if not isinstance(ln.get("text"), str) or not re.sub(r"\[[^\]]*\]", "", ln["text"]).strip():
                 add(f"{p}.text", "required string with spoken words (not only [directions])")
             if "gap_after" in ln and not (_num(ln["gap_after"]) and ln["gap_after"] >= 0):
@@ -266,9 +317,30 @@ def validate(raw):
         for k in b:
             if k not in KEYS["beat"]:
                 add(f"{p}.{k}", f"unknown field (valid: {', '.join(KEYS['beat'])})")
-        acts = [k for k in ("gesture", "face", "target") if k in b]
+        acts = [k for k in ("gesture", "face", "target", "crowd", "world") if k in b]
         if len(acts) != 1:
-            add(p, "needs exactly one of gesture, face, target")
+            add(p, "needs exactly one of gesture, face, target, crowd, world")
+            continue
+        if acts[0] != "crowd":
+            for k in ("share", "toward"):
+                if k in b:
+                    add(f"{p}.{k}", "only valid on crowd beats")
+        if acts[0] == "crowd":
+            if b["crowd"] not in CROWD_ACTIONS:
+                add(f"{p}.crowd", f"must be one of {', '.join(CROWD_ACTIONS)}")
+            if "share" in b and not (_num(b["share"]) and 0 <= b["share"] <= 1):
+                add(f"{p}.share", "must be a number 0 to 1")
+            if "toward" in b and b["toward"] not in ids:
+                add(f"{p}.toward", f"unknown cast id \"{b['toward']}\" (cast: {', '.join(ids) or 'none'})")
+            elif b["crowd"] in ("point", "look") and "toward" not in b:
+                add(f"{p}.toward", f"required cast id for {b['crowd']}")
+            continue
+        if acts[0] == "world":
+            wb, times = b["world"], worlds.get(wp, {}).get("times", {})
+            if not (isinstance(wb, dict) and set(wb) == {"time"}):
+                add(f"{p}.world", "must be an object {\"time\": <time preset>}")
+            elif wb["time"] not in times:
+                add(f"{p}.world.time", f"unknown time \"{wb['time']}\" (valid: {', '.join(times)})")
             continue
         if acts[0] in ("gesture", "face") and b.get("who") not in ids:
             add(f"{p}.who", f"unknown cast id \"{b.get('who')}\"")
@@ -289,6 +361,53 @@ def validate(raw):
             sc = b.get("scale")
             if not (isinstance(sc, list) and len(sc) == 2 and all(_num(x) and x > 0 for x in sc)):
                 add(f"{p}.scale", "required [from, to] of positive numbers")
+
+    cards = raw.get("cards", [])
+    if not isinstance(cards, list):
+        add("cards", "must be a list")
+        cards = []
+    spans = []
+    for i, cd in enumerate(cards):
+        p = f"cards[{i}]"
+        if not isinstance(cd, dict):
+            add(p, "must be an object {at, text, style}")
+            continue
+        for k in cd:
+            if k not in KEYS["card"]:
+                add(f"{p}.{k}", f"unknown field (valid: {', '.join(KEYS['card'])})")
+        st = cd.get("style")
+        if st not in CARD_STYLES:
+            add(f"{p}.style", f"must be one of {', '.join(CARD_STYLES)}")
+        if st != "counter" and not (isinstance(cd.get("text"), str) and cd["text"].strip()):
+            add(f"{p}.text", "required non-empty string")
+        if st == "counter":
+            for k in ("from", "to"):
+                if not _num(cd.get(k)):
+                    add(f"{p}.{k}", "required number for counter cards")
+            for k in ("prefix", "suffix"):
+                if not isinstance(cd.get(k, ""), str):
+                    add(f"{p}.{k}", "must be a string")
+            if "decimals" in cd and not (isinstance(cd["decimals"], int) and not isinstance(cd["decimals"], bool) and 0 <= cd["decimals"] <= 4):
+                add(f"{p}.decimals", "must be an integer 0 to 4")
+        elif st in CARD_STYLES:
+            for k in ("from", "to", "prefix", "suffix", "decimals"):
+                if k in cd:
+                    add(f"{p}.{k}", "only valid on counter cards")
+        if "dur" in cd and not (_num(cd["dur"]) and cd["dur"] > 0):
+            add(f"{p}.dur", "must be a number > 0")
+        if "pos" in cd and cd["pos"] not in ("top", "center", "bottom"):
+            add(f"{p}.pos", "must be top, center or bottom")
+        try:
+            at = parse_cue(cd.get("at"), [{"start": 0, "end": 1}] * nl, 24)
+        except (ValueError, TypeError, IndexError) as e:
+            add(f"{p}.at", f"bad cue {cd.get('at')!r}: {e}")
+            continue
+        if st in CARD_STYLES and isinstance(cd.get("at"), (int, float)) and _num(cd.get("dur", 1)):  # cues on lines need the timeline: checked at plan time
+            spans.append((i, st, cd["at"], cd["at"] + cd.get("dur", preset_file("styles")["cards"][st]["dur"])))
+    for n, (i, st, a, e) in enumerate(spans):
+        for j, st2, a2, e2 in spans[:n]:
+            if "corner" not in (st, st2) and a < e2 and a2 < e:
+                add(f"cards[{i}].at", f"overlaps cards[{j}] in time (only a corner card may overlap another card) -> move one with: stickman set <dir> 'cards[{i}].at=<cue>'")
 
     shots = raw.get("shots", "auto")
     if shots != "auto":
@@ -363,11 +482,16 @@ def resolve(root, raw=None):
         raise CliError("episode.json is invalid:\n  " + "\n  ".join(errs) +
                        f"\n-> fix with: stickman set {q(str(root))} <path>=<value>  (or edit {q(str(root / 'episode.json'))})")
     c = {k: _merge(DEFAULTS[k], raw.get(k, {})) for k in ("shot_rules", "captions", "audio", "grade", "render")}
+    cast_raw = raw.get("cast", {})
     c["captions"]["colors"] = {cid: (raw.get("captions", {}).get("colors", {}).get(cid) or CAST_COLORS[i % 3])
-                               for i, cid in enumerate(raw["cast"])}
+                               for i, cid in enumerate(cast_raw)}
+    nar = raw.get("narrator")
+    c["narrator"] = dict(name=nar.get("name", "Narrator"), voice=nar.get("voice")) if nar is not None else None
+    if nar is not None:
+        c["captions"]["colors"][NARRATOR] = raw.get("captions", {}).get("colors", {}).get(NARRATOR) or "#ffffff"
     c.update(root=root, title=raw["title"], slug=raw.get("slug") or slugify(raw["title"]),
              format=raw.get("format", "vertical"), fps=raw.get("fps", 24), seed=raw.get("seed", 3),
-             shots=raw.get("shots", "auto"), beats=raw.get("beats", []))
+             shots=raw.get("shots", "auto"), beats=raw.get("beats", []), cards=raw.get("cards", []))
     c["width"], c["height"] = FORMATS[c["format"]]
     w = raw.get("world", {})
     wp = preset_file("worlds")[w.get("preset", "suburb")]
@@ -379,9 +503,13 @@ def resolve(root, raw=None):
         lm.setdefault("label", "")
     c["world"] = dict(preset=w.get("preset", "suburb"), time=wp["times"][w.get("time", "afternoon")],
                       palette=_merge(wp["palette"], w.get("palette", {})), landmarks=lms)
-    c["cast"] = [dict(id=cid, name=ce.get("name", cid.title()), look=resolve_look(ce), voice=ce.get("voice"),
-                      x=ce.get("x"), turn=ce.get("turn", 30)) for cid, ce in raw["cast"].items()]
-    c["lines"] = [dict(index=i + 1, who=ln["who"], text=ln["text"], audio=ln.get("audio"), gap_after=ln.get("gap_after"))
+    cr = w.get("crowd", {})
+    c["crowd"] = dict(count=cr.get("count", 0), spread=cr.get("spread", "street"), looks=cr.get("looks", "mixed"),
+                      seed=cr.get("seed", c["seed"] + 1))
+    c["cast"] = [dict(id=cid, name=ce.get("name", cid.title()), look=resolve_look(ce), voice=ce.get("voice"), preset=ce.get("preset", next(iter(preset_file("characters")))),
+                      x=ce.get("x"), turn=ce.get("turn", 30)) for cid, ce in cast_raw.items()]
+    c["lines"] = [dict(index=i + 1, who=ln["who"], text=ln["text"], audio=ln.get("audio"), gap_after=ln.get("gap_after"),
+                       focus=ln.get("focus"))
                   for i, ln in enumerate(raw["lines"])]
     b = root / "build"
     c["paths"] = dict(build=b, audio=root / "audio", manifest=root / "audio" / "manifest.json", wav=b / "dialogue.wav",

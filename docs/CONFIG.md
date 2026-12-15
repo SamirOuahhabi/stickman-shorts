@@ -1,6 +1,6 @@
 # episode.json reference
 
-One `episode.json` per episode drives everything. Only `title`, `cast` and `lines` are required. Unknown fields are rejected, and every error names the field path (`lines[3].who: unknown cast id "jak"`) and exits with code 2.
+One `episode.json` per episode drives everything. Only `title`, `cast` and `lines` are required (`cast` may be empty `{}` when a `narrator` is set). Unknown fields are rejected, and every error names the field path (`lines[3].who: unknown cast id "jak"`) and exits with code 2.
 
 Edit the file by hand or with `stickman set` (see [Editing with `set`](#editing-with-set)). `stickman new` scaffolds one; `stickman lines <dir>` validates the whole file.
 
@@ -16,9 +16,11 @@ Defaults and ranges below come from `stickman_shorts/config.py` and `presets/*.j
 | `fps` | int | `24` | 12 to 60 and a divisor of 24000 (12, 15, 16, 20, 24, 25, 30, 32, 40, 48, 50, 60) |
 | `seed` | int | `3` | any int. Same episode + seed gives the same street layout and frames |
 | `world` | object | see below | |
-| `cast` | object | required | 1 to 3 characters |
+| `narrator` | object | none | off-screen narrator, see [narrator](#narrator) |
+| `cast` | object | required | 1 to 3 characters (0 to 3 with a `narrator`) |
 | `lines` | list | required | non-empty |
-| `beats` | list | `[]` | gestures, faces, landmark scaling |
+| `beats` | list | `[]` | gestures, faces, landmark scaling, crowd actions, time-of-day changes |
+| `cards` | list | `[]` | on-screen cards, see [cards](#cards) |
 | `shots` | `"auto"` or list | `"auto"` | |
 | `shot_rules` | object | see below | only used when `shots` is `"auto"` |
 | `captions` | object | see below | |
@@ -34,20 +36,47 @@ Defaults and ranges below come from `stickman_shorts/config.py` and `presets/*.j
 | `time` | string | `afternoon` | `afternoon`, `golden`, `dusk`, `overcast` |
 | `landmarks` | object | left `hospital:"H"`, right `civic:"STATE"` | keys `left` and `right` only; each is a landmark |
 | `palette` | object | the world's palette | override any key below |
+| `crowd` | object | none (no extras) | see [world.crowd](#worldcrowd) |
 
 Landmarks sit at the two ends of the street. Giving only `left` keeps the default `right`.
 
 | landmark field | type | default | allowed |
 |---|---|---|---|
-| `kind` | string | required if the side is given | `hospital`, `civic`, `tower`, `school`, `shop` |
+| `kind` | string | required if the side is given | `hospital`, `civic`, `tower`, `school`, `shop`, `bank`, `factory` |
 | `label` | string | `""` | text on the sign (not length-checked; short labels read best) |
-| `color` | `#rrggbb` | per kind: hospital `#3f78c8`, civic `#c3c6cf`, tower `#5d8fb8`, school `#b5654a`, shop `#e0a040` | |
+| `color` | `#rrggbb` | per kind: hospital `#3f78c8`, civic `#c3c6cf`, tower `#5d8fb8`, school `#b5654a`, shop `#e0a040`, bank `#d8c27a`, factory `#a65a48` | |
 
 `palette` keys (values `#rrggbb`; `houses`, `roofs`, `trees` take a list of them): `lawn`, `walk`, `curb`, `road`, `road_line`, `edge_line`, `houses`, `roofs`, `trees`, `hedge`, `trunk`, `glass`, `trim`.
 
+`bank` has columns and a "$" pediment; `factory` has a saw-tooth roof and a chimney.
+
+### world.crowd
+
+Extras: full characters standing and walking around the street. They have no lip-sync; they breathe, sway, turn their heads and blink. Setting `count` above 0 turns the crowd on.
+
+| field | type | default | allowed |
+|---|---|---|---|
+| `count` | int | `0` | 0 to 30 |
+| `spread` | string | `street` | `street` (sidewalks and road), `sidewalks`, `around` (a loose ring 3 to 7 m around the cast) |
+| `looks` | string or list | `mixed` | `mixed` (random presets with muted colours, never the cast's presets or top colours, no two neighbours alike), a preset id, or a non-empty list of preset ids (used in turn) |
+| `seed` | int | episode `seed` + 1 | same crowd for the same seed |
+
+Extras keep 1 m from each other and 1.5 m from the cast, stay out of the camera corridor in front of the cast, and face roughly toward the cast. If they do not all fit, `plan` warns and places fewer. Ids `x01`, `x02`, … are used internally, so a cast id like that is rejected.
+
+## narrator
+
+An off-screen voice for thought-experiment shorts. It is never drawn.
+
+| field | type | default | allowed |
+|---|---|---|---|
+| `name` | string | `Narrator` | display name |
+| `voice` | object | none | `{voice_id, label, model}`, same as a [cast voice](#voice) |
+
+With a `narrator`, `lines[].who` may be `"narrator"` (a reserved id: not a cast key). Narrator lines are voiced, fetched and captioned like any line; the camera treats them as b-roll (see [lines[].focus](#lines) and [shot planning](#shot-types)). `stickman new <dir> --narrator [--narrator-voice ID]` adds the block.
+
 ## cast
 
-An object of `<id>: {...}`. The id (lowercase is safest: it appears in `set` paths and in `lines[].who`) is any key. Order matters: characters stand left to right in the order listed.
+An object of `<id>: {...}`. The id (lowercase is safest: it appears in `set` paths and in `lines[].who`) is any key except `narrator` and `x01`-style ids. Order matters: characters stand left to right in the order listed. Without a `narrator` the cast has 1 to 3 characters; with one, 0 to 3.
 
 | field | type | default | allowed |
 |---|---|---|---|
@@ -58,7 +87,7 @@ An object of `<id>: {...}`. The id (lowercase is safest: it appears in `set` pat
 | `x` | number | evenly spaced 1.2 m apart, centred on 0 | metres along the street |
 | `turn` | number | `30` | degrees each character turns from facing the group toward the camera |
 
-A character at the group's centre (for example the middle of three) faces straight ahead. `turn` is ignored for them.
+A character at the group's centre (for example the middle of three) faces straight ahead. `turn` is ignored for them. A single character always faces the camera, turned 20 degrees toward screen centre (`turn` is ignored), and close-ups frame them from the front as if a listener stood in front of the camera. A single cast never gets `ots` or `react` shots: the planner alternates `cu` and `two`.
 
 ### look
 
@@ -95,16 +124,17 @@ A non-empty list. Lines are 1-numbered when you refer to them (`beats[].line`, c
 
 | field | type | default | allowed |
 |---|---|---|---|
-| `who` | string | required | a key of `cast` |
+| `who` | string | required | a key of `cast`, or `narrator` when a `narrator` is set |
 | `text` | string | required | must contain spoken words, not only `[directions]` |
 | `gap_after` | number | `audio.gap` | seconds of silence after this line, >= 0 |
 | `audio` | string | `audio/NN.<ext>` (NN = 2-digit line number) | path relative to the episode folder; no `..`, not absolute |
+| `focus` | string | none | narrator lines only. What the camera opens on: `town` (overhead), `crowd`, `landmark.left`, `landmark.right`, or a cast id (close-up if that character has a gesture or face beat on the line or is the only cast member, else a two-shot). Unset: the planner rotates through overhead, wide, crowd (if any) and two-shot, with a crowd or world beat on the line steering it |
 
 Text in square brackets is a voice direction (`[exasperated]`, `[pause]`): sent to the voice model, stripped from captions. Clips can be `.mp3 .wav .m4a .ogg .flac .aac`.
 
 ## beats
 
-Each beat targets one line (`line`, 1-based) and does exactly one of: a gesture, a face change, or scaling a landmark.
+Each beat targets one line (`line`, 1-based) and does exactly one of `gesture`, `face`, `target`, `crowd` or `world`: a gesture, a face change, scaling a landmark, a crowd action, or a time-of-day change.
 
 | field | type | default | notes |
 |---|---|---|---|
@@ -115,6 +145,10 @@ Each beat targets one line (`line`, 1-based) and does exactly one of: a gesture,
 | `target` | string | | `landmark.left` or `landmark.right`. Needs `scale` |
 | `scale` | `[from, to]` | | two positive numbers. Scale is animated linearly across the span, then holds the end value. Before the first scale beat the landmark holds that beat's `from` |
 | `who` | string | | a cast id (required for `gesture` and `face`) |
+| `crowd` | string | | a crowd action, see [crowd beats](#crowd-beats) |
+| `share` | number | `1` | crowd beats only, 0 to 1 |
+| `toward` | string | | crowd beats only, a cast id |
+| `world` | object | | `{"time": <time>}`, see [world beats](#world-beats) |
 
 `face` fields: `brow` -1 (angry) to 1 (worried), `eyes` 0.6 (squint) to 1.4 (wide), `smile` -1 to 1. Omitted fields default to `brow` 0, `eyes` 1, `smile` 0 for the span. Gestures blend in and out over 12 frames, faces over 8.
 
@@ -126,6 +160,70 @@ Each beat targets one line (`line`, 1-based) and does exactly one of: a gesture,
 { "line": 5, "face": { "smile": 0.4 }, "who": "ellie" }
 ```
 
+### Crowd beats
+
+Need `world.crowd.count` > 0 (otherwise `plan` warns and ignores the beat).
+
+| action | what the extras do |
+|---|---|
+| `cheer` | both arms up, small bounces, smiling |
+| `shrug` | both forearms palms-up, shoulders up |
+| `nod` | two nods |
+| `laugh` | head back, quick bounces |
+| `point` | an arm aims at `toward` (required) |
+| `look` | turn to face `toward` (required) and keep facing it until a later `look` or move. Instantaneous: `span` is ignored apart from its start |
+| `freeze` | idle breathing stops for the span ("time stands still") |
+| `gather` | walk to a ring 1.6 to 3.5 m around `toward` (default: the cast centre) |
+| `scatter` | walk off screen (to \|x\| 16.5 or more) and stay gone until a `return` |
+| `return` | walk back to their starting spots (only those who are away) |
+
+`share` (default 1) picks a seeded subset of the extras: `0.5` is half. `toward` is a cast id and is rejected on non-crowd beats. Walking actions take as long as the walk needs at 2.2 m/s: if the `span` is shorter, `plan` extends it and warns, so give walking beats most of a line (`span` `[0, 1]`). `plan` also warns when nobody can act (everyone already gone, nobody away for a `return`, `share` 0).
+
+```json
+{ "line": 2, "span": [0.3, 0.9], "crowd": "cheer", "share": 0.7 },
+{ "line": 7, "span": [0.0, 1.0], "crowd": "scatter", "share": 0.5 },
+{ "line": 8, "span": [0.3, 1.0], "crowd": "gather", "toward": "mayor", "share": 0.8 },
+{ "line": 9, "crowd": "look", "toward": "mayor" }
+```
+
+### World beats
+
+`{ "line": 4, "span": [0, 1], "world": { "time": "golden" } }`: over the span the sun, sky and ambient light crossfade from the current time of day to `time` (`afternoon`, `golden`, `dusk`, `overcast`), then hold. The object may only contain `time`. Chain several for afternoon, golden, dusk. Street lamps start to glow as the light gets dim (faintly at `dusk`).
+
+## cards
+
+On-screen text for thought-experiment shorts: `DAY 100`, a counter falling from 1,000 to 12. Cards are drawn at mux time (they live in `build/captions.ass`, not in the scene), so **editing cards needs only `stickman mux`, no re-render**.
+
+| field | type | default | notes |
+|---|---|---|---|
+| `at` | cue | required | when the card appears; same [cue syntax](#cue-syntax) as shots. A cue before 0 clamps to 0; past the end of the video is an error at `plan` |
+| `style` | string | required | `stamp`, `banner`, `corner`, `counter` |
+| `text` | string | required (not for `counter`) | the words |
+| `dur` | number | `1.8`; `corner` `3.5` | seconds on screen, > 0 |
+| `pos` | string | `top` (every style) | `top`, `center`, `bottom` |
+| `from`, `to` | number | required for `counter` | start and end values; only on `counter` |
+| `prefix`, `suffix` | string | `""` | around the number, e.g. `"$"`, `" workers"`; only on `counter` |
+| `decimals` | int | `0` | 0 to 4; only on `counter` |
+
+| style | look |
+|---|---|
+| `stamp` | huge yellow (`#ffd84a`) word with a black outline, pops from 135 % to 100 % with a slight tilt, fades out at the end. Size 150 |
+| `banner` | full-width black bar (70 % opaque) with white text that slides in from the left. Size 64 |
+| `corner` | small tag at the top-left corner (white text on a dark box). Size 48. May overlap another card |
+| `counter` | big number counting from `from` to `to` (eases out over the first 75 % of `dur`, then holds), with thousands separators. Turns red when it ends lower than it started, green when higher. Size 170 |
+
+Vertical position (fraction of the frame height, at `top` / `center` / `bottom`): `stamp` 12 % / 38 % / 56 %, `banner` 14 % / 36 % / 56 %, `corner` 3 % / 36 % / 56 %, `counter` 12 % / 38 % / 56 %. The defaults are a top band, clear of the captions (lower part of the frame) and of the faces in centred close-ups; `center` and `bottom` can cover both. Sizes are fitted so the text never wraps: stamp, banner and counter text shrinks to fit 90 % of the width (a very long stamp text becomes small).
+
+Rules:
+- Two cards may not overlap in time unless one is a `corner`. `stickman set`/validation reports this for numeric cues, and `plan` for every cue (exit 2, with the card numbers).
+- The opening title (`captions.title`, 0 to 3.2 s) gives way to a card: if a non-`corner` card starts before 3.2 s, the title is cut short to end 0.1 s before it, and skipped when that leaves under 0.8 s. `plan` prints a warning either way. A `corner` card never affects the title.
+
+```json
+{ "at": "line:2", "text": "DAY 1", "style": "stamp" },
+{ "at": "line:5", "text": "YEAR 3", "style": "corner", "dur": 4.0 },
+{ "at": "line:7+10%", "style": "counter", "from": 1000, "to": 12, "suffix": " workers", "dur": 3.0 }
+```
+
 ## shots
 
 `"auto"` (default) lets the planner cut the video. Or give an explicit list of shots, each `{at, type, on, target, lens, fstop}`.
@@ -134,7 +232,7 @@ Each beat targets one line (`line`, 1-based) and does exactly one of: a gesture,
 |---|---|---|
 | `at` | cue | required, when the shot starts (see below) |
 | `type` | string | required, one of the shot types |
-| `on` | cast id | required for `ots`, `cu`, `react`; if given on any type it must be a valid cast id |
+| `on` | cast id | required for `ots`, `cu`, `react`; if given on any type it must be a valid cast id (not `narrator`) |
 | `target` | string | `landmark.left` or `landmark.right`; required for `landmark` and `landmark_wide` |
 | `lens` | number > 0 | focal length in mm, overrides the type's default |
 | `fstop` | number > 0 | aperture, overrides the type's default |
@@ -162,8 +260,10 @@ Anything else is rejected. Line numbers are 1-based. Explicit shots are sorted b
 | `landmark` | `target` (and `on`) | low angle near the listener's shoulder, looking up past `on` at the landmark (30 mm, f/8) |
 | `landmark_wide` | `target` | wide low view of the group with the landmark filling the background (28 mm, f/8) |
 | `outro` | | two-shot pulling back (34 mm) |
+| `crowd` | | from 9 m back and 4.5 m up, aimed at the centre of the visible extras at the middle of the shot, slow sideways dolly (30 mm, f/8). `plan` writes the position |
+| `overhead` | | high three-quarter view down the middle of the street (landmarks are out of frame; use `landmark_wide` for them), slow push in: the "model town" look (32 mm, f/11) |
 
-The listener is the nearest other cast member to `on` by `x`. The landmark type works best with `on` set to the speaker.
+The listener is the nearest other cast member to `on` by `x`. The landmark type works best with `on` set to the speaker. `crowd` and `overhead` need no cast and are what the auto planner uses for narrator (b-roll) lines: it opens with `overhead` when the first line is a narrator line, and long narrator lines are cut again every `max_len` seconds through `crowd`, `wide`, `overhead`, `two`.
 
 ## shot_rules
 
@@ -186,7 +286,7 @@ Used only with `shots: "auto"`.
 | `max_chars` | int | `20` | >= 1, characters per chunk |
 | `uppercase` | bool | `true` | |
 | `title` | bool | `true` | opening title card, first 3.2 s |
-| `colors` | object | first three cast members: `#ffffff`, `#ffe27a`, `#9fe8ff` | `{cast id: #rrggbb}`; ids must be in `cast` |
+| `colors` | object | first three cast members: `#ffffff`, `#ffe27a`, `#9fe8ff`; `narrator` `#ffffff` | `{cast id: #rrggbb}`; ids must be in `cast`, or be `narrator` when a `narrator` is set |
 
 | style | look |
 |---|---|
@@ -210,7 +310,7 @@ Chunk timing is proportional to characters, so it can drift a few hundred ms on 
 | `duck` | bool | `true` | duck music under dialogue |
 | `lufs` | number | `-14` | loudness target (true peak -1 dB) |
 
-Audio-only changes need just `stickman mux`.
+Audio-only changes need just `stickman mux`, and so do caption, grade and [card](#cards) changes.
 
 ## grade
 
@@ -237,7 +337,7 @@ stickman set <episode> world.time=golden cast.jake.look.hat=beanie
 - Paths use dots for objects and `[n]` for lists. List indexes are **0-based**: `lines[0].text` is line 1.
 - Alias: `line:N.` is **1-based** and expands to `lines[N-1].`, so `'line:4.text="..."'` is `lines[3].text`.
 - All assignments are applied together, the result is validated, and nothing is written if validation fails.
-- `set` can create `world`, `captions`, `audio`, `grade`, `render`, `shot_rules`, `world.palette`, `world.landmarks`, `world.landmarks.left|right`, `captions.colors`, and `cast.<id>.look|voice`. Any other missing parent is treated as a typo and rejected.
+- `set` can create `world`, `narrator`, `captions`, `audio`, `grade`, `render`, `shot_rules`, `world.palette`, `world.landmarks`, `world.landmarks.left|right`, `world.crowd`, `narrator.voice`, `captions.colors`, and `cast.<id>.look|voice`. Any other missing parent is treated as a typo and rejected.
 - It cannot append to a list (`lines[8]` past the end fails); edit the file to add lines or beats, or replace a whole list: `'beats=[{"line":1,"gesture":"wave","who":"ann"}]'`.
 
 ## Examples
@@ -307,3 +407,40 @@ Vertical, 24 fps, afternoon, hospital on the left and civic "STATE" on the right
 ```
 
 No `wide` is listed at frame 0, so an establishing wide is inserted. Check the result with `stickman stills <episode>`.
+
+### Narrated thought experiment
+
+The shape of `examples/this-town/episode.json` (shortened). `stickman new <dir> --example this-town` copies the full file.
+
+```json
+{
+  "title": "In This Town, Everyone Gets Paid The Same",
+  "seed": 7,
+  "world": {
+    "time": "afternoon",
+    "landmarks": { "left": { "kind": "bank", "label": "BANK" }, "right": { "kind": "factory", "label": "WORK" } },
+    "crowd": { "count": 14, "spread": "street", "looks": "mixed" }
+  },
+  "narrator": { "name": "Narrator", "voice": { "voice_id": "bIHbv24MWmeRgasZH58o", "model": "eleven_v4" } },
+  "cast": {
+    "mayor": { "name": "Mayor", "preset": "trench-glasses" },
+    "nurse": { "name": "Nurse", "preset": "teal-hoodie" }
+  },
+  "lines": [
+    { "who": "narrator", "text": "In this town, everyone gets paid exactly the same.", "focus": "town" },
+    { "who": "narrator", "text": "[warm] Day one: the baker, the nurse and the welder all take home the same envelope.", "focus": "crowd" },
+    { "who": "mayor", "text": "[proud] Equal pay. Equal town. Nobody left behind." },
+    { "who": "narrator", "text": "Rent drops. Nobody goes hungry." }
+  ],
+  "beats": [
+    { "line": 2, "span": [0.3, 0.9], "crowd": "cheer", "share": 0.7 },
+    { "line": 3, "span": [0.0, 0.5], "gesture": "hand_on_heart", "who": "mayor" },
+    { "line": 4, "span": [0.0, 1.0], "world": { "time": "golden" } }
+  ],
+  "cards": [
+    { "at": "line:2", "text": "DAY 1", "style": "stamp" },
+    { "at": "line:4+10%", "style": "counter", "from": 1000, "to": 12, "suffix": " workers", "dur": 3.0 }
+  ],
+  "captions": { "colors": { "mayor": "#ffe27a", "nurse": "#9fe8ff", "narrator": "#ffffff" } }
+}
+```

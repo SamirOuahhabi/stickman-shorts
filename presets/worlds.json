@@ -7,6 +7,7 @@
       "dusk":      { "sun_energy": 1.8, "sun_elevation_deg": 6,  "sun_azimuth_deg": -75, "sun_color": "#ff9a6b", "sky_bottom": "#f3a98a", "sky_top": "#4a5a94", "ambient": 0.38 },
       "overcast":  { "sun_energy": 1.2, "sun_elevation_deg": 55, "sun_azimuth_deg": -35, "sun_color": "#e8eef2", "sky_bottom": "#d5dbe0", "sky_top": "#a8b3bd", "ambient": 0.5 }
     },
+    "crowd_colors": ["#c4705a", "#7a9a6a", "#d1a94a", "#5f7fa0", "#9a6f93", "#8a8f99", "#b8855a", "#4f8f8a", "#c97f8f", "#6d7fb0"],
     "palette": {
       "lawn": "#8cc068", "walk": "#e8dcc4", "curb": "#d6d1c7", "road": "#7d8796", "road_line": "#f2cb3c", "edge_line": "#f4f4f0",
       "houses": ["#f2c6b4", "#f6e3a7", "#bfe0d0", "#cfd6f2", "#f4d2df", "#e6d3bd", "#d9ecb8"],

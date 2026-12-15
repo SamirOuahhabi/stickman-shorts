@@ -4,6 +4,12 @@
     "clean":    { "label": "Smaller chunks, no pop, soft shadow", "mode": "chunk", "size": 64, "outline": 4, "shadow": 5, "pop": false },
     "karaoke":  { "label": "Three-chunk pages, current chunk highlighted", "mode": "karaoke", "size": 64, "outline": 5, "shadow": 3, "pop": false }
   },
+  "cards": {
+    "stamp":   { "label": "Huge yellow centre word that pops in with a tilt", "size": 150, "outline": 10, "fill": "#ffd84a", "dur": 1.8, "pos": "top" },
+    "banner":  { "label": "Full-width black bar near the top that slides in", "size": 64, "outline": 0, "fill": "#ffffff", "dur": 1.8, "pos": "top" },
+    "corner":  { "label": "Small tag in the top-left corner (may overlap other cards)", "size": 48, "outline": 0, "fill": "#ffffff", "dur": 3.5, "pos": "top" },
+    "counter": { "label": "Big number counting from to, red when falling, green when rising", "size": 170, "outline": 8, "fill": "#ffffff", "up": "#6ee07a", "down": "#ff5a4a", "dur": 1.8, "pos": "top" }
+  },
   "grades": {
     "warm-film": { "label": "Soft vignette and fine grain", "vignette": "PI/5", "eq": null, "grain": 2 },
     "clean":     { "label": "No grading", "vignette": null, "eq": null, "grain": 0 },

@@ -34,5 +34,9 @@
   "coral-tee-beret": {
     "label": "Coral tee, cream beret, skirt",
     "look": { "top": "tee", "top_color": "#ee7a63", "accent": "#2b2b2b", "bottom": "skirt", "bottom_color": "#3d4a6b", "shoes": "#f1ede6", "hat": "beret", "hat_color": "#f1e9d6", "build": 0.9 }
+  },
+  "trench-glasses": {
+    "label": "Tan trench coat, glasses",
+    "look": { "top": "coat", "top_color": "#b8935a", "accent": "#efe2c6", "bottom": "pants", "bottom_color": "#3a3f4f", "shoes": "#f1ede6", "glasses": true, "height": 1.04 }
   }
 }

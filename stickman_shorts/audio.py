@@ -9,7 +9,7 @@ import subprocess
 import wave
 from pathlib import Path
 
-from .config import CliError, q
+from .config import CliError, NARRATOR, q
 
 SR = 24000
 TRIM = ("silenceremove=start_periods=1:start_threshold=-45dB,areverse,"
@@ -21,8 +21,15 @@ def strip_directions(text):
     return re.sub(r"\s+", " ", re.sub(r"\[[^\]]*\]", "", text)).strip()
 
 
+def voice_of(cfg, who):
+    """Voice dict of a cast member or the narrator ({} when none is set)."""
+    if who == NARRATOR:
+        return (cfg["narrator"] or {}).get("voice") or {}
+    return next(c["voice"] for c in cfg["cast"] if c["id"] == who) or {}
+
+
 def line_sha(cfg, ln):
-    voice = next(c["voice"] for c in cfg["cast"] if c["id"] == ln["who"]) or {}
+    voice = voice_of(cfg, ln["who"])
     return hashlib.sha1((ln["text"] + voice.get("voice_id", "")).encode("utf-8")).hexdigest()
 
 

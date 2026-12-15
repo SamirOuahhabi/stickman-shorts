@@ -165,9 +165,11 @@ def thumb(cfg, scene, frame=None):
         cu = next((s for s in scene["shots"] if s["type"] == "cu"), None)
         if cu:
             env, lo, hi = scene["env"][cu["on"]], cu["start"], cu["end"]
-        else:
+        elif scene["cast"]:
             env, lo, hi = scene["env"][scene["cast"][0]["id"]], 0, scene["render"]["frames"] - 1
-        frame = max(range(lo, hi + 1), key=lambda i: env[i])
+        else:  # narrator-only episode: nobody talks on screen
+            env, lo, hi = None, scene["shots"][0]["start"], scene["shots"][0]["end"]
+        frame = (lo + hi) // 2 if env is None else max(range(lo, hi + 1), key=lambda i: env[i])
     if not frame_path(cfg, frame).exists():
         raise CliError(f"{frame_path(cfg, frame)} not rendered -> run: stickman render {q(str(cfg['root']))} --frames {frame}-{frame}", 1)
     check_frames(cfg, "thumb")
