@@ -3,8 +3,8 @@ import json
 import math
 import random
 
-from . import captions, shots as shotmod
-from .config import CliError, preset_file, q, resolve_look
+from . import captions, library, shots as shotmod
+from .config import CliError, blocking_track, preset_file, q, resolve_look, uses_sets
 
 # footprint of each landmark kind in its own frame: w across the facade, d deep, h tall (metres, scale 1)
 LANDMARK_BOX = {"hospital": (12, 8, 10), "civic": (14, 9, 10.7), "tower": (9, 9, 30), "school": (14, 8, 7), "shop": (10, 6, 4),
@@ -261,13 +261,14 @@ def audit(scene, cfg, tl):
         for name, bx, by, bw, bd in boxes:
             if abs(x - bx) <= bw / 2 and abs(y - by) <= bd / 2:
                 warns.append(f"extra {mid}: {what} ({x:.1f}, {y:.1f}) is inside {name} -> move it with world.crowd.seed or spread")
-    for s in scene["shots"]:
+    flat = [s for s in scene["shots"] if s["type"] != "set" and s.get("set", "street") == "street"]  # street footprints only apply to street shots
+    for s in flat:
         x, y = cam_pos(s, xs)
         for name, bx, by, bw, bd in boxes:
             if abs(x - bx) <= bw / 2 and abs(y - by) <= bd / 2:
                 warns.append(f"{s['id']}: camera at ({x:.1f}, {y:.1f}) is inside {name} -> add a shot override with pos/look")
     fps = scene["render"]["fps"]
-    for s in scene["shots"]:  # an extra standing between the camera and the subject of a close-up
+    for s in flat:  # an extra standing between the camera and the subject of a close-up
         if s["type"] == "cu" and s["on"] in xs and crowd:
             cam, tgt = cam_pos(s, xs), (xs[s["on"]], 0.0)
             for mid, (x, y) in crowd_positions(crowd, cacts, (s["start"] + s["end"]) // 2).items():
@@ -280,6 +281,10 @@ def audit(scene, cfg, tl):
             for s in scene["shots"]:
                 if s["type"] == "cu" and s["on"] == g["who"] and s["start"] <= g["end"] and s["end"] >= g["start"]:
                     warns.append(f"{s['id']}: {g['gesture']} by {g['who']} overlaps their close-up (hand may cross the face) -> check the still")
+    for s in scene["shots"]:
+        if s["type"] in ("cu", "ots", "two") and not s.get("cast", True):
+            warns.append(f"{s['id']}: nobody is in set {s['set']} at the middle of this {s['type']} shot, so the engine falls back to the set's establish cam "
+                         f"-> move the cut, or place a cast member there (blocking) before it")
     for ln in tl["lines"]:
         if (ln["end"] - ln["start"]) / fps < 1.0:
             warns.append(f"line {ln['index']} is only {(ln['end'] - ln['start']) / fps:.2f}s long")
@@ -308,6 +313,13 @@ def build_scene(cfg, tl, draft=False, warns=None):
                 gestures.append(dict(who=b["who"], gesture=b["gesture"], start=a, end=e, ramp=12))
             else:
                 faces.append(dict(who=b["who"], start=a, end=e, **{"brow": 0.0, "eyes": 1.0, "smile": 0.0, **b["face"]}, ramp=8))
+    v3 = uses_sets(cfg["sets"], cfg["blocking"], cfg["shots"], cfg["lines"])
+    tr = None
+    if v3:
+        sets = {"street": "street", **{st["id"]: st["use"] for st in cfg["sets"]}}
+        tr, errs = blocking_track(cfg["blocking"], [c["id"] for c in cast], sets, library.scan()[0], lines, fps)
+        if errs:
+            raise CliError("blocking is invalid:\n  " + "\n  ".join(errs) + f"\n-> fix with: stickman set {q(str(cfg['root']))} <path>=<value>")
     crowd_n = cfg["crowd"]["count"]
     v2 = bool(cfg["narrator"] or crowd_n or any("crowd" in b or "world" in b for b in beats))
     crowd = place_crowd(cfg, cast, warns) if crowd_n else []
@@ -320,6 +332,8 @@ def build_scene(cfg, tl, draft=False, warns=None):
                                       focus=[ln.get("focus") for ln in cfg["lines"]], seed=cfg["seed"], crowd=bool(crowd))
         else:
             shots = shotmod.plan_explicit(cfg["shots"], lines, xs, cfg["shot_rules"], fps, frames)
+        if v3:
+            shots = shotmod.plan_sets(shots, tr, cfg["shots"] == "auto", round(cfg["shot_rules"]["min_len"] * fps), frames, round(cfg["shot_rules"]["outro"] * fps))
     except ValueError as e:
         raise CliError(f"{e} -> fix the cue: stickman set {q(str(cfg['root']))} 'shots[N].at=<cue>'  (or use auto shots: stickman set {q(str(cfg['root']))} shots=auto)")
     scene = dict(
@@ -338,6 +352,10 @@ def build_scene(cfg, tl, draft=False, warns=None):
             near = [c.get("y", 0.0) for c in cast if c.get("y", 0.0) < my and abs(c["x"] - mx) < 4.0]
             cy = min([my - 9] + [y - 6.5 for y in near])  # stay 6.5 m behind any cast member in front of the crowd, or they fill the frame bottom
             s.update(pos=[round(mx, 2), round(cy, 2), 4.5], look=[round(mx, 2), round(my, 2), 0.9], pos_end=[round(mx + 1.5, 2), round(cy, 2), 4.5])
+    if v3:  # SPEC 10.3: set k sits at x = 1000 k, far enough that no camera sees another set
+        scene.update(sets=[dict(id="street", use="street", origin=[0, 0, 0], params=dict(layout=layout, landmarks=cfg["world"]["landmarks"]))]
+                     + [dict(id=st["id"], use=st["use"], origin=[1000 * (k + 1), 0, 0], params=st["params"]) for k, st in enumerate(cfg["sets"])],
+                     blocking=tr.entries, visibility={c: ks for c in tr.ids if (ks := tr.scale_keys(c))})
     if v2:
         scene.update(crowd=crowd, crowd_actions=cacts, world_keys=build_world_keys(cfg, lines))
         if cfg["narrator"]:
@@ -359,7 +377,8 @@ def run(cfg, tl, draft=False):
 
 def shot_table(scene):
     fps = scene["render"]["fps"]
-    rows = [f"{'id':<19}{'type':<14}{'on':<8}{'start s':>8}{'len s':>7}"]
+    sets = "sets" in scene
+    rows = [f"{'id':<19}{'type':<14}{'on':<8}" + (f"{'set':<12}" if sets else "") + f"{'start s':>8}{'len s':>7}"]
     for s in scene["shots"]:
-        rows.append(f"{s['id']:<19}{s['type']:<14}{(s['on'] or '-'):<8}{s['start'] / fps:>8.2f}{(s['end'] - s['start'] + 1) / fps:>7.2f}")
+        rows.append(f"{s['id']:<19}{s['type']:<14}{(s['on'] or '-'):<8}" + (f"{s['set']:<12}" if sets else "") + f"{s['start'] / fps:>8.2f}{(s['end'] - s['start'] + 1) / fps:>7.2f}")
     return "\n".join(rows)

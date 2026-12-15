@@ -6,7 +6,7 @@ with start/end plus type, on, listener, target.
 import math
 import random
 
-from .config import NARRATOR, parse_cue
+from .config import NARRATOR, STREET_ONLY, parse_cue
 
 
 def listener_of(on, xs):
@@ -35,7 +35,7 @@ def scale_windows(lines, beats):
     return out
 
 
-def _fix(shots, frames, min_len, outro_start, react_cap=None):
+def _fix(shots, frames, min_len, outro_start, react_cap=None, cut_min=None):
     """Merge too-short shots into a neighbour, then merge identical neighbours; keep contiguity.
 
     A short shot normally joins its predecessor; after a react it joins the following shot instead (so the
@@ -44,7 +44,7 @@ def _fix(shots, frames, min_len, outro_start, react_cap=None):
     i = 1
     while i < len(shots):
         s = shots[i]
-        if s["type"] != "outro" and s["end"] - s["start"] + 1 < min_len:
+        if s["type"] != "outro" and s["end"] - s["start"] + 1 < (cut_min if cut_min and s.get("_cut") else min_len):
             nxt = shots[i + 1] if i + 1 < len(shots) else None
             if shots[i - 1]["type"] == "react" and nxt and nxt["type"] not in ("outro", "react"):
                 nxt["start"] = s["start"]
@@ -59,7 +59,8 @@ def _fix(shots, frames, min_len, outro_start, react_cap=None):
     out = [shots[0]]
     for s in shots[1:]:
         p = out[-1]
-        if (p["type"], p["on"], p["target"]) == (s["type"], s["on"], s["target"]):
+        key = lambda x: (x["type"], x["on"], x["target"], x.get("set"), x.get("cam"))
+        if key(p) == key(s):
             p["end"] = s["end"]
         else:
             out.append(s)
@@ -80,7 +81,7 @@ def _overlay(shots, a, b, new):
     return sorted(out, key=lambda s: s["start"])
 
 
-def post_condition(shots, frames, min_len, outro_f):
+def post_condition(shots, frames, min_len, outro_f, cut_min=None):
     assert shots[0]["start"] == 0 and shots[-1]["end"] == frames - 1, "shots must cover the whole timeline"
     for p, s in zip(shots, shots[1:]):
         assert s["start"] == p["end"] + 1, f"gap or overlap before {s['id']}"
@@ -89,7 +90,7 @@ def post_condition(shots, frames, min_len, outro_f):
         if s["type"] == "outro":
             assert ln >= min(outro_f, frames - 1), f"{s['id']} too short"
         else:
-            assert ln >= min(min_len, frames // 3), f"{s['id']} is {ln} frames, below min_len {min_len}"  # tiny timelines may be shorter
+            assert ln >= min(cut_min if cut_min and s.get("_cut") else min_len, frames // 3), f"{s['id']} is {ln} frames, below min_len {min_len}"  # tiny timelines may be shorter
 
 
 def _finish(shots, frames, min_len, outro_f):
@@ -132,6 +133,8 @@ def _narrator_opener(k, focus, xs, beats, crowd, rot, ptr, prev, rng):
         return ("overhead", None, None)
     if fk == "crowd":
         return ("crowd", None, None) if crowd else ("overhead", None, None)
+    if isinstance(fk, str) and fk.startswith("set:"):  # the line opens on that set's cam (the ref rides in `target` until plan_sets)
+        return ("set", None, fk[4:])
     if fk in xs:
         has_beat = any(b.get("who") == fk and ("gesture" in b or "face" in b) for b in on_line)
         return ("cu", fk, None) if has_beat or len(xs) < 2 else ("two", None, None)
@@ -276,7 +279,55 @@ def plan_explicit(spec, lines, xs, rules, fps, frames):
         on = s.get("on")
         shots.append(_shot(start, end, s["type"], on=on, listener=listener_of(on, xs) if on else None,
                            target=s.get("target"), lens=s.get("lens"), fstop=s.get("fstop")))
+        shots[-1].update({k: s[k] for k in ("set", "cam", "push") if s.get(k) is not None})
     for i, s in enumerate(shots):
         s["id"] = f"S{i:02d}_{s['type']}"
     assert shots[0]["start"] == 0 and shots[-1]["end"] == frames - 1
+    return shots
+
+
+def plan_sets(shots, tr, auto, min_len, frames, outro_f):
+    """SPEC 10.2: give every shot its set, cam and the cast framed (present in that set at its middle frame). `tr` is the
+    config.Track. The auto planner also cuts to a `set` shot at every place into another set and turns street-only shots that
+    land in another set into set shots; an explicit shot of a street-only type in another set is a ValueError."""
+    cut_min = max(1, round(min_len * 0.375))  # an inserted set cut wins over the shot it interrupts unless it would be shorter than ~0.6 s
+    if auto and tr.arrivals:
+        outro_start = shots[-1]["start"]
+        for f, st in sorted(set(tr.arrivals)):
+            f = 0 if f < min_len else f  # a shorter establishing shot would break min_len
+            b = min(f + min_len - 1, outro_start - 1)
+            if b - f + 1 >= min_len:
+                shots = _overlay(shots, f, b, dict(_shot(f, b, "set"), set=st, cam="establish", _cut=True))
+        shots = _fix(shots, frames, min_len, outro_start, cut_min=cut_min)
+    for i, s in enumerate(shots):
+        a, mid = s["start"], (s["start"] + s["end"]) // 2
+        if s["type"] == "set":
+            if not s.get("set"):  # from a narrator focus "set:<id>[.<cam>]"
+                s["set"], _, cam = s.pop("target").partition(".")
+                s["target"], s["cam"] = None, cam or None
+            s["cam"] = s.get("cam") or "establish"
+            s["cast"] = tr.present(s["set"], mid)
+            continue
+        who = s["on"] or next((c for c in tr.ids if tr.visible_at(c, a)), None)
+        here = {tr.set_at(c, a) for c in tr.ids if tr.visible_at(c, a)}
+        if auto and s["type"] in STREET_ONLY and not s["on"]:  # street b-roll: follow the cast when none of them is in the street
+            st = "street" if not here or "street" in here else tr.set_at(who, a)
+        else:
+            st = s.get("set") or (tr.set_at(who, a) if who and (s["type"] not in STREET_ONLY or s["type"] == "landmark") else None) or "street"
+        if s["type"] in STREET_ONLY and st != "street":
+            if not auto:
+                raise ValueError(f"{s['id']}: {s['type']} shots are street-only but {who} is in set {st} -> use type set with set \"{st}\", or move the cut")
+            s.update(type="set", cam="establish", on=None, listener=None, target=None)
+        s["set"] = st
+        s["cast"] = tr.present(st, mid)
+        if s["listener"] not in s["cast"]:
+            s["listener"] = None
+        if auto and s["type"] == "ots" and len(s["cast"]) < 2:  # nobody to look over
+            s.update(type="cu")
+    for i, s in enumerate(shots):
+        s["id"] = f"S{i:02d}_{s['type']}"
+    if auto:
+        post_condition(shots, frames, min_len, outro_f, cut_min)
+    for s in shots:
+        s.pop("_cut", None)
     return shots

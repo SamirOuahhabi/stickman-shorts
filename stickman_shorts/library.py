@@ -99,8 +99,11 @@ def validate_meta(meta, kind, dirname):
         errs.append("a set must declare a cam named 'establish'")
     if "street" in meta and not (kind == "set" and isinstance(meta["street"], bool)):
         errs.append("street is a boolean and only for sets")
-    if "reveals" in meta and not (kind == "effect" and isinstance(meta["reveals"], bool)):
-        errs.append("reveals is a boolean and only for effects")
+    for flag in ("reveals", "hides"):
+        if flag in meta and not (kind == "effect" and isinstance(meta[flag], bool)):
+            errs.append(f"{flag} is a boolean and only for effects")
+    if meta.get("reveals") and meta.get("hides"):
+        errs.append("an effect cannot both reveal and hide (set only one of reveals/hides)")
     if "made_for" in meta and not isinstance(meta["made_for"], str):
         errs.append("made_for must be a string")
     return errs

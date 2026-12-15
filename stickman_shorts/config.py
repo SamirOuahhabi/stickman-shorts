@@ -5,6 +5,8 @@ import re
 import shlex
 from pathlib import Path
 
+from . import library
+
 REPO = Path(__file__).resolve().parent.parent
 PRESETS = REPO / "presets"
 
@@ -13,19 +15,22 @@ TIMES = ("afternoon", "golden", "dusk", "overcast")
 KINDS = ("hospital", "civic", "tower", "school", "shop", "bank", "factory")
 KIND_COLORS = {"hospital": "#3f78c8", "civic": "#c3c6cf", "tower": "#5d8fb8", "school": "#b5654a", "shop": "#e0a040", "bank": "#d8c27a", "factory": "#a65a48"}
 GESTURES = ("raise_arm", "point", "shrug", "hand_on_heart", "cross_arms", "wave", "laugh", "nod")
-SHOT_TYPES = ("wide", "two", "ots", "cu", "react", "landmark", "landmark_wide", "outro", "crowd", "overhead")
+SHOT_TYPES = ("wide", "two", "ots", "cu", "react", "landmark", "landmark_wide", "outro", "crowd", "overhead", "set")
+STREET_ONLY = ("landmark", "landmark_wide", "crowd", "overhead")  # shot types only the street set supports
+POSES = ("stand", "sit")
+BLOCK_KEYS = ("at", "place", "walk", "pose", "effect", "on", "dur", "params")
 AMBIENCE = ("park", "street", "none")
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 NARRATOR = "narrator"  # reserved id: the off-screen narrator
 CROWD_ACTIONS = ("cheer", "shrug", "nod", "laugh", "point", "look", "freeze", "gather", "scatter", "return")
 CARD_STYLES = ("stamp", "banner", "corner", "counter")
-KEYS = dict(world=("preset", "time", "landmarks", "palette", "crowd"), grade=("preset",), cast=("name", "preset", "look", "voice", "x", "turn"),
+KEYS = dict(world=("preset", "time", "landmarks", "palette", "crowd", "sets"), grade=("preset",), cast=("name", "preset", "look", "voice", "x", "turn"),
             voice=("voice_id", "label", "model"), line=("who", "text", "gap_after", "audio", "focus"),
             beat=("line", "span", "gesture", "face", "target", "scale", "who", "crowd", "share", "toward", "world"),
             narrator=("name", "voice"), crowd=("count", "spread", "looks", "seed"),
             card=("at", "text", "style", "dur", "pos", "from", "to", "prefix", "suffix", "decimals"),
-            shot=("at", "type", "on", "target", "lens", "fstop"), landmark=("kind", "label", "color"))
+            shot=("at", "type", "on", "target", "lens", "fstop", "set", "cam", "push"), landmark=("kind", "label", "color"))
 q = shlex.quote  # for paths inside suggested commands
 
 DEFAULT_LOOK = dict(top="hoodie", top_color="#d9503f", accent=None, bottom="pants", bottom_color="#2c3346",
@@ -44,7 +49,7 @@ DEFAULTS = dict(
 )
 CAST_COLORS = ("#ffffff", "#ffe27a", "#9fe8ff")
 TOP_KEYS = ("title", "slug", "format", "fps", "seed", "world", "narrator", "cast", "lines", "beats", "cards", "shots", "shot_rules",
-            "captions", "audio", "grade", "render")
+            "captions", "audio", "grade", "render", "blocking")
 
 
 class CliError(Exception):
@@ -226,6 +231,46 @@ def validate(raw):
         if "seed" in cr and not (isinstance(cr["seed"], int) and not isinstance(cr["seed"], bool)):
             add("world.crowd.seed", "must be an integer")
 
+    ws = w.get("sets", {})
+    idx = library.scan()[0] if uses_sets(ws, raw.get("blocking"), raw.get("shots"), raw.get("lines") if isinstance(raw.get("lines"), list) else None) else {}
+    sets = {"street": "street"}  # set id -> library set id
+    cams = lambda st: idx.get(sets[st], {}).get("meta", {}).get("cams", {})
+    if not isinstance(ws, dict):
+        add("world.sets", "must be an object of set id -> {use, params}")
+    else:
+        for sid, s in ws.items():
+            p = f"world.sets.{sid}"
+            if not library.SLUG.fullmatch(sid):
+                add(p, "set id must be a slug [a-z0-9][a-z0-9_]{0,47}")
+            elif sid == "street":
+                add(p, "\"street\" is reserved: it always exists (the v2 street, built from world.preset/landmarks/crowd)")
+            if not isinstance(s, dict):
+                add(p, "must be an object {use, params}")
+                continue
+            for k in s:
+                if k not in ("use", "params"):
+                    add(f"{p}.{k}", "unknown field (valid: use, params)")
+            info = idx.get(s.get("use")) if isinstance(s.get("use"), str) else None
+            if s.get("use") == "street":
+                add(f"{p}.use", "the street cannot be used for another id (it is always set \"street\")")
+            elif not info or info["kind"] != "set":
+                add(f"{p}.use", f"unknown library set {s.get('use')!r} (sets: {', '.join(k for k, v in idx.items() if v['kind'] == 'set' and k != 'street')}) -> run: stickman library list --kind set")
+            elif not isinstance(s.get("params", {}), dict):
+                add(f"{p}.params", "must be an object")
+            else:
+                for m in library.resolve_params(info["meta"], s.get("params"))[1]:
+                    add(f"{p}.params", m)
+                if library.SLUG.fullmatch(sid) and sid != "street":
+                    sets[sid] = s["use"]
+
+    def check_setcam(p, st, cam, what):
+        if not isinstance(st, str) or not (cam is None or isinstance(cam, str)):
+            add(p, "set and cam must be strings")
+        elif st not in sets:
+            add(p, f"unknown set {st!r} (sets: {', '.join(sets)})")
+        elif cam is not None and cam not in cams(st):
+            add(p, f"unknown cam {cam!r} for {what} (set {st} cams: {', '.join(cams(st))})")
+
     cast = raw.get("cast", {} if has_nar else None)
     ids = []
     lo = 0 if has_nar else 1
@@ -287,8 +332,11 @@ def validate(raw):
                 f = ln["focus"]
                 if ln.get("who") != NARRATOR:
                     add(f"{p}.focus", "only narrator lines can have a focus")
+                elif isinstance(f, str) and f.startswith("set:"):
+                    st, _, cam = f[4:].partition(".")
+                    check_setcam(f"{p}.focus", st, cam or None, "this focus")
                 elif f not in (*ids, "crowd", "town", "landmark.left", "landmark.right"):
-                    add(f"{p}.focus", f"must be a cast id, crowd, town, landmark.left or landmark.right (cast: {', '.join(ids) or 'none'})")
+                    add(f"{p}.focus", f"must be a cast id, crowd, town, landmark.left, landmark.right or set:<set id>[.<cam>] (cast: {', '.join(ids) or 'none'})")
             if not isinstance(ln.get("text"), str) or not re.sub(r"\[[^\]]*\]", "", ln["text"]).strip():
                 add(f"{p}.text", "required string with spoken words (not only [directions])")
             if "gap_after" in ln and not (_num(ln["gap_after"]) and ln["gap_after"] >= 0):
@@ -433,10 +481,30 @@ def validate(raw):
                     add(f"{p}.target", "required landmark.left or landmark.right")
                 if "on" in s and s["on"] is not None and s["on"] not in ids:
                     add(f"{p}.on", f"unknown cast id \"{s['on']}\"")
+                typ = s.get("type")
+                if typ == "set" and "set" not in s:
+                    add(f"{p}.set", "required for set shots")
+                if "set" in s:
+                    check_setcam(f"{p}.set", s["set"], s.get("cam") if typ == "set" else None, "this shot")
+                    if typ in STREET_ONLY and isinstance(s["set"], str) and s["set"] in sets and s["set"] != "street":
+                        add(f"{p}.type", f"{typ} shots are street-only but set is \"{s['set']}\" -> use type set (or another shot type)")
+                if "cam" in s and typ != "set":
+                    add(f"{p}.cam", "only valid on type set shots")
+                if "push" in s and (typ != "set" or not _num(s["push"])):
+                    add(f"{p}.push", "must be a number, only valid on type set shots")
                 try:
                     parse_cue(s.get("at"), [{"start": 0, "end": 1}] * nl, 24)
                 except (ValueError, TypeError, IndexError) as e:
                     add(f"{p}.at", f"bad cue {s.get('at')!r}: {e}")
+
+    blk = raw.get("blocking")
+    if blk is not None:
+        if not isinstance(blk, list):
+            add("blocking", "must be a list of {at, place|walk|pose|effect}")
+        else:
+            numeric = any(isinstance(b, dict) and _num(b.get("at")) for b in blk)  # cue order across lines and seconds needs the real timeline
+            fake = [{"start": 1000 * (i + 1), "end": 1000 * (i + 1) + 900} for i in range(nl)]
+            errs += blocking_track(blk, ids, sets, idx, fake, 24, strict=not numeric)[1]
     return errs
 
 
@@ -455,6 +523,185 @@ def parse_cue(cue, lines, fps):
         return ln["start"] - round(0.12 * fps)
     amt = float(m.group(2))
     return ln["start"] + (round(amt / 100 * (ln["end"] - ln["start"])) if m.group(3) == "%" else round(amt * fps))
+
+
+def uses_sets(world_sets, blocking, shots, lines):
+    """does the episode use v3 sets (SPEC 10): world.sets, blocking, set/cam on explicit shots or a set: focus on a line"""
+    return bool(world_sets or blocking or (isinstance(shots, list) and any(isinstance(s, dict) and (s.get("type") == "set" or "set" in s or "cam" in s) for s in shots))
+                or any(isinstance(ln, dict) and str(ln.get("focus", "")).startswith("set:") for ln in lines or ()))
+
+
+class Track:
+    """Cast timeline built from `blocking` (SPEC 10.2): set, visibility and pose of every cast member at any frame."""
+
+    def __init__(self, ids):
+        self.ids = list(ids)
+        self.loc = {c: [(0, "street")] for c in self.ids}  # (frame, set id | None), later entries win ties
+        self.vis = {c: [(0, True)] for c in self.ids}
+        self.pose = {c: [(0, "stand")] for c in self.ids}
+        self.keys = {c: [] for c in self.ids}  # engine scale keys (frame, visible)
+        self.spans = {c: [] for c in self.ids}  # effect spans (start, end): the effect owns the scale channel in [start, end)
+        self.entries, self.arrivals = [], []  # scene.json blocking entries; (frame, set) for every place into a different set
+
+    @staticmethod
+    def _at(lst, f):
+        return ([v for t, v in sorted(lst, key=lambda x: x[0]) if t <= f] or [lst[0][1]])[-1]
+
+    def set_at(self, c, f):
+        return self._at(self.loc[c], f)
+
+    def visible_at(self, c, f):
+        return self._at(self.vis[c], f)
+
+    def pose_at(self, c, f):
+        return self._at(self.pose[c], f)
+
+    def present(self, st, f):
+        """cast ids in set `st` and visible at frame f, in cast order"""
+        return [c for c in self.ids if self.set_at(c, f) == st and self.visible_at(c, f)]
+
+    def scale_keys(self, c):
+        """[[frame, 0|1]] visibility keys outside effect spans (empty = never touched, no keys needed)"""
+        by = {0: True}
+        for f, v in sorted(self.keys[c], key=lambda k: k[0]):
+            if not any(a <= f < b for a, b in self.spans[c]):
+                by[f] = v
+        out = []
+        for f in sorted(by):
+            if not out or out[-1][1] != by[f]:
+                out.append([f, int(by[f])])
+        return out if len(out) > 1 else []
+
+
+def blocking_track(blocking, cast_ids, sets, index, lines, fps, strict=True):
+    """Validate `blocking` and replay it -> (Track, errors). `sets` maps set id -> library set id (street included), `index` is
+    library.scan()[0]. strict=False only checks each entry on its own (cue order needs the real timeline: plan re-runs it strict)."""
+    errs, tr = [], Track(cast_ids)
+    add = lambda path, msg: errs.append(f"{path}: {msg}")
+    marks = lambda st: {**index.get(sets[st], {}).get("meta", {}).get("marks", {}), **({"home": "the cast member's own spot"} if st == "street" else {})}
+
+    def ref(p, v, nullable):
+        """"<set>.<mark>" -> (set, mark); None for a null place; False (error added) otherwise"""
+        if v is None and nullable:
+            return None
+        st, _, mk = v.partition(".") if isinstance(v, str) else ("", "", "")
+        if not mk:
+            add(p, "must be \"<set>.<mark>\"" + (" or null (hidden)" if nullable else ""))
+        elif st not in sets:
+            add(p, f"unknown set \"{st}\" (sets: {', '.join(sets)})")
+        elif mk not in marks(st):
+            add(p, f"unknown mark \"{mk}\" in set {st} (marks: {', '.join(marks(st))})")
+        else:
+            return (st, mk)
+        return False
+
+    ents = []
+    for i, e in enumerate(blocking):
+        p = f"blocking[{i}]"
+        if not isinstance(e, dict):
+            add(p, "must be an object {at, place|walk|pose|effect}")
+            continue
+        for k in e:
+            if k not in BLOCK_KEYS:
+                add(f"{p}.{k}", f"unknown field (valid: {', '.join(BLOCK_KEYS)})")
+        if not any(k in e for k in ("place", "walk", "pose", "effect")):
+            add(p, "needs at least one of place, walk, pose, effect")
+        try:
+            f = max(parse_cue(e.get("at"), lines, fps), 0)
+        except (ValueError, TypeError, IndexError) as x:
+            add(f"{p}.at", f"bad cue {e.get('at')!r}: {x}")
+            continue
+        ent = dict(i=i, frame=f, place={}, walk={}, pose={})
+        for kind in ("place", "walk", "pose"):
+            if kind not in e:
+                continue
+            if not isinstance(e[kind], dict) or not e[kind]:
+                add(f"{p}.{kind}", "must be an object of cast id -> " + ("stand|sit" if kind == "pose" else "\"<set>.<mark>\""))
+                continue
+            for cid, x in e[kind].items():
+                w = f"{p}.{kind}.{cid}"
+                if cid not in cast_ids:
+                    add(w, f"unknown cast id \"{cid}\" (cast: {', '.join(cast_ids)})")
+                elif kind == "pose":
+                    if x in POSES:
+                        ent[kind][cid] = x
+                    else:
+                        add(w, f"must be {' or '.join(POSES)}")
+                elif (r := ref(w, x, kind == "place")) is not False:
+                    ent[kind][cid] = r
+        timed = "walk" in e or "effect" in e
+        if "walk" in e and "effect" in e:
+            add(p, "walk and effect each take their own dur: use two entries")
+        if timed and not (_num(e.get("dur")) and e["dur"] > 0):
+            add(f"{p}.dur", "required number > 0 (seconds) with walk or effect")
+        elif timed:
+            ent["end"] = f + max(round(e["dur"] * fps), 1)
+        elif "dur" in e:
+            add(f"{p}.dur", "only valid with walk or effect")
+        if "effect" in e:
+            info = index.get(e["effect"]) if isinstance(e["effect"], str) else None
+            if not info or info["kind"] != "effect":
+                add(f"{p}.effect", f"unknown effect {e['effect']!r} (effects: {', '.join(k for k, v in index.items() if v['kind'] == 'effect')}) -> run: stickman library list --kind effect")
+            else:
+                if e.get("on") not in cast_ids:
+                    add(f"{p}.on", f"required cast id for effect (cast: {', '.join(cast_ids)})")
+                if not isinstance(e.get("params", {}), dict):
+                    add(f"{p}.params", "must be an object")
+                else:
+                    for m in library.resolve_params(info["meta"], e.get("params"))[1]:
+                        add(f"{p}.params", m)
+                ent.update(effect=e["effect"], on=e.get("on"), params=e.get("params", {}), reveals=bool(info["meta"].get("reveals")), hides=bool(info["meta"].get("hides")))
+        else:
+            for k in ("on", "params"):
+                if k in e:
+                    add(f"{p}.{k}", "only valid with effect")
+        ents.append(ent)
+    if errs or not strict:
+        return tr, errs
+
+    for ent in sorted(ents, key=lambda t: (t["frame"], t["i"])):  # cue order, list order on ties
+        f, p = ent["frame"], f"blocking[{ent['i']}]"
+        reveal_on = ent["on"] if ent.get("reveals") else None
+        for cid, r in ent["place"].items():
+            if r is not None and tr.set_at(cid, f) != r[0]:
+                tr.arrivals.append((f, r[0]))
+            shown = r is not None and reveal_on != cid  # a reveals effect in the same entry shows them instead
+            tr.loc[cid].append((f, r and r[0]))
+            tr.vis[cid].append((f, shown))
+            tr.keys[cid].append((f, shown))
+        for cid, r in ent["walk"].items():
+            if not tr.visible_at(cid, f):
+                add(f"{p}.walk.{cid}", f"{cid} is hidden at this cue -> place them somewhere first")
+            elif r[0] != tr.set_at(cid, f):
+                add(f"{p}.walk.{cid}", f"walk cannot cross sets: {cid} is in {tr.set_at(cid, f)}, {r[0]}.{r[1]} is in {r[0]} -> use place (a cut)")
+        for cid, x in ent["pose"].items():
+            if tr.visible_at(cid, f):
+                tr.pose[cid].append((f, x))
+            else:
+                add(f"{p}.pose.{cid}", f"{cid} is hidden at this cue -> place them somewhere first")
+        if "effect" in ent:
+            cid, end = ent["on"], ent["end"]
+            vis = tr.visible_at(cid, f)
+            if any(a < end and f < b for a, b in tr.spans[cid]):
+                add(f"{p}.effect", f"overlaps another effect on {cid} (an effect owns the scale channel in its span)")
+            tr.spans[cid].append((f, end))
+            if ent["reveals"]:
+                if vis:  # hidden just before the effect starts
+                    tr.vis[cid].append((max(f - 1, 0), False))
+                    tr.keys[cid].append((max(f - 1, 0), False))
+                tr.vis[cid].append((end, True))
+                tr.keys[cid].append((end, True))
+            elif not vis:
+                add(f"{p}.effect", f"{cid} is hidden at this cue: only effects that reveal (\"reveals\": true, e.g. teleport_in) work on a hidden character")
+            elif ent["hides"]:
+                tr.vis[cid].append((end, False))
+                tr.keys[cid].append((end, False))
+        for kind in ("place", "walk", "pose"):
+            if ent[kind]:
+                tr.entries.append(dict(frame=f, **{kind: {c: (list(v) if isinstance(v, tuple) else v) for c, v in ent[kind].items()}}, **({"end": ent["end"]} if kind == "walk" else {})))
+        if "effect" in ent:
+            tr.entries.append(dict(frame=f, effect=ent["effect"], on=ent["on"], end=ent["end"], params=ent["params"]))
+    return tr, errs
 
 
 def _merge(base, over):
@@ -503,6 +750,10 @@ def resolve(root, raw=None):
         lm.setdefault("label", "")
     c["world"] = dict(preset=w.get("preset", "suburb"), time=wp["times"][w.get("time", "afternoon")],
                       palette=_merge(wp["palette"], w.get("palette", {})), landmarks=lms)
+    ws = w.get("sets", {})
+    idx = library.scan()[0] if ws else {}
+    c["sets"] = [dict(id=sid, use=s["use"], params=library.resolve_params(idx[s["use"]]["meta"], s.get("params"))[0]) for sid, s in ws.items()]
+    c["blocking"] = raw.get("blocking", [])
     cr = w.get("crowd", {})
     c["crowd"] = dict(count=cr.get("count", 0), spread=cr.get("spread", "street"), looks=cr.get("looks", "mixed"),
                       seed=cr.get("seed", c["seed"] + 1))

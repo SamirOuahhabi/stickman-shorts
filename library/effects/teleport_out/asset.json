@@ -7,5 +7,6 @@
   "params": {
     "color": { "type": "color", "default": "#5fd3e6", "doc": "colour of the scan ring and the light column" }
   },
+  "hides": true,
   "made_for": "EP02 The Teleporter Catch"
 }

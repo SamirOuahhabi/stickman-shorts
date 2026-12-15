@@ -55,6 +55,7 @@ def build(ctx, root, params):
     f = BOOTH_Y - 2.3
     marks = dict(booth_inside=dict(pos=[0, BOOTH_Y, 0], facing_deg=0),
                  booth_front=dict(pos=[0, f, 0], facing_deg=180),
+                 booth_exit=dict(pos=[0, f, 0], facing_deg=0),  # same spot, facing out: where someone stepping out of the booth ends
                  booth_side=dict(pos=[1.1, f, 0], facing_deg=-90),
                  entry_a=dict(pos=[-0.45, 0, 0], facing_deg=180),
                  entry_b=dict(pos=[0.45, 0, 0], facing_deg=180))

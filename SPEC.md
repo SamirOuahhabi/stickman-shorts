@@ -424,10 +424,12 @@ library/
   - Other types (`cu`, `ots`, `two`, `wide`, `react`) frame the cast members who are **in the shot's set at the shot's middle frame**, using their positions at that frame (a cast member mid-walk is framed where they are mid-shot; the camera does not follow). `set` on such a shot is optional: when absent it is the set of `on` (or of the first visible cast member) at the shot's start.
   - `landmark`, `landmark_wide`, `crowd`, `overhead` are street-only: a shot of these types whose set is not `street` is a validation error (explicit shots) or is replaced by `type: "set"` (auto planner).
 - The auto shot planner (`shots: "auto"`): after planning as v2, every blocking entry with a `place` that moves a cast member into a different set inserts a cut at that cue to `type: "set"` of the new set (at least `min_len`), and every non-street shot type is resolved as above. Explicit shot lists are recommended for set-heavy episodes.
+- A narrator line's `focus` also accepts `"set:<set id>"` or `"set:<set id>.<cam>"`: the line opens on a `type: "set"` shot of that set (cam default `establish`); set and cam are validated.
+- Implementation notes: "uses sets" also holds when an explicit shot has `type: "set"`/`set`/`cam` or a line has a `set:` focus (then `sets` has only the street, `blocking` is empty). `push` is only valid on `type: "set"` shots. An unknown cam is a validation error (explicit `set` + `cam`). Mark distances are only known to the engine, so the "walk too short" warning (`dur` < distance / 1.8 m/s) is printed by the engine at render time (`WARN: blocking: …`), not by `plan`. A `pose` persists across `place` until the next `pose`. Cue order across lines and seconds needs the real timeline, so `validate`/`set` skip the order-dependent blocking checks (walk across sets, hidden character) when any blocking cue is numeric seconds; `plan` re-checks everything and exits 2. In the auto planner, street-only shot types without a subject follow the cast: when no visible cast member is in the street they become `set` shots of the first visible member's set; an inserted set cut is only dropped when it would run shorter than about 0.6 s.
 
 ### 10.3 scene.json additions (plan → engine)
 ```json
-{ "sets": [ { "id": "street", "use": "street", "origin": [0, 0, 0], "params": { "layout": { … } } },
+{ "sets": [ { "id": "street", "use": "street", "origin": [0, 0, 0], "params": { "layout": { … }, "landmarks": { … } } },
             { "id": "london", "use": "teleporter_hall", "origin": [1000, 0, 0], "params": { … all params resolved … } } ],
   "blocking": [ { "frame": 150, "place": { "zoe": ["london", "booth_front"] } },
                 { "frame": 160, "walk": { "zoe": ["london", "booth_inside"] }, "end": 194 },
@@ -435,7 +437,7 @@ library/
                 { "frame": 300, "pose": { "theo": "sit" } } ],
   "shots": [ { "start": 150, "end": 200, "type": "set", "set": "london", "cam": "booth", … } ] }
 ```
-- `sets` lists `street` first, then the episode sets in `world.sets` order; set k is placed at origin `[1000 * k, 0, 0]` (far enough that no camera sees another set; the sky and sun are shared, so every set has the episode's time of day). `sets`, `blocking` and the shot `set`/`cam` keys are written only when the episode uses `world.sets` or `blocking` (a v2 episode's scene.json is unchanged); when written, every shot has `set`.
+- `sets` lists `street` first, then the episode sets in `world.sets` order; set k is placed at origin `[1000 * k, 0, 0]` (far enough that no camera sees another set; the sky and sun are shared, so every set has the episode's time of day). `sets`, `blocking` and the shot `set`/`cam` keys are written only when the episode uses `world.sets` or `blocking` (a v2 episode's scene.json is unchanged); when written, every shot has `set`. `plan` also writes `visibility` (`{cast id: [[frame, 0|1], …]}`, the CONSTANT scale keys outside effect spans, already resolved from the rules in §10.2) and, on each shot, `cast` (the cast ids framed: present in the shot's set at its middle frame); a `type: "set"` shot always carries `cam`.
 - The engine resolves marks and cams from the build results (local → world by adding the origin), keyframes the cast's root location/rotation with CONSTANT interpolation for `place`, the walk with the crowd walk cycle, `pose` as a held pose layer, hidden as scale 0 (like scattered extras), and calls the effect's `apply`.
 
 ### 10.4 CLI

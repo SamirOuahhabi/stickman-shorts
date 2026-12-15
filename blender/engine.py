@@ -11,6 +11,7 @@ Axes: Z up, characters are built facing -Y, the street runs along X. No numpy, n
 """
 import bpy, bmesh, json, math, os, random, re, sys, traceback
 from types import SimpleNamespace
+from bpy_extras import anim_utils
 from mathutils import Euler, Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -395,6 +396,7 @@ def build_character(cid, o, pos, facing):
     h = o["height"]
     j["root"] = root = empty(cid, loc=pos, rot=(0, 0, math.radians(facing)))
     root.scale = (h, h, h)
+    root["base_scale"] = h  # effects restore this after the engine hid the figure (scale 0)
     j["hips"] = hips = empty(cid + "_hips", root, (0, 0, HIP_H))
     j["spine"] = spine = empty(cid + "_spine", hips, (0, 0, 0.0))
     top, acc, bot = cloth(o["top_color"]), cloth(o["accent"]), cloth(o["bottom_color"])
@@ -600,6 +602,18 @@ def kf(ob, path, f, val):
     ob.keyframe_insert(path, frame=f)
 
 
+def kf_const(ob, path, f, val):
+    """a key whose value is held until the next key (a cut): CONSTANT interpolation (the new-key preference is ignored by keyframe_insert)"""
+    kf(ob, path, f, val)
+    ad = ob.animation_data
+    fcs = ad.action.fcurves if hasattr(ad.action, "fcurves") else anim_utils.action_get_channelbag_for_slot(ad.action, ad.action_slot).fcurves  # Blender 5 slots
+    for fc in fcs:
+        if fc.data_path == path:
+            for kp in fc.keyframe_points:
+                if kp.co[0] == f:
+                    kp.interpolation = "CONSTANT"
+
+
 def clamp(v, lo=0.0, hi=1.0):
     return max(lo, min(hi, v))
 
@@ -659,7 +673,7 @@ def arm_pose(kind, side, j, t, point_dir):
     return sh, el, lift
 
 
-def animate(chars, frames, N, FPS, seed, scene):
+def animate(chars, frames, N, FPS, seed, scene, cast=None):
     order = list(chars)
     for ci, cid in enumerate(order):
         c = chars[cid]
@@ -674,6 +688,7 @@ def animate(chars, frames, N, FPS, seed, scene):
         ph = 2.1 * ci
         others = [o for k, o in chars.items() if k != cid]
         fs = j["fs"]
+        trk, poses = (cast["ms"].get(cid), cast["poses"].get(cid, [])) if cast else (None, [])
 
         def ev(f):
             return envv[f] if f < len(envv) else 0.0
@@ -746,6 +761,18 @@ def animate(chars, frames, N, FPS, seed, scene):
                 eyes += w * (fe.get("eyes", 1.0) - eyes)
                 smile += w * (fe.get("smile", 0.0) - smile)
             smile = clamp(smile + smile_add, -1, 1)
+            if trk or poses:  # SPEC 10: blocking drives where the cast stands, walks and sits
+                if cast_pose(poses, f) == "sit":  # seated: thighs forward, shins down; sway may sink the hips but never lift them off the seat
+                    hip_z = SIT_HIP + min(0.0, hip_z - HIP_H)
+                    for side in ("R", "L"):
+                        kf(j[side]["th"], "rotation_euler", f, (-math.pi / 2, 0, 0)); kf(j[side]["kn"], "rotation_euler", f, (math.pi / 2, 0, 0))
+                else:
+                    hip_z, ra, rf, la, lf = walk_cycle(j, f, FPS, trk.speed(f, FPS) if trk else 0.0, hip_z, spine, ra, rf, la, lf)
+            if trk:
+                put = kf_const if f in cast["before_cut"] else kf
+                pos = trk.pos(f)
+                put(j["root"], "location", f, (pos.x, pos.y, pos.z))
+                put(j["root"], "rotation_euler", f, (0, 0, math.radians(trk.yaw(f))))
             kf(j["hips"], "location", f, (0, 0, hip_z))
             kf(j["spine"], "rotation_euler", f, tuple(spine))
             kf(j["head"], "rotation_euler", f, tuple(head))
@@ -817,6 +844,56 @@ class Member:
         return 0.0
 
 
+def cast_pose(poses, f):
+    """'stand' or 'sit' at frame f from [(frame, pose)] (time-ordered)"""
+    return ([p for t, p in poses if t <= f] or ["stand"])[-1]
+
+
+def plan_cast(chars, blocking, marks, FPS):
+    """scene.json blocking -> {ms: {cast id: Member}, poses: {id: [(frame, pose)]}, before_cut: frames whose key must hold (the frame before a place)};
+    only cast members named by a place/walk/pose get entries. Marks are world (pos, facing_deg); street.home is the member's own spot."""
+    ct = dict(ms={}, poses={}, before_cut=set())
+    for b in sorted(blocking, key=lambda b: b["frame"]):
+        f = b["frame"]
+        for kind in ("place", "walk"):
+            for cid, ref in (b.get(kind) or {}).items():
+                c = chars.get(cid)
+                if c is None:
+                    warn(f"blocking: unknown cast id {cid!r}, skipped")
+                    continue
+                if cid not in ct["ms"]:
+                    m = ct["ms"][cid] = Member(dict(id=cid, x=c["pos"].x, y=c["pos"].y, facing_deg=c["facing"]), c["j"], c["look"], len(ct["ms"]))
+                    m.home = Vector(c["pos"])
+                m = ct["ms"][cid]
+                if ref is None:  # hidden: stays where it is
+                    continue
+                dst = (c["pos"], c["facing"]) if ref == ["street", "home"] else marks.get(ref[0], {}).get(ref[1])
+                if dst is None:
+                    warn(f"blocking: unknown mark {'.'.join(ref)}, {cid} not moved")
+                    continue
+                dst, face = Vector(dst[0]), dst[1]
+                p0 = m.pos(f)
+                if kind == "place":
+                    m.moves.append((f, f, p0, dst))
+                    m.turn(f, f, face)
+                    ct["before_cut"].add(f - 1)
+                    continue
+                e = b["end"]
+                m.moves.append((f, e, p0, dst))
+                g = f
+                if (dst - p0).length > 0.05:
+                    if (dst - p0).length / ((e - f) / FPS) > 1.8:
+                        warn(f"blocking: {cid} walks {(dst - p0).length:.1f} m in {(e - f) / FPS:.1f}s (> 1.8 m/s) -> raise dur to {(dst - p0).length / 1.8:.1f}s or more")
+                    m.turn(f, f + 8, yaw_to(p0, dst))
+                    g = f + 8
+                g = min(max(g, e - round(0.3 * FPS)), e - 1)  # the mark's facing is applied over the last 0.3 s, even for a walk of no distance
+                m.turn(g, e, face)
+        for cid, pz in (b.get("pose") or {}).items():
+            ct["poses"].setdefault(cid, []).append((f, pz))
+            ct["before_cut"].add(f - 1)
+    return ct
+
+
 def plan_crowd(built, actions, chars):
     """built: [(scene crowd entry, joints, look)] -> {id: Member} with movement, turns, gestures and freezes resolved from crowd_actions (in start order)"""
     xs = [c["pos"].x for c in chars.values()]
@@ -864,6 +941,28 @@ def plan_crowd(built, actions, chars):
             else:
                 warn(f"unknown crowd action {kind!r} ignored")
     return ms
+
+
+def walk_cycle(j, f, FPS, sp, hip_z, spine, ra, rf, la, lf):
+    """walk cycle at speed `sp` m/s (0 = standing, legs back at rest): legs from the hips, knees bend, opposite arm swing, bob.
+    Keys the legs, bends `spine` (a list) in place, returns the new hip_z, ra, rf, la, lf."""
+    amp = clamp(sp / 0.9) ** 0.7
+    phi = 2 * math.pi * 0.95 * (f / FPS)  # 1.9 steps/s
+    A = 0.3 + 0.1 * clamp(sp / 2.2)
+    hip_z += amp * (0.02 * math.cos(2 * phi) - 0.03)
+    spine[0] += 0.08 * amp
+    spine[2] += 0.04 * amp * math.sin(phi)
+    for side in ("R", "L"):
+        ph_ = phi if side == "R" else phi + math.pi
+        th_rest = (-0.06 * j[side]["sx"], 0.05 * j[side]["sx"], 0)
+        kf(j[side]["th"], "rotation_euler", f, (th_rest[0] - amp * A * math.sin(ph_), th_rest[1], 0))
+        kf(j[side]["kn"], "rotation_euler", f, (0.04 + amp * 0.55 * max(0.0, math.cos(ph_)), 0, 0))
+        swing = amp * 0.45 * math.sin(ph_)  # arm opposite its own-side leg: back when that leg is forward
+        if side == "R":
+            ra = (ra[0] + swing, ra[1], 0.0); rf = (rf[0] - 0.25 * amp, 0.0, 0.0)
+        else:
+            la = (la[0] + swing, la[1], 0.0); lf = (lf[0] - 0.25 * amp, 0.0, 0.0)
+    return hip_z, ra, rf, la, lf
 
 
 def animate_crowd(ms, frames, N, FPS, seed):
@@ -942,24 +1041,8 @@ def animate_crowd(ms, frames, N, FPS, seed):
             if hide:
                 s_ = 0.0 if abs(pos.x) > OFFSCREEN_X else h
                 kf(j["root"], "scale", f, (s_, s_, s_))
-            if moves:  # walk cycle: legs from the hips, knees bend, opposite arm swing, bob
-                sp = m.speed(f, FPS)
-                amp = clamp(sp / 0.9) ** 0.7
-                phi = 2 * math.pi * 0.95 * (f / FPS)  # 1.9 steps/s
-                A = 0.3 + 0.1 * clamp(sp / 2.2)
-                hip_z += amp * (0.02 * math.cos(2 * phi) - 0.03)
-                spine[0] += 0.08 * amp
-                spine[2] += 0.04 * amp * math.sin(phi)
-                for side, sgn in (("R", 1), ("L", -1)):
-                    ph_ = phi if side == "R" else phi + math.pi
-                    th_rest = (-0.06 * j[side]["sx"], 0.05 * j[side]["sx"], 0)
-                    kf(j[side]["th"], "rotation_euler", f, (th_rest[0] - amp * A * math.sin(ph_), th_rest[1], 0))
-                    kf(j[side]["kn"], "rotation_euler", f, (0.04 + amp * 0.55 * max(0.0, math.cos(ph_)), 0, 0))
-                    swing = amp * 0.45 * math.sin(ph_)  # arm opposite its own-side leg: back when that leg is forward
-                    if side == "R":
-                        ra = (ra[0] + swing, ra[1], 0.0); rf = (rf[0] - 0.25 * amp, 0.0, 0.0)
-                    else:
-                        la = (la[0] + swing, la[1], 0.0); lf = (lf[0] - 0.25 * amp, 0.0, 0.0)
+            if moves:
+                hip_z, ra, rf, la, lf = walk_cycle(j, f, FPS, m.speed(f, FPS), hip_z, spine, ra, rf, la, lf)
             kf(j["hips"], "location", f, (0, 0, hip_z))
             kf(j["spine"], "rotation_euler", f, tuple(spine))
             kf(j["head"], "rotation_euler", f, tuple(head))
@@ -1153,6 +1236,34 @@ def shot_geometry(sh, chars, layout, aspect, crowd=None):
     return p0, look, p1, lens, fstop
 
 
+def set_shot_geometry(sh, chars, ct, cams, layout, aspect, crowd):
+    """SPEC 10.2 shots of a library set: type set = the set's cam (static, or a push toward the look point); other types frame the
+    cast listed in sh["cast"] where they stand at the middle frame (the camera does not follow a walk)."""
+    st, mid = sh["set"], (sh["start"] + sh["end"]) // 2
+    fch = {}
+    for cid in sh.get("cast", []):
+        if cid in chars:
+            m, c = ct["ms"].get(cid), chars[cid]
+            pos = Vector(m.pos(mid)) if m else c["pos"]
+            z = SIT_HIP if cast_pose(ct["poses"].get(cid, []), mid) == "sit" else HIP_H
+            fch[cid] = dict(c, pos=pos, head=pos + Vector((0, 0, (z + HEAD_Z) * c["look"]["height"])))
+    want = sh.get("cam") or "establish"
+    cam = cams.get(st, {}).get(want)
+    if cam is None and (sh["type"] == "set" or not fch and sh["type"] not in ("crowd", "overhead", "landmark", "landmark_wide")):
+        if sh["type"] == "set":
+            warn(f"shot {sh.get('id')}: set {st} has no cam {want!r}, using establish")
+        cam = cams.get(st, {}).get("establish")
+    if sh["type"] == "set" or cam is not None and not fch and sh["type"] not in ("crowd", "overhead", "landmark", "landmark_wide"):
+        p0, look = Vector(cam["pos"]), Vector(cam["look"])
+        p1 = toward(p0, look, sh["push"]) if sh.get("push") else p0
+        return p0, look, p1, sh.get("lens") or cam["lens"], sh.get("fstop") or 8.0
+    p0, look, p1, lens, fstop = shot_geometry(sh, fch, layout, aspect, crowd if st == "street" else None)
+    if fch and sh["type"] in ("wide", "two", "outro"):  # the v2 framings assume the group stands at y = 0: follow the group's depth
+        dy = sum(c["pos"].y for c in fch.values()) / len(fch)
+        p0, look, p1 = (v + Vector((0, dy, 0)) for v in (p0, look, p1))
+    return p0, look, p1, lens, fstop
+
+
 # ---------------------------------------------------------------- main
 def pick_engine(scn):
     ids = [i.identifier for i in scn.render.bl_rna.properties["engine"].enum_items]
@@ -1181,7 +1292,12 @@ def run():
     setup_world(world)
     lib = make_lib(seed, FPS, world)
     layout = world.get("layout") or {}
-    street = build_asset(lib, "street", "street", (0, 0, 0), dict(layout=layout, landmarks=world.get("landmarks") or {}))
+    sets = scene.get("sets") or [dict(id="street", use="street", origin=[0, 0, 0], params=dict(layout=layout, landmarks=world.get("landmarks") or {}))]
+    built_sets = {st["id"]: build_asset(lib, st["id"], st["use"], tuple(st["origin"]), st["params"]) for st in sets[:1 if mode == "lineup" else None]}
+    street = built_sets["street"]
+    marks = {st["id"]: {n: (Vector(m["pos"]) + Vector(st["origin"]), m.get("facing_deg", 0.0)) for n, m in built_sets[st["id"]]["marks"].items()} for st in sets if st["id"] in built_sets}
+    cams = {st["id"]: {n: dict(pos=Vector(c["pos"]) + Vector(st["origin"]), look=Vector(c["look"]) + Vector(st["origin"]), lens=c.get("lens", 32))
+                       for n, c in built_sets[st["id"]]["cams"].items()} for st in sets if st["id"] in built_sets}
     LM_DEFAULT.update(lib.module("street").LM_DEFAULT)
     roots = {k[len("landmark_"):]: ob for k, ob in street["parts"].items() if k.startswith("landmark_")}
     if WORLD_KEYS:  # lamp heads get the glowing bulb material
@@ -1230,8 +1346,10 @@ def run():
         scn.camera = bpy.data.objects["lineup"]
         shots = [dict(id="lineup", start=0, end=0)]
     else:
-        frames = sorted(set(range(0, N, 2)) | {N - 1})
-        animate(chars, frames, N, FPS, seed, scene)
+        ct = plan_cast(chars, scene.get("blocking", []), marks, FPS)
+        cuts = {f + d for b in scene.get("blocking", []) if "place" in b or "pose" in b for f in [b["frame"]] for d in (-1, 0)}  # keys either side of an instant change
+        frames = sorted(set(range(0, N, 2)) | {N - 1} | {f for f in cuts if 0 <= f < N})
+        animate(chars, frames, N, FPS, seed, scene, ct)
         animate_crowd(crowd, frames, N, FPS, seed)
         if WORLD_KEYS:
             animate_world(WORLD_KEYS, N)
@@ -1242,9 +1360,24 @@ def run():
                 continue
             for f, s in prop_keys(pr, N):
                 kf(root, "scale", f, (s, s, s))
+        for cid, ks in (scene.get("visibility") or {}).items():  # hidden = scale 0, held (CONSTANT); effects own the channel inside their spans
+            if cid in chars:
+                for f, v in ks:
+                    h = chars[cid]["look"]["height"] * v
+                    kf_const(chars[cid]["j"]["root"], "scale", f, (h, h, h))
+        ectx = lib.make_ctx(lib, "effects")
+        for b in scene.get("blocking", []):  # after the scale keys above: an effect keys scale itself
+            if "effect" in b and b.get("on") in chars:
+                try:
+                    lib.apply_effect(ectx, b["effect"], chars[b["on"]]["j"], b["frame"], b["end"], b.get("params"))
+                except KeyError:
+                    warn(f"blocking: unknown effect {b['effect']!r}, skipped")
         shots = scene["shots"]
         for i, sh in enumerate(shots):
-            p0, look, p1, lens, fstop = shot_geometry(sh, chars, layout, aspect, crowd)
+            if sh.get("set"):
+                p0, look, p1, lens, fstop = set_shot_geometry(sh, chars, ct, cams, layout, aspect, crowd)
+            else:
+                p0, look, p1, lens, fstop = shot_geometry(sh, chars, layout, aspect, crowd)
             make_camera(sh["id"], sh["start"], sh["end"], p0, look, lens, p1, fstop, R.get("dof", True))
         scn.camera = bpy.data.objects[shots[0]["id"]]
 
