@@ -47,7 +47,7 @@ def place_cast(cfg):
     out = []
     for c, x in zip(cfg["cast"], xs):
         face = 0.0 if abs(x - centre) < 1e-6 else (90.0 - c["turn"] if x < centre else -90.0 + c["turn"])
-        out.append(dict(id=c["id"], name=c["name"], x=x, facing_deg=face, look=c["look"]))
+        out.append(dict(id=c["id"], name=c["name"], x=x, facing_deg=face, look=c["look"], **({"acting": c["acting"]} if c.get("acting") else {})))
     if n == 1:  # a lone character faces the camera (-Y), turned toward screen centre
         out[0]["facing_deg"] = 20.0 if xs[0] <= 0 else -20.0
     return out
@@ -297,9 +297,7 @@ def build_scene(cfg, tl, draft=False, warns=None):
     fps, frames = cfg["fps"], tl["frames"]
     p = cfg["paths"]
     quality = "draft" if draft else cfg["render"]["quality"]
-    w, h = cfg["width"], cfg["height"]
-    if quality == "draft":
-        w, h = w // 2 // 2 * 2, h // 2 // 2 * 2
+    prof = cfg["profiles"][quality]
     layout = make_layout(cfg)
     cast = place_cast(cfg)
     xs = {c["id"]: c["x"] for c in cast}
@@ -338,8 +336,8 @@ def build_scene(cfg, tl, draft=False, warns=None):
         raise CliError(f"{e} -> fix the cue: stickman set {q(str(cfg['root']))} 'shots[N].at=<cue>'  (or use auto shots: stickman set {q(str(cfg['root']))} shots=auto)")
     scene = dict(
         version=1, seed=cfg["seed"],
-        render=dict(width=w, height=h, fps=fps, frames=frames, samples=8 if quality == "draft" else cfg["render"]["samples"],
-                    dof=quality != "draft", quality=quality, frames_dir=str(p["frames"]), stills_dir=str(p["stills"]),
+        render=dict(width=prof["width"], height=prof["height"], fps=fps, frames=frames, samples=prof["samples"],
+                    dof=prof["dof"], quality=quality, frames_dir=str(p["frames"]), stills_dir=str(p["stills"]),
                     blend=str(p["build"] / "scene.blend")),
         world=dict(preset=cfg["world"]["preset"], time=cfg["world"]["time"], palette=cfg["world"]["palette"],
                    landmarks=cfg["world"]["landmarks"], layout=layout),
@@ -357,7 +355,9 @@ def build_scene(cfg, tl, draft=False, warns=None):
                      + [dict(id=st["id"], use=st["use"], origin=[1000 * (k + 1), 0, 0], params=st["params"]) for k, st in enumerate(cfg["sets"])],
                      blocking=tr.entries, visibility={c: ks for c in tr.ids if (ks := tr.scale_keys(c))})
     acting = {k: v for k, v in cfg["style"]["acting"].items() if v != STYLE_DEFAULTS["acting"][k]}
-    if acting:  # only what differs from the engine's built-in defaults, so scenes without a style block are unchanged
+    if cfg["schema"] == 2:  # schema 2 carries every resolved value: the engine applies the (inert) defaults the file was checked against
+        acting = dict(cfg["style"]["acting"])
+    if acting:  # schema 1: only what differs from the engine's built-in defaults, so scenes without a style block are unchanged
         scene["style"] = dict(acting=acting)
     if v2:
         scene.update(crowd=crowd, crowd_actions=cacts, world_keys=build_world_keys(cfg, lines))

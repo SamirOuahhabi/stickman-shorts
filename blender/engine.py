@@ -1,9 +1,12 @@
 """stickman-shorts engine: builds, animates and renders a 3D toon stickman dialogue scene from scene.json.
 
-usage: blender -b --factory-startup -P blender/engine.py -- <abs scene.json> <stills|render|lineup> [A-B]
+usage: blender -b --factory-startup -P blender/engine.py -- <abs scene.json> <stills|render|lineup|frames|resolve> [A-B | spec.json | out.json]
   stills : one PNG per shot (frame start + 0.6 * (end - start)) as <shot id>.png in render.stills_dir
   render : PNG frames f_####.png in render.frames_dir (optional frame range A-B)
   lineup : look-dev; ignores shots, puts the whole cast side by side on the sidewalk, writes lineup.png
+  frames : renders chosen frames: spec.json = {"frames": [[frame, "out.png"], ...], optional width, height, samples, dof overriding render.*}
+  resolve: no rendering; writes the resolved-geometry report (SPEC 11.5) to out.json (default: resolved.json next to stills_dir)
+  stills writes that report too, as a by-product (render does not).
 v2 (all optional): crowd + crowd_actions (extras built with build_character), world_keys (time-of-day keys),
   bank/factory landmarks, crowd/overhead shots. The narrator is never built.
 Places (the street, landmarks) are library assets built through blender/library_rt.py: see docs/LIBRARY.md.
@@ -678,11 +681,12 @@ ACTING = dict(talk_arms=1.0, talk_body=1.0, listen_nod=1.0, blink_interval=[2.4,
 
 def animate(chars, frames, N, FPS, seed, scene, cast=None):
     order = list(chars)
-    act_amt = {**ACTING, **(scene.get("style") or {}).get("acting", {})}  # scene.json carries only the values that differ
-    arms_amt, body_amt, nod_amt, blink_gap = act_amt["talk_arms"], act_amt["talk_body"], act_amt["listen_nod"], act_amt["blink_interval"]
+    base_amt = {**ACTING, **(scene.get("style") or {}).get("acting", {})}  # schema 1 scene.json carries only the values that differ; schema 2 all
     for ci, cid in enumerate(order):
         c = chars[cid]
         j = c["j"]
+        act_amt = {**base_amt, **c.get("acting", {})}  # cast.<id>.acting overrides
+        arms_amt, body_amt, nod_amt, blink_gap = act_amt["talk_arms"], act_amt["talk_body"], act_amt["listen_nod"], act_amt["blink_interval"]
         envv = scene.get("env", {}).get(cid) or []
         gests = [g for g in scene.get("gestures", []) if g.get("who") == cid]
         faces = [g for g in scene.get("faces", []) if g.get("who") == cid]
@@ -1270,6 +1274,72 @@ def set_shot_geometry(sh, chars, ct, cams, layout, aspect, crowd):
     return p0, look, p1, lens, fstop
 
 
+# ---------------------------------------------------------------- resolved geometry (SPEC 11.5)
+def project_box(scn, cam, pts):
+    """world points -> ([x0, y0, x1, y1] box in frame coords (origin top-left, y down; None when nothing is in front of the camera),
+    fraction of its area inside the frame). Points behind the camera are dropped: a box partly behind it is built from the rest."""
+    from bpy_extras.object_utils import world_to_camera_view
+    uv = [world_to_camera_view(scn, cam, p) for p in pts]
+    uv = [(u.x, 1.0 - u.y) for u in uv if u.z > 0.01]
+    if not uv:
+        return None, 0.0
+    x0, x1, y0, y1 = min(u[0] for u in uv), max(u[0] for u in uv), min(u[1] for u in uv), max(u[1] for u in uv)
+    area = (x1 - x0) * (y1 - y0)
+    ix = max(0.0, min(x1, 1.0) - max(x0, 0.0)) * max(0.0, min(y1, 1.0) - max(y0, 0.0))
+    return [round(v, 4) for v in (x0, y0, x1, y1)], round(ix / area if area > 1e-12 else float(0 <= x0 <= 1 and 0 <= y0 <= 1), 4)
+
+
+HULL_DIRS = [Vector(d) for d in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))] + \
+            [Vector((x, y, z)) for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]
+
+
+def hull_points(ob):
+    """<= 14 local vertices (the extreme one along each axis and cube diagonal): a tight stand-in for the mesh when projecting boxes"""
+    vs = [v.co.copy() for v in ob.data.vertices]
+    return [max(vs, key=lambda v: v.dot(d)) for d in HULL_DIRS] if vs else []
+
+
+def resolve_report(scene, scn, chars, ct, sets, shots, every=6):
+    """Per shot and sampled frame (every `every`th from the shot start, plus the last): camera, and per cast member its set, visibility,
+    projected head and body boxes (frame coords 0..1, origin top-left), on-screen fraction, yaw to the camera (0 = faces it, + = turned
+    toward frame right), active gesture and pose."""
+    R = scene["render"]
+    meshes = {cid: [(o, hull_points(o)) for o in c["j"]["root"].children_recursive if o.type == "MESH"] for cid, c in chars.items()}
+    out = dict(version=1, fps=R.get("fps", 24), frames=R.get("frames", 1), width=R.get("width"), height=R.get("height"), shots=[])
+    for sh in shots:
+        cam, tgt = bpy.data.objects[sh["id"]], bpy.data.objects[sh["id"] + "_tgt"]
+        rows = []
+        for f in sorted(set(range(sh["start"], sh["end"] + 1, every)) | {sh["end"]}):
+            scn.frame_set(f)
+            m3 = cam.matrix_world.to_3x3()
+            right, up, fwd = m3.col[0].normalized(), m3.col[1].normalized(), -m3.col[2].normalized()
+            rh, fh = Vector((right.x, right.y, 0)), Vector((fwd.x, fwd.y, 0))
+            rh, fh = (rh.normalized(), fh.normalized()) if rh.length > 1e-6 and fh.length > 1e-6 else (Vector((1, 0, 0)), Vector((0, 1, 0)))
+            cast_rows = {}
+            for cid, c in chars.items():
+                j = c["j"]
+                root = j["root"]
+                pos = root.matrix_world.translation
+                row = dict(set=min(sets, key=lambda st: abs(pos.x - st["origin"][0]))["id"], visible=root.matrix_world.to_scale().x > 1e-3,
+                           head_box=None, body_box=None, on_screen=0.0, facing_yaw_deg=None,
+                           gesture=next((g["gesture"] for g in sorted(scene.get("gestures", []), key=lambda g: -g["start"])
+                                         if g.get("who") == cid and g["start"] <= f <= g["end"]), None),
+                           pose=cast_pose(ct["poses"].get(cid, []), f))
+                if row["visible"]:
+                    hc, hr = j["head"].matrix_world.translation, HEAD_R * root.matrix_world.to_scale().x
+                    row["head_box"], _ = project_box(scn, cam, [hc + right * a * hr + up * b * hr for a in (-1, 1) for b in (-1, 1)])
+                    pts = [o.matrix_world @ k for o, hull in meshes[cid] for k in hull]
+                    row["body_box"], row["on_screen"] = project_box(scn, cam, pts)
+                    face = root.matrix_world.to_3x3() @ Vector((0, -1, 0))  # characters are built facing -Y
+                    row["facing_yaw_deg"] = round(math.degrees(math.atan2(face.dot(rh), -face.dot(fh))), 1)
+                cast_rows[cid] = row
+            rows.append(dict(frame=f, camera=dict(location=[round(v, 3) for v in cam.matrix_world.translation], aim=[round(v, 3) for v in tgt.matrix_world.translation],
+                                                  lens=round(cam.data.lens, 2)), cast=cast_rows))
+        out["shots"].append(dict(id=sh["id"], type=sh["type"], set=sh.get("set", "street"), on=sh.get("on"), start=sh["start"], end=sh["end"],
+                                 camera=rows[0]["camera"], samples=rows))
+    return out
+
+
 # ---------------------------------------------------------------- main
 def pick_engine(scn):
     ids = [i.identifier for i in scn.render.bl_rna.properties["engine"].enum_items]
@@ -1279,12 +1349,13 @@ def pick_engine(scn):
 def run():
     global COL
     argv = sys.argv[sys.argv.index("--") + 1:]
-    if len(argv) < 2 or argv[1] not in ("stills", "render", "lineup"):
-        raise SystemExit("usage: -- <scene.json> <stills|render|lineup> [A-B]")
+    if len(argv) < 2 or argv[1] not in ("stills", "render", "lineup", "frames", "resolve"):
+        raise SystemExit("usage: -- <scene.json> <stills|render|lineup|frames|resolve> [A-B | spec.json | out.json]")
     scene = json.load(open(argv[0]))
     mode = argv[1]
-    rng = tuple(int(x) for x in argv[2].split("-")) if len(argv) > 2 else None
-    R = scene["render"]
+    rng = tuple(int(x) for x in argv[2].split("-")) if len(argv) > 2 and mode == "render" else None
+    spec = json.load(open(argv[2])) if mode == "frames" else {}
+    R = dict(scene["render"], **{k: spec[k] for k in ("width", "height", "samples", "dof") if k in spec})
     FPS, N = R.get("fps", 24), R.get("frames", 1)
     seed = scene.get("seed", 0)
     random.seed(seed)
@@ -1321,7 +1392,7 @@ def run():
         look = resolve_look(c["id"], c.get("look"))
         pos = Vector((c.get("x", 0.0), 0.0, 0.0))
         j = build_character(c["id"], look, pos, c.get("facing_deg", 0.0))
-        chars[c["id"]] = dict(j=j, look=look, pos=pos, facing=c.get("facing_deg", 0.0),
+        chars[c["id"]] = dict(j=j, look=look, pos=pos, facing=c.get("facing_deg", 0.0), acting=c.get("acting") or {},
                               head=pos + Vector((0, 0, (HIP_H + HEAD_Z) * look["height"])))
 
     built = []  # crowd extras: same builder as the cast, no lip-sync
@@ -1390,6 +1461,20 @@ def run():
     if R.get("blend"):
         os.makedirs(os.path.dirname(R["blend"]), exist_ok=True)
         bpy.ops.wm.save_as_mainfile(filepath=R["blend"])
+    if mode in ("stills", "resolve"):
+        dest = argv[2] if mode == "resolve" and len(argv) > 2 else os.path.join(os.path.dirname(R["stills_dir"]), "resolved.json")
+        with open(dest, "w") as fh:
+            json.dump(resolve_report(scene, scn, chars, ct, sets, shots), fh, separators=(",", ":"))
+    if mode == "resolve":
+        return
+    if mode == "frames":  # the shot whose range holds the frame supplies the camera
+        for f, path in spec["frames"]:
+            sh = next((s for s in shots if s["start"] <= f <= s["end"]), shots[-1])
+            scn.frame_set(f)
+            scn.camera = bpy.data.objects[sh["id"]]
+            scn.render.filepath = path
+            bpy.ops.render.render(write_still=True)
+        return
     if mode in ("stills", "lineup"):
         os.makedirs(R["stills_dir"], exist_ok=True)
         for sh in shots:

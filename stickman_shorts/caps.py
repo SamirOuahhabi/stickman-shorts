@@ -1,0 +1,84 @@
+"""`stickman caps`: every enum and capability an episode file can use, read from the same tables the validator uses (SPEC 11.2)."""
+from . import __version__, config as C, library
+from .config import preset_file
+
+# value types STYLE_DEFAULTS cannot show (its default is None or a list); everything else is read from the default
+STYLE_TYPES = {("thumb", "at"): "cue|null", ("captions", "title_accent"): "color|null", ("acting", "blink_interval"): "[min, max] seconds|null",
+               ("shots", "broll"): "list of shot types"}
+
+
+def _type(v):
+    return {bool: "bool", int: "int", float: "float", str: "str", list: "list", dict: "object"}.get(type(v), "null")
+
+
+def style_params():
+    """{"group.key": {type, default, enum, min, max, min_exclusive}} from STYLE_DEFAULTS, STYLE_ENUMS and STYLE_RANGES"""
+    out = {}
+    for g, params in C.STYLE_DEFAULTS.items():
+        for k, d in params.items():
+            e = dict(type=STYLE_TYPES.get((g, k)) or _type(d), default=d)
+            if (g, k) in C.STYLE_ENUMS:
+                e["enum"] = list(C.STYLE_ENUMS[g, k])
+            if (g, k) == ("shots", "broll"):
+                e["enum"] = list(C.BROLL_TYPES)
+            if (g, k) in C.STYLE_RANGES:
+                lo, hi, strict = C.STYLE_RANGES[g, k]
+                e.update(min=lo, max=hi, min_exclusive=strict)
+            out[f"{g}.{k}"] = e
+    return out
+
+
+def asset_entry(info):
+    m = info["meta"]
+    params = {}
+    for name, spec in m.get("params", {}).items():
+        p = {k: v for k, v in spec.items() if k != "values"}
+        if "values" in spec:
+            p["enum"] = spec["values"]
+        params[name] = p
+    return dict(id=info["id"], kind=info["kind"], version=m["version"], label=m["label"], tags=m.get("tags", []), params=params,
+                marks=m.get("marks", {}), cams=m.get("cams", {}), **{k: m[k] for k in ("reveals", "hides", "street") if k in m})
+
+
+def build():
+    chars, worlds, styles = preset_file("characters"), preset_file("worlds"), preset_file("styles")
+    shot_types = [dict(type=t, needs_on=t in C.SHOT_NEEDS_ON, needs_target=t in C.SHOT_NEEDS_TARGET, needs_set=t == "set", street_only=t in C.STREET_ONLY)
+                  for t in C.SHOT_TYPES]
+    return dict(
+        engine_version=__version__, schemas=list(C.SCHEMAS), episode_fields=list(C.TOP_KEYS), schema2_fields=list(C.SCHEMA2_KEYS), engine_fields=list(C.ENGINE_KEYS),
+        formats={k: dict(width=w, height=h) for k, (w, h) in C.FORMATS.items()},
+        output=dict(profiles=list(C.PROFILES), fields=C.PROFILE_FIELDS, defaults={k: C.default_profiles(k, 24, DEFAULT_SAMPLES) for k in C.FORMATS}),
+        shot_types=shot_types, shot_fields=list(C.KEYS["shot"]),
+        cues=list(C.CUE_SYNTAXES), transitions=list(C.TRANSITIONS),
+        blocking=dict(kinds=list(C.BLOCK_KINDS), fields=list(C.BLOCK_KEYS), poses=list(C.POSES)),
+        gestures=list(C.GESTURES), face={k: dict(min=lo, max=hi) for k, (lo, hi) in C.FACE_RANGES.items()},
+        crowd=dict(actions=list(C.CROWD_ACTIONS), spreads=list(C.CROWD_SPREADS)),
+        cards=dict(styles=list(C.CARD_STYLES), positions=list(C.CARD_POSITIONS), fields=list(C.KEYS["card"])),
+        captions=dict(styles=list(styles["captions"])), grades=list(styles["grades"]), ambience=list(C.AMBIENCE),
+        focus=dict(kinds=list(C.FOCUS_KINDS), cast="<cast id>", set="set:<set id>[.<cam>]"),
+        line_fields=list(C.KEYS["line"]), acting=dict(keys=list(C.ACTING_KEYS), schema2_defaults=C.SCHEMA2_STYLE["acting"]),
+        world=dict(presets={k: dict(label=v["label"], times=list(v["times"])) for k, v in worlds.items()}, times=list(C.TIMES),
+                   landmark_kinds=dict(C.KIND_COLORS)),
+        style=style_params(),
+        presets=dict(characters={k: dict(label=v["label"], look=v["look"]) for k, v in chars.items()},
+                     looks=dict(defaults=C.DEFAULT_LOOK, enums={k: list(v) for k, v in C.LOOK_ENUMS.items()}, colors=list(C.LOOK_COLORS),
+                                ranges={k: dict(min=lo, max=hi) for k, (lo, hi) in C.LOOK_RANGES.items()})),
+        assets=[asset_entry(i) for i in sorted(library.scan()[0].values(), key=lambda i: (i["kind"], i["id"]))],
+    )
+
+
+DEFAULT_SAMPLES = C.DEFAULTS["render"]["samples"]
+
+
+def text(data):
+    """short human overview: one line per section"""
+    lines = []
+    for k, v in data.items():
+        if isinstance(v, list):
+            names = [x.get("id") or x.get("type") if isinstance(x, dict) else x for x in v]
+            lines.append(f"{k}: {', '.join(map(str, names))}")
+        elif isinstance(v, dict):
+            lines.append(f"{k}: {', '.join(map(str, v))}")
+        else:
+            lines.append(f"{k}: {v}")
+    return "\n".join(lines) + "\n(full detail: stickman caps --json)"

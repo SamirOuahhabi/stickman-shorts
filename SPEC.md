@@ -16,7 +16,7 @@ README.md                human quickstart
 SPEC.md                  this file
 bin/stickman             executable entry: `#!/usr/bin/env python3`, adds repo root to sys.path, calls stickman_shorts.cli.main()
 stickman_shorts/
-  __init__.py            __version__ = "0.1.0"
+  __init__.py            __version__ = "4.0.0" (the engine version; schema 2 files say which they need, section 11)
   cli.py                 argparse subcommands (section 4)
   config.py              load episode.json, merge presets + defaults, validate, resolve paths
   audio.py               decode/trim/concat clips, envelopes, timeline, ambience + final mix
@@ -84,7 +84,7 @@ An episode folder (anywhere on disk):
 Field rules:
 - `format`: `vertical` = 1080×1920, `horizontal` = 1920×1080, `square` = 1080×1080.
 - `lines[].who` must be a key of `cast`. Lines are 1-indexed everywhere a human types them (`beats[].line`, CLI args).
-- `lines[].audio` is optional; default `audio/NN.mp3` (NN = 2-digit 1-based index). `lines[].gap_after` overrides `audio.gap` for that line.
+- `lines[].audio` is optional; default `audio/NN.mp3` (NN = 2-digit 1-based index). `lines[].gap_after` overrides `audio.gap` for that line (`pause_after` is the same, schema 2 spelling). `lines[].display` is the caption text when it should differ from the spoken `text`; `lines[].id` names the line in the animatic burn-in (section 11).
 - Text inside `[...]` is a voice direction for ElevenLabs v3/v4: kept for TTS, stripped for captions.
 - `cast`: 1 to 3 characters (0 to 3 when a `narrator` is set, section 9). Default positions: evenly spaced along X, 1.2 m apart, centred on x = 0, on the near sidewalk (y = 0). Each faces the centre of the group, turned `turn` degrees (default 30) toward the camera side (−Y). `cast.<id>.x`, `cast.<id>.turn` override. A character at the group centre faces straight at the camera. A single character always faces the camera: `facing_deg` is ±20° (+20 when x ≤ 0, else −20, i.e. turned toward screen centre) and `turn` is ignored. Ids like `x01` and `narrator` are reserved.
 - `cast.<id>.look` overrides fields of the preset (section 3). `preset` is optional (defaults to the first preset); a cast entry may define a whole `look` inline.
@@ -165,7 +165,12 @@ There are 10 presets: `red-coat-bun`, `olive-bomber-cap`, `teal-hoodie`, `mustar
 | `plan <dir>` | config + timeline → `build/scene.json` (section 6) and `build/captions.ass`; prints the shot table (id, type, on, start s, length s) and audit warnings |
 | `stills <dir> [--draft]` | runs plan if stale, renders one still per shot (frame at 60 % of the shot) to `build/stills/`, tiles `build/sheet.png` (≤ 6 columns, 270 px wide tiles) |
 | `render <dir> [--draft] [--frames A-B]` | runs plan if stale, renders PNG frames to `build/frames/f_####.png` (only the range if given) |
-| `mux <dir> [--draft]` | frames + dialogue + ambience + music → grade → captions → `out/<slug>.mp4` (`out/<slug>_draft.mp4` with `--draft`; section 7). `render` writes `build/frames/.scene_sha`; `mux`/`thumb` refuse frames whose marker differs from the current scene.json, and refuse missing or truncated frames, each with the exact `stickman render` fix |
+| `mux <dir> [--draft]` | (also writes `build/render_manifest.json`, as `render` does, section 11.7) frames + dialogue + ambience + music → grade → captions → `out/<slug>.mp4` (`out/<slug>_draft.mp4` with `--draft`; section 7). `render` writes `build/frames/.scene_sha`; `mux`/`thumb` refuse frames whose marker differs from the current scene.json, and refuse missing or truncated frames, each with the exact `stickman render` fix |
+| `caps [--json]` | every enum and capability an episode file can use, derived from the code's tables (section 11.2) |
+| `validate <dir> [--json]` | full config validation without audio; `--json`: `{"ok", "errors": [{path, message, fix}], "warnings": [...]}`; exit 0 ok, 2 errors (section 11.3) |
+| `still <dir> --at CUE [--profile final\|draft\|animatic\|still] [--out PATH]` | exactly one frame at the cue to a PNG (default `out/<slug>_still_<frame>.png`, profile `still`); runs prep and plan when stale, leaves `scene.json` and rendered frames alone |
+| `animatic <dir> [--ids] [--out PATH]` | one still per shot (plus one per 4 s of a long shot) at the `animatic` profile, held for its duration, with the full audio mix, captions and cards: `out/<slug>_animatic.mp4`; `--ids` burns the line id and timecode (section 11.4) |
+| `resolve <dir>` | Blender without rendering: writes `build/resolved.json`, the projected geometry of every shot (section 11.5); `stills` and `render` write it as a by-product |
 | `thumb <dir> [--frame N \| --at CUE]` | `out/<slug>_thumb.png`: a frame with the title burned large. The frame is `--frame`, else the cue `--at`, else `style.thumb.at`, else the frame with the widest open mouth inside the first `cu` shot |
 | `strip <dir> --from A --to B [--every K]` | 12-frame motion strip of rendered frames to `build/strip_A_B.png` |
 | `all <dir> [--draft]` | prep → plan → render → mux |
@@ -192,7 +197,7 @@ Per-frame RMS per line, normalised by that line's 95th-percentile RMS, clipped t
   "lines": [ { "index": 1, "who": "ellie", "text": "Honestly, Jake, …", "start": 14, "end": 274 } ],
   "env": { "ellie": [0.0, 0.12, …], "jake": [ … ] } }
 ```
-`start`/`end` are frames; `text` has `[...]` directions removed and whitespace collapsed. Envelope values rounded to 3 decimals. If a clip is missing, `prep` fails listing every missing line.
+`start`/`end` are frames; `text` has `[...]` directions removed and whitespace collapsed. A line with a `display` text in episode.json also carries `"display"` (captions use it instead of `text`). Envelope values rounded to 3 decimals. If a clip is missing, `prep` fails listing every missing line.
 
 ## 6. scene.json (`plan.py` → `blender/engine.py`): the contract between the two halves
 
@@ -483,3 +488,57 @@ library/
 - Scale: characters are about 1.75 m tall; doors ≥ 2.1 m; seats 0.47 m high.
 - Keep it cheap: a set should render a still in under ~10 s at final quality.
 - Every new asset gets a preview checked by eye and passes `stickman library check`; the test suite runs `check` on the whole library.
+
+## 11. Schema 2: the explicit contract (v4)
+
+Goal: a program (not a person) can write the episode file, check it against the engine's own tables, and read back what the engine did. A file with no `engine` block is **schema 1** and behaves exactly as sections 2 to 10 say (v1, v2 and v3 scene.json and pixels are unchanged). The engine version is `stickman_shorts.__version__` (4.0.0).
+
+### 11.1 The file
+```json
+{
+  "engine": { "schema": 2, "requires": "4.0.0", "seed": 3 },
+  "assets": { "street": 1, "teleporter_hall": 1 },
+  "output": { "profiles": { "animatic": { "width": 540, "height": 960, "samples": 4 } } },
+  "cast": { "ann": { "name": "Ann", "acting": { "talk_arms": 0.6, "blink_interval": [3, 6] } } },
+  "lines": [ { "who": "ann", "text": "Twenty twenty six.", "display": "2026.", "pause_after": 0.8, "id": "open" } ],
+  "shots": [ { "at": 0, "type": "wide" }, { "at": "line:1", "type": "cu", "on": "ann" } ]
+}
+```
+- `engine.schema` must be `2` (this engine reads 1 and 2). `engine.requires` is the oldest engine version that can run the file (`4.0` or `4.0.0`); a newer requirement is a validation error that says to update the checkout. `engine.seed` is the episode seed (a top-level `seed` may stay only if equal). `assets`, `output` and `engine` exist only in schema 2 (in schema 1 they are errors with the fix).
+- **Explicit shots**: `shots` must be a list. `"auto"` or a missing `shots` is an error with a fix hint (the list of shot types and an example). The planner is not used.
+- **Inert acting**: `style.acting.talk_arms`, `talk_body` and `listen_nod` default to `0` (characters stand still unless the file asks); `blink_interval` stays `[2.4, 5.0]` (natural blinking is not taste). Any `style.acting` value in the file overrides. `scene.json` carries **all four** resolved `style.acting` values in schema 2 (schema 1 keeps writing only the ones that differ from section 2.1's defaults, so older scenes are unchanged).
+- `cast.<id>.acting` (also schema 1): `{talk_arms, talk_body, listen_nod, blink_interval}` with the same rules as `style.acting`; overrides the style for that character. `scene.json` writes it as `cast[i].acting` (only the keys given, only when given); the engine merges style, then character.
+- `lines[].display` (also schema 1): caption text instead of `text` (`"2026"` for the spoken `"twenty twenty six"`); chunked and styled like any caption. `lines[].pause_after` (also schema 1): seconds of silence after the line, overriding `audio.gap` for it (the same as `gap_after`; giving both is an error). The last line's silence is still `audio.tail`. `lines[].id` (also schema 1): a unique `[A-Za-z0-9][A-Za-z0-9_-]{0,31}` name; without it a line is `L01`, `L02`... by its 1-based order. `timeline.json` carries `display` on lines that have one.
+- `assets`: asset id -> integer version. Every pin must name a library asset whose `version` equals it, else `assets.<id>: pinned version 2 but the library has version 3 of <id>`. `validate` warns about library assets the file uses (the street, `world.sets[].use`, `blocking[].effect`) that are not pinned.
+- `output.profiles`: `final`, `draft`, `animatic`, `still`, each `{width, height, fps, samples, dof}` (all optional; even sizes >= 16). Defaults are derived from `format` and `render.samples`: `final` = format size, `render.samples` (24), dof on; `draft` = half size, 8 samples, no dof (what `--draft` and `render.quality: draft` always did); `animatic` = half size, 4 samples, no dof; `still` = `final`. Rules: a profile keeps the format's aspect ratio (captions and cards are laid out for it); `final` and `draft` `fps` must equal the episode `fps` (frames come from the audio timeline; `animatic` may differ, it only sets the video frame rate). `render` and `stills` use `final`, `--draft` uses `draft`; `still --profile` and `animatic` use the named profile without rewriting `scene.json`, so rendered frames stay valid.
+
+### 11.2 `stickman caps [--json]`
+Prints one JSON object built from the same tables the validator uses (no hand-kept list): `engine_version`, `schemas`, `episode_fields`, `schema2_fields`, `engine_fields`, `formats` (size), `output` (profile names, fields, per-format defaults), `shot_types` (each with `needs_on`, `needs_target`, `needs_set`, `street_only`), `shot_fields`, `cues` (syntax examples), `transitions` (`["cut"]`), `blocking` (kinds, fields, poses), `gestures`, `face` (key -> min, max), `crowd` (actions, spreads), `cards` (styles, positions, fields), `captions.styles`, `grades`, `ambience`, `focus` (kinds, plus `<cast id>` and `set:<set id>[.<cam>]`), `line_fields`, `acting` (keys, schema 2 defaults), `world` (presets with times, times, landmark kinds with colours), `style` (`"group.key"` -> `{type, default, enum?, min?, max?, min_exclusive?}`), `presets` (`characters` with label and look; `looks` with defaults, enums, colour keys, ranges) and `assets` (every library asset: `id`, `kind`, `version`, `label`, `tags`, `params` with `type`, `default`, `enum`, `min`, `max`, `doc`, `marks`, `cams`, `reveals`, `hides`, `street`). Without `--json` it prints a one-line-per-section overview. A test checks that every enum the validator accepts is listed.
+
+### 11.3 `stickman validate <dir> [--json]`
+Runs the whole config validation (`config.validate`: every rule of sections 2 to 11, library pins and params included) without audio. `--json` prints `{"ok": bool, "errors": [{"path", "message", "fix"}], "warnings": [{"path", "message", "fix"}]}`; `path` is the field path (`lines[3].who`), `fix` the text after the message's `->` or, when there is none, the generic edit command. Exit 0 when `ok`, else 2. An unreadable or non-JSON file is one error with `path` `(file)`. `lines` still validates as a side effect and prints the audio status; `validate` is the canonical check.
+
+### 11.4 `still` and `animatic`
+- `still <dir> --at CUE`: cue syntax of section 2 (`line:3+40%`, seconds...). One frame, the camera of the shot that holds it, rendered by the engine mode `frames` at the chosen profile. Past the end of the video is an error.
+- `animatic <dir> [--ids]`: `animatic.segments` cuts every shot into holds: one hold per shot, and a long shot gets a new hold every 4 s (a last step under 1 s joins the previous). Each hold shows the frame at 60 % of its span (so a one-hold shot is exactly the `stills` frame); the holds tile the timeline, so their lengths sum to the video length. The stills are rendered at the `animatic` profile (engine mode `frames`), joined with ffmpeg's concat demuxer, and the video gets the same audio mix as `mux` (`audio.mix_args` with the two-pass loudnorm), the `captions.ass` plan wrote (captions, title, cards) and no grade. H.264 crf 24, `veryfast`. `--ids` appends to a copy (`build/animatic.ass`) an event every 0.1 s in the top-right corner: the current line id (the id of the line whose start is the latest at or before the frame; `--` before the first line) and the timecode `MM:SS.d`. Measured: a 68 s, 23-shot episode (25 stills at 540x960, 4 samples) takes about 21 s.
+
+### 11.5 `resolve` and `resolved.json`
+`resolve` runs the engine mode `resolve` (it builds the scene, evaluates the animation, renders nothing) and writes `build/resolved.json`; `stills` writes the same file as a by-product (`render` does not). Frame coordinates are normalized to the frame, origin top-left, y down; boxes are `[x0, y0, x1, y1]`, unclipped (values may leave 0..1).
+```json
+{ "version": 1, "fps": 24, "frames": 1629, "width": 1080, "height": 1920,
+  "shots": [ { "id": "S03_cu", "type": "cu", "set": "hall", "on": "ann", "start": 279, "end": 317,
+               "camera": { "location": [2000.43, 1.46, 1.43], "aim": [2000.0, 3.7, 1.35], "lens": 50.0 },
+               "samples": [ { "frame": 279, "camera": { "location": [..], "aim": [..], "lens": 50.0 },
+                              "cast": { "ann": { "set": "hall", "visible": true, "head_box": [0.26, 0.23, 0.74, 0.51],
+                                                  "body_box": [0.2, 0.21, 0.84, 1.43], "on_screen": 0.65, "facing_yaw_deg": -11.0,
+                                                  "gesture": null, "pose": "stand" } } } ] } ] }
+```
+- `samples`: every 6th frame counted from the shot's first frame, plus the shot's last frame. The shot-level `camera` is the camera at the first frame.
+- `camera`: world position of the camera object, the aim point (the Track-To target the camera looks at) and the lens in mm, at that frame. A shot's camera may move (push, dolly), so each sample has its own.
+- Per cast member (extras and the narrator are not listed; every cast id appears in every sample): `set` the set id the figure stands in (the nearest set origin); `visible` false when hidden by blocking (scale 0; the boxes are then `null`, `on_screen` 0, `facing_yaw_deg` null); `head_box` the projection of the head sphere's camera-aligned bounds (a square of the head radius around the head joint; hats are not included); `body_box` the projection of the whole figure (extreme points of every mesh: body, limbs, hat, hair); both are `null` when nothing is in front of the camera, and a box partly behind the camera is built from the points in front of it only; `on_screen` the fraction of `body_box`'s area inside the frame (0 to 1); `facing_yaw_deg` the angle between the character's facing and the direction to the camera, 0 = faces the camera, +90 = faces frame right, -90 = frame left, +-180 = back to the camera; `gesture` the name of the gesture beat active at that frame (the latest started if several) or `null`; `pose` `stand` or `sit`. A character in another set than the shot's is still listed (`set` tells), with `on_screen` 0 in practice.
+
+### 11.6 Engine modes
+`blender -b --factory-startup -P blender/engine.py -- <scene.json> frames <spec.json>` renders `spec.frames = [[frame, "out.png"], ...]` (each with the camera of the shot holding the frame; optional `width`, `height`, `samples`, `dof` override `render.*`); `... resolve [out.json]` writes the report of 11.5 (default `resolved.json` beside `stills_dir`; `stills` mode writes it too, `render` does not). Modes `stills`, `render` and `lineup` are as in section 8.
+
+### 11.7 `build/render_manifest.json`
+Written by `render` (after the frames are checked) and `mux`; the last writer wins and `stage` says which. `scene_sha256` and `build/scene.json` are the source of truth for the resolved style (acting) and profile values: the other hashes only say which inputs produced it. Fields: `stage` (`render` or `mux`), `frames` (`"all"`, or `"A-B"` for `render --frames A-B`, which is a partial render), `engine_files_sha256` (`blender/*.py`), `blender_python`, `library_sha256` (asset id -> sha256 over the asset folder's files, sorted relative path and bytes, for every listed asset), `episode_sha256`, `timeline_sha256`, `presets_sha256`, `created` (UTC), `engine` (`version`, and `commit` and `dirty` when the engine folder is a git checkout, else `null`), `blender`, `ffmpeg` (first line of each tool's version output, `"unknown"` when missing), `gpu` (`nvidia-smi` name, else `"unknown"`), `assets` (`[{id, version}]` for the street, its two landmark props, every `world.sets[].use` and every `blocking[].effect`; props a set's builder places are included when `build.py` names them as a literal `ctx.prop("id"` call, or as `landmark_<backdrop>` through a `backdrop` param; ids built any other way are missed), `inputs` (`audio`: episode-relative clip path -> sha256 for every line; `music`: `{file, sha256}` or `null`; `ambience`: `{preset, file: null}` (synthetic); `fonts`: `[{family, resolved, file, sha256}]` for the caption/card font fontconfig picked), `scene_sha256` (of `build/scene.json`) and `profile` (`name`, `width`, `height`, `fps`, `samples`, `dof`).

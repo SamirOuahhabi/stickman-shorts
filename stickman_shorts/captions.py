@@ -61,7 +61,7 @@ def chunks(text, max_words=4, max_chars=20):
 def timed_chunks(line, cap, fps):
     """[(text, start_s, end_s)] for one timeline line."""
     s, e = line["start"] / fps, line["end"] / fps
-    cs = chunks(line["text"], cap["max_words"], cap["max_chars"])
+    cs = chunks(line.get("display") or line["text"], cap["max_words"], cap["max_chars"])
     total = sum(len(c) + 3 for c in cs)
     out, t = [], s
     for c in cs:
@@ -146,6 +146,24 @@ def card_events(cfg, tl, windows):
            fx("CardBanner", styles["banner"], 5),
            fx("CardCorner", styles["corner"], 7, bs=3, outline=round(14 * k), outc="&H33000000"),
            fx("CardCounter", styles["counter"], 5, outline=round(styles["counter"]["outline"] * k))]
+    return sty, ev
+
+
+def id_overlay(cfg, tl):
+    """(style line, event lines): current line id and timecode in the top-right corner, a new event every 0.1 s (animatic --ids)."""
+    W, H, fps = cfg["width"], cfg["height"], tl["fps"]
+    k = min(W, H) / 1080
+    starts = [(ln["start"], cfg["lines"][i]["id"]) for i, ln in enumerate(tl["lines"])]
+    sty = (f"Style: Ids,{font(style_of(cfg)['font'])},{round(44 * k)},&H0060E0FF,&H00FFFFFF,&H99000000,&H64000000,1,0,0,0,100,100,0,0,3,{round(10 * k)},0,9,0,"
+           f"{round(30 * k)},{round(30 * k)},1")
+    ev, n = [], 0
+    for t in range(0, tl["frames"] * 10 // fps + 1):  # tenths of a second
+        f = round(t * fps / 10)
+        if f >= tl["frames"]:
+            break
+        cur = next((i for fr, i in reversed(starts) if fr <= f), "--")
+        end = min(tl["frames"] / fps, (t + 1) / 10)
+        ev.append(f"Dialogue: 3,{ts(t / 10)},{ts(end)},Ids,,0,0,0,,{cur}  {int(t // 600):02d}:{t // 10 % 60:02d}.{t % 10}")
     return sty, ev
 
 

@@ -13,7 +13,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import __version__, audio, config, library, media, plan
+from . import __version__, animatic, audio, caps, config, library, manifest, media, plan
 from .config import CliError, REPO, preset_file, q
 
 ENGINE = REPO / "blender" / "engine.py"
@@ -144,7 +144,7 @@ def cmd_presets(a):
                     out(f"  {grp[:-1]:<9}{i:<15}{label}")
 
 
-SECTIONS = ("world", "captions", "audio", "grade", "render", "shot_rules", "narrator", "style")
+SECTIONS = ("world", "captions", "audio", "grade", "render", "shot_rules", "narrator", "style", "engine", "assets", "output")
 
 
 def parse_path(path):
@@ -162,7 +162,8 @@ def may_create(keys):
     return (len(keys) == 1 and keys[0] in SECTIONS or keys in (["world", "palette"], ["captions", "colors"], ["world", "landmarks"])
             or keys in (["world", "crowd"], ["narrator", "voice"])
             or keys[0] == "style" and (len(keys) == 2 or keys[1:3] in (["captions", "margin_bottom"], ["captions", "card_anchors"]) and len(keys) <= 4)
-            or len(keys) == 3 and keys[0] == "cast" and keys[2] in ("look", "voice")
+            or keys[:2] == ["output", "profiles"] and len(keys) <= 3
+            or len(keys) == 3 and keys[0] == "cast" and keys[2] in ("look", "voice", "acting")
             or len(keys) == 3 and keys[:2] == ["world", "landmarks"] and keys[2] in ("left", "right"))
 
 
@@ -205,6 +206,39 @@ def cmd_set(a):
         raise CliError("rejected, episode.json unchanged:\n  " + "\n  ".join(errs) + f"\n-> re-run with a valid value: stickman set {q(str(root))} <path>=<value>")
     write_json(root / "episode.json", new)
     out(f"updated {root / 'episode.json'}: " + ", ".join(done))
+
+
+# ---------------------------------------------------------------- caps / validate
+
+def cmd_caps(a):
+    data = caps.build()
+    out(json.dumps(data, indent=2, ensure_ascii=False) if a.json else caps.text(data))
+
+
+def split_error(msg, root):
+    """'path: message -> fix' -> {path, message, fix}; errors without a fix get the generic edit command"""
+    path, _, rest = msg.partition(": ")
+    text, _, fix = rest.partition(" -> ")
+    return dict(path=path, message=text, fix=fix or f"edit {path} in episode.json, or: stickman set {q(str(root))} {path}=<value>")
+
+
+def cmd_validate(a):
+    """full config validation without audio; --json is the machine-readable form (SPEC 11.3)"""
+    try:
+        raw = config.load_raw(a.dir)
+        errs = [split_error(e, a.dir) for e in config.validate(raw)]
+        warns = [split_error(w, a.dir) for w in config.warnings(raw)]
+    except CliError as e:
+        errs, warns = [dict(path="(file)", message=str(e).partition(" -> ")[0], fix=str(e).partition(" -> ")[2] or "fix episode.json")], []
+    if a.json:
+        out(json.dumps(dict(ok=not errs, errors=errs, warnings=warns), indent=2, ensure_ascii=False))
+    else:
+        for e in errs:
+            out(f"error: {e['path']}: {e['message']} -> {e['fix']}")
+        for w in warns:
+            out(f"warning: {w['path']}: {w['message']} -> {w['fix']}")
+        out("ok" if not errs else f"{len(errs)} error(s)")
+    return 2 if errs else 0
 
 
 # ---------------------------------------------------------------- lines / fetch
@@ -315,10 +349,11 @@ def scene_quality(cfg):
         return None
 
 
-def ensure_plan(cfg, tl, draft=False, force=False, show=False):
+def ensure_plan(cfg, tl, draft=False, force=False, show=False, any_quality=False):
+    """any_quality: a scene.json of the other quality is fine (stills and animatics bring their own resolution), so it is not rewritten"""
     p = cfg["paths"]
     quality = "draft" if draft else cfg["render"]["quality"]
-    if force or scene_quality(cfg) != quality or newer([p["episode"], p["timeline"], *config.PRESETS.glob("*.json")], p["scene"]):
+    if force or (scene_quality(cfg) != quality and not (any_quality and scene_quality(cfg))) or newer([p["episode"], p["timeline"], *config.PRESETS.glob("*.json")], p["scene"]):
         scene, warns = plan.run(cfg, tl, draft)
         out(f"plan: wrote {p['scene']} and {p['ass']} ({len(scene['shots'])} shots, {quality})")
         show = True
@@ -370,7 +405,7 @@ def cmd_stills(a):
 def cmd_render(a, tl=None):
     cfg = config.resolve(a.dir)
     tl = ensure_prep(cfg)
-    ensure_plan(cfg, tl, draft=a.draft)
+    scene = ensure_plan(cfg, tl, draft=a.draft)
     if a.frames and not re.fullmatch(r"\d+-\d+", a.frames):
         raise CliError(f"--frames {a.frames}: expected A-B, e.g. --frames 0-120")
     if a.frames and int(a.frames.split("-")[0]) > int(a.frames.split("-")[1]):
@@ -391,15 +426,74 @@ def cmd_render(a, tl=None):
     if bad:
         raise CliError(f"render left bad frames: {', '.join(media.frame_ranges(bad))} -> see {cfg['paths']['log']}, then re-run: "
                        + " ; ".join(f"stickman render {q(str(cfg['root']))}{' --draft' if a.draft else ''} --frames {r}" for r in media.frame_ranges(bad)), 1)
+    manifest.write(cfg, scene, "render", a.frames or "all")
     out(f"render: frames in {cfg['paths']['frames']}")
 
 
 def cmd_mux(a):
     cfg = config.resolve(a.dir)
     tl = ensure_prep(cfg)
-    ensure_plan(cfg, tl, draft=a.draft)
+    scene = ensure_plan(cfg, tl, draft=a.draft)
     mp4 = media.mux(cfg, tl, draft=a.draft)
+    manifest.write(cfg, scene, "mux")
     out(f"mux: {mp4} ({mp4.stat().st_size / 1e6:.1f} MB)")
+
+
+def cue_frame(cfg, scene, cue, what):
+    try:
+        frame = max(config.parse_cue(cue, scene["lines"], scene["render"]["fps"], cfg["style"]["shots"]["preroll"]), 0)
+    except (ValueError, TypeError, IndexError) as e:
+        raise CliError(f"{what} cue {cue!r}: {e}")
+    if frame >= scene["render"]["frames"]:
+        raise CliError(f"{what} cue {cue!r} is past the end of the video ({scene['render']['frames'] / scene['render']['fps']:.1f} s) -> use a cue inside it, e.g. --at line:1")
+    return frame
+
+
+def render_frames(cfg, frames, prof):
+    """engine `frames` mode: render [(frame, png path)] at output profile `prof` (resolution, samples, dof), the scene.json untouched"""
+    spec = cfg["paths"]["build"] / "frames_spec.json"
+    cfg["paths"]["build"].mkdir(parents=True, exist_ok=True)
+    write_json(spec, dict(frames=[[f, str(p)] for f, p in frames], **{k: prof[k] for k in ("width", "height", "samples", "dof")}))
+    run_blender(cfg, "frames", str(spec))
+
+
+def cmd_still(a):
+    cfg = config.resolve(a.dir)
+    scene = ensure_plan(cfg, ensure_prep(cfg), any_quality=True)
+    frame = cue_frame(cfg, scene, a.at, "--at")
+    dest = Path(a.out) if a.out else cfg["paths"]["out"] / f"{cfg['slug']}_still_{frame:04d}.png"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.unlink(missing_ok=True)
+    render_frames(cfg, [(frame, dest.resolve())], cfg["profiles"][a.profile])
+    if not dest.exists():
+        raise CliError(f"no still was written -> see {cfg['paths']['log']}, then re-run: stickman still {q(str(cfg['root']))} --at {a.at}", 1)
+    out(f"still: {dest} (frame {frame}, profile {a.profile})")
+
+
+def cmd_animatic(a):
+    cfg = config.resolve(a.dir)
+    tl = ensure_prep(cfg)
+    scene = ensure_plan(cfg, tl, any_quality=True)
+    segs = animatic.segments(scene["shots"], tl["fps"])
+    d = cfg["paths"]["build"] / "animatic"
+    shutil.rmtree(d, ignore_errors=True)
+    d.mkdir(parents=True)
+    names = [f"a_{i:04d}.png" for i in range(len(segs))]
+    render_frames(cfg, [(sg["still"], d / n) for sg, n in zip(segs, names)], cfg["profiles"]["animatic"])
+    missing = [n for n in names if not (d / n).exists()]
+    if missing:
+        raise CliError(f"{len(missing)} animatic stills were not written (first: {missing[0]}) -> see {cfg['paths']['log']}, then re-run: stickman animatic {q(str(cfg['root']))}", 1)
+    dest = Path(a.out) if a.out else cfg["paths"]["out"] / f"{cfg['slug']}_animatic.mp4"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    animatic.assemble(cfg, tl, segs, [f"animatic/{n}" for n in names], dest.resolve(), ids=a.ids)
+    out(f"animatic: {dest} ({len(segs)} stills, {tl['frames'] / tl['fps']:.1f} s, {dest.stat().st_size / 1e6:.1f} MB)")
+
+
+def cmd_resolve(a):
+    cfg = config.resolve(a.dir)
+    ensure_plan(cfg, ensure_prep(cfg), any_quality=True)
+    run_blender(cfg, "resolve")
+    out(f"resolve: {cfg['paths']['build'] / 'resolved.json'}")
 
 
 def cmd_thumb(a):
@@ -619,6 +713,10 @@ def build_parser():
     p.add_argument("--json", action="store_true")
     p = add("set", cmd_set, "edit episode.json fields")
     p.add_argument("assign", nargs="+", metavar="path=value")
+    p = add("caps", cmd_caps, "every enum and capability an episode file can use", dir_=False)
+    p.add_argument("--json", action="store_true")
+    p = add("validate", cmd_validate, "check episode.json without audio (exit 2 on errors)")
+    p.add_argument("--json", action="store_true")
     p = add("lines", cmd_lines, "line / audio status table")
     p.add_argument("--changed", action="store_true")
     p.add_argument("--json", action="store_true")
@@ -636,6 +734,14 @@ def build_parser():
     p = add("thumb", cmd_thumb, "thumbnail with the title (frame: --frame N, or --at <cue>, else style.thumb.at, else the widest mouth in the first close-up)")
     p.add_argument("--frame", type=int)
     p.add_argument("--at", metavar="CUE", type=lambda v: float(v) if re.fullmatch(r"\d+(\.\d+)?", v) else v, help='cue: seconds, "line:N", "line:N+40%%", "line:N+1.5s"')
+    p = add("still", cmd_still, "render exactly one frame at a cue to a PNG")
+    p.add_argument("--at", metavar="CUE", required=True, type=lambda v: float(v) if re.fullmatch(r"\d+(\.\d+)?", v) else v, help='cue: seconds, "line:N", "line:N+40%%", "line:N+1.5s"')
+    p.add_argument("--profile", choices=list(config.PROFILES), default="still")
+    p.add_argument("--out", metavar="FILE.png")
+    p = add("animatic", cmd_animatic, "one still per shot held for its duration, with the audio mix, captions and cards -> out/<slug>_animatic.mp4")
+    p.add_argument("--ids", action="store_true", help="burn the current line id and the timecode into a corner")
+    p.add_argument("--out", metavar="FILE.mp4")
+    add("resolve", cmd_resolve, "write build/resolved.json: camera and per-character screen boxes per shot (no rendering)")
     p = add("strip", cmd_strip, "12-frame motion strip")
     p.add_argument("--from", dest="start", type=int, required=True)
     p.add_argument("--to", type=int, required=True)

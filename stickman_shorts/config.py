@@ -5,7 +5,7 @@ import re
 import shlex
 from pathlib import Path
 
-from . import library
+from . import __version__, library
 
 REPO = Path(__file__).resolve().parent.parent
 PRESETS = REPO / "presets"
@@ -25,8 +25,8 @@ SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 NARRATOR = "narrator"  # reserved id: the off-screen narrator
 CROWD_ACTIONS = ("cheer", "shrug", "nod", "laugh", "point", "look", "freeze", "gather", "scatter", "return")
 CARD_STYLES = ("stamp", "banner", "corner", "counter")
-KEYS = dict(world=("preset", "time", "landmarks", "palette", "crowd", "sets"), grade=("preset",), cast=("name", "preset", "look", "voice", "x", "turn"),
-            voice=("voice_id", "label", "model"), line=("who", "text", "gap_after", "audio", "focus"),
+KEYS = dict(world=("preset", "time", "landmarks", "palette", "crowd", "sets"), grade=("preset",), cast=("name", "preset", "look", "voice", "x", "turn", "acting"),
+            voice=("voice_id", "label", "model"), line=("who", "text", "gap_after", "audio", "focus", "display", "pause_after", "id"),
             beat=("line", "span", "gesture", "face", "target", "scale", "who", "crowd", "share", "toward", "world"),
             narrator=("name", "voice"), crowd=("count", "spread", "looks", "seed"),
             card=("at", "text", "style", "dur", "pos", "from", "to", "prefix", "suffix", "decimals"),
@@ -60,9 +60,32 @@ STYLE_DEFAULTS = dict(
     audio=dict(duck_threshold=0.03, duck_ratio=8, true_peak=-1.0),
 )
 BROLL_TYPES = ("crowd", "wide", "overhead", "two")
+STYLE_ENUMS = {("shots", "opener"): ("wide", "overhead", "two"), ("shots", "speaker_first"): ("ots", "cu"), ("captions", "title_case"): ("upper", "as-is")}
+# (min, max or None, min is exclusive) of every numeric style parameter
+STYLE_RANGES = {("shots", "preroll"): (0, 2, False), ("shots", "react_cap"): (0, None, True), ("captions", "title_dur"): (0, None, False),
+                ("acting", "talk_arms"): (0, None, False), ("acting", "talk_body"): (0, None, False), ("acting", "listen_nod"): (0, None, False),
+                ("audio", "duck_threshold"): (0, 1, True), ("audio", "duck_ratio"): (1, 20, False), ("audio", "true_peak"): (-9, 0, False)}
 CAST_COLORS = ("#ffffff", "#ffe27a", "#9fe8ff")
 TOP_KEYS = ("title", "slug", "format", "fps", "seed", "world", "narrator", "cast", "lines", "beats", "cards", "shots", "shot_rules",
-            "captions", "audio", "grade", "render", "blocking", "style")
+            "captions", "audio", "grade", "render", "blocking", "style", "engine", "assets", "output")
+SCHEMAS = (1, 2)  # schema 1 = no `engine` block; schema 2 = SPEC section 11
+SCHEMA2_KEYS = ("engine", "assets", "output")
+ENGINE_KEYS = ("schema", "requires", "seed")
+SCHEMA2_STYLE = dict(acting=dict(talk_arms=0.0, talk_body=0.0, listen_nod=0.0))  # inert acting: nothing moves unless the file asks
+ACTING_KEYS = ("talk_arms", "talk_body", "listen_nod", "blink_interval")
+PROFILES = ("final", "draft", "animatic", "still")
+PROFILE_FIELDS = dict(width="int", height="int", fps="int", samples="int", dof="bool")
+SHOT_NEEDS_ON = ("ots", "cu", "react")
+SHOT_NEEDS_TARGET = ("landmark", "landmark_wide")
+FACE_RANGES = dict(brow=(-1, 1), eyes=(0.6, 1.4), smile=(-1, 1))
+BLOCK_KINDS = ("place", "walk", "pose", "effect")
+FOCUS_KINDS = ("town", "crowd", "landmark.left", "landmark.right")  # plus a cast id and set:<set id>[.<cam>]
+CUE_SYNTAXES = ("12.5", "line:3", "line:3+40%", "line:3+1.5s")  # seconds | before line 3 (style.shots.preroll) | % into the line | seconds into the line
+CARD_POSITIONS = ("top", "center", "bottom")
+TRANSITIONS = ("cut",)  # the only shot transition today; the validator uses this when `shots[].transition` arrives
+CROWD_SPREADS = ("street", "sidewalks", "around")
+LINE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
+VERSION = re.compile(r"^\d+\.\d+(\.\d+)?\Z")
 
 
 class CliError(Exception):
@@ -136,16 +159,16 @@ def validate_style(st):
                 continue
             v = st[g][k]
             if (g, k) == ("shots", "preroll"):
-                num(g, k, 0, 2)
+                num(g, k, *STYLE_RANGES[g, k])
             elif (g, k) == ("shots", "opener"):
-                enum(g, k, ("wide", "overhead", "two"))
+                enum(g, k, STYLE_ENUMS[g, k])
             elif (g, k) == ("shots", "two_every"):
                 if not (isint(v) and v >= 0):
                     add(f"{g}.{k}", "must be an integer >= 0 (0 = never)")
             elif (g, k) == ("shots", "speaker_first"):
-                enum(g, k, ("ots", "cu"))
+                enum(g, k, STYLE_ENUMS[g, k])
             elif (g, k) == ("shots", "react_cap"):
-                num(g, k, 0, strict=True)
+                num(g, k, *STYLE_RANGES[g, k])
             elif (g, k) in (("shots", "explicit_opener"), ("shots", "landmark_beats"), ("shots", "outro"), ("captions", "title_split")):
                 boolean(g, k)
             elif (g, k) == ("shots", "broll"):
@@ -164,9 +187,9 @@ def validate_style(st):
                         elif not (_num(m) and m >= 0):
                             add(f"{g}.{k}.{f}", "must be a number >= 0")
             elif (g, k) == ("captions", "title_dur"):
-                num(g, k, 0)
+                num(g, k, *STYLE_RANGES[g, k])
             elif (g, k) == ("captions", "title_case"):
-                enum(g, k, ("upper", "as-is"))
+                enum(g, k, STYLE_ENUMS[g, k])
             elif (g, k) == ("captions", "title_accent"):
                 if not (v is None or isinstance(v, str) and HEX.match(v)):
                     add(f"{g}.{k}", "must be #rrggbb or null (no accent)")
@@ -190,18 +213,156 @@ def validate_style(st):
                     except (ValueError, TypeError, IndexError) as e:
                         add(f"{g}.{k}", f"bad cue {v!r}: {e} (or null for the automatic frame)")
             elif g == "acting" and k != "blink_interval":
-                num(g, k, 0)
+                num(g, k, *STYLE_RANGES[g, k])
             elif (g, k) == ("acting", "blink_interval"):
                 if not (v is None or isinstance(v, list) and len(v) == 2 and all(_num(x) for x in v) and 0 < v[0] <= v[1]):
                     add(f"{g}.{k}", "must be [min, max] seconds between blinks (0 < min <= max), or null for no blinking")
             elif (g, k) == ("audio", "duck_threshold"):
-                num(g, k, 0, 1, strict=True)
+                num(g, k, *STYLE_RANGES[g, k])
             elif (g, k) == ("audio", "duck_ratio"):
-                num(g, k, 1, 20)
+                num(g, k, *STYLE_RANGES[g, k])
             elif (g, k) == ("audio", "true_peak"):
-                if not (_num(v) and -9 <= v <= 0):
-                    add(f"{g}.{k}", "must be a number from -9 to 0 (dBTP)")
+                lo, hi, _ = STYLE_RANGES[g, k]
+                if not (_num(v) and lo <= v <= hi):
+                    add(f"{g}.{k}", f"must be a number from {lo} to {hi} (dBTP)")
     return errs
+
+
+def schema_of(raw):
+    """1 without an `engine` block, else 2 (a malformed block is reported by validate_contract)."""
+    return 2 if isinstance(raw, dict) and "engine" in raw else 1
+
+
+def parse_version(v):
+    """'4.0' / '4.0.1' -> (4, 0, 1); None when it is not a version"""
+    return tuple(int(x) for x in (v + ".0").split(".")[:3]) if isinstance(v, str) and VERSION.match(v) else None
+
+
+def default_profiles(fmt, fps, samples):
+    """Output profiles derived from the format and render settings (SPEC 11): what today's final/draft do, plus animatic and still."""
+    w, h = FORMATS[fmt]
+    half = dict(width=w // 2 // 2 * 2, height=h // 2 // 2 * 2, fps=fps, dof=False)
+    return dict(final=dict(width=w, height=h, fps=fps, samples=samples, dof=True), draft=dict(half, samples=8),
+                animatic=dict(half, samples=4), still=dict(width=w, height=h, fps=fps, samples=samples, dof=True))
+
+
+def validate_contract(raw):
+    """Errors for the schema-2 blocks: engine, assets, output (SPEC 11)."""
+    errs = []
+    add = lambda path, msg: errs.append(f"{path}: {msg}")
+    isint = lambda v: isinstance(v, int) and not isinstance(v, bool)
+    if schema_of(raw) == 1:
+        for k in SCHEMA2_KEYS:
+            if k in raw:
+                add(k, "needs schema 2 -> add the engine block: stickman set <dir> 'engine={\"schema\":2,\"requires\":\"" + __version__ + "\"}'")
+        return errs
+    eng = raw["engine"]
+    if not isinstance(eng, dict):
+        return [f"engine: must be an object {{schema, requires, seed}} -> e.g. \"engine\": {{\"schema\": 2, \"requires\": \"{__version__}\", \"seed\": 3}}"]
+    for k in eng:
+        if k not in ENGINE_KEYS:
+            add(f"engine.{k}", f"unknown field (valid: {', '.join(ENGINE_KEYS)})")
+    if eng.get("schema") != 2:
+        add("engine.schema", f"must be 2 (this engine reads schemas {', '.join(map(str, SCHEMAS))}; schema 1 files have no engine block) -> set engine.schema to 2")
+    if "requires" in eng:
+        want = parse_version(eng["requires"])
+        if want is None:
+            add("engine.requires", "must be a version like \"4.0.0\"")
+        elif want > parse_version(__version__):
+            add("engine.requires", f"the episode needs engine {eng['requires']} but this engine is {__version__} -> update the stickman-shorts checkout (git pull), "
+                                   "or lower engine.requires if the file uses nothing newer")
+    if "seed" in eng:
+        if not isint(eng["seed"]):
+            add("engine.seed", "must be an integer")
+        elif "seed" in raw and raw["seed"] != eng["seed"]:
+            add("seed", f"differs from engine.seed ({eng['seed']}) -> remove the top-level seed, or make both equal")
+    if "assets" in raw:
+        pins = raw["assets"]
+        if not isinstance(pins, dict):
+            add("assets", "must be an object of library asset id -> version (integer)")
+        else:
+            idx = library.scan()[0]
+            for aid, ver in pins.items():
+                if not isint(ver) or ver < 1:
+                    add(f"assets.{aid}", "must be an integer version >= 1")
+                elif aid not in idx:
+                    add(f"assets.{aid}", f"unknown library asset -> run: stickman library list")
+                elif idx[aid]["meta"]["version"] != ver:
+                    add(f"assets.{aid}", f"pinned version {ver} but the library has version {idx[aid]['meta']['version']} of {aid} -> "
+                                         f"re-check the asset and set the pin to {idx[aid]['meta']['version']} (or restore version {ver} in the library)")
+    if "output" in raw:
+        out = raw["output"]
+        if not isinstance(out, dict) or set(out) - {"profiles"}:
+            add("output", "must be an object {profiles: {final, draft, animatic, still}}")
+        elif "profiles" in out:
+            errs += _profile_errs(raw, out["profiles"])
+    return errs
+
+
+def _profile_errs(raw, profs):
+    errs = []
+    add = lambda path, msg: errs.append(f"output.profiles{path}: {msg}")
+    isint = lambda v: isinstance(v, int) and not isinstance(v, bool)
+    if not isinstance(profs, dict):
+        return [f"output.profiles: must be an object of profile name -> {{{', '.join(PROFILE_FIELDS)}}}"]
+    fmt, fps = raw.get("format", "vertical"), raw.get("fps", 24)
+    rd = raw.get("render") if isinstance(raw.get("render"), dict) else {}
+    if fmt not in FORMATS or not isint(fps):
+        return errs  # reported by the top-level checks
+    base = default_profiles(fmt, fps, rd.get("samples", DEFAULTS["render"]["samples"]) if isint(rd.get("samples")) else DEFAULTS["render"]["samples"])
+    for name, pr in profs.items():
+        p = f".{name}"
+        if name not in PROFILES:
+            add(p, f"unknown profile (valid: {', '.join(PROFILES)})")
+            continue
+        if not isinstance(pr, dict):
+            add(p, f"must be an object {{{', '.join(PROFILE_FIELDS)}}}")
+            continue
+        for k, v in pr.items():
+            if k not in PROFILE_FIELDS:
+                add(f"{p}.{k}", f"unknown field (valid: {', '.join(PROFILE_FIELDS)})")
+            elif k in ("width", "height") and not (isint(v) and v >= 16 and v % 2 == 0):
+                add(f"{p}.{k}", "must be an even integer >= 16 (video needs even sizes)")
+            elif k == "fps" and not (isint(v) and 12 <= v <= 60 and 24000 % v == 0):
+                add(f"{p}.{k}", "must be an integer from 12 to 60 that divides 24000")
+            elif k == "samples" and not (isint(v) and v >= 1):
+                add(f"{p}.{k}", "must be an integer >= 1")
+            elif k == "dof" and not isinstance(v, bool):
+                add(f"{p}.{k}", "must be true or false")
+        if errs and any(e.startswith(f"output.profiles{p}") for e in errs):
+            continue
+        m = {**base[name], **pr}
+        if name in ("final", "draft") and m["fps"] != fps:
+            add(f"{p}.fps", f"must equal the episode fps ({fps}): frames come from the audio timeline -> remove it, or change the top-level fps")
+        fw, fh = FORMATS[fmt]
+        if m["width"] * fh != m["height"] * fw:
+            add(p, f"{m['width']}x{m['height']} does not keep the {fmt} aspect ({fw}:{fh}); captions and cards are laid out for it -> use e.g. {fw // 2}x{fh // 2}")
+    return errs
+
+
+def warnings(raw):
+    """Non-fatal findings for `stickman validate` ('field.path: message' strings): things that work but weaken the contract."""
+    out = []
+    if not isinstance(raw, dict) or schema_of(raw) != 2:
+        return out
+    pins = raw.get("assets") if isinstance(raw.get("assets"), dict) else {}
+    w = raw.get("world") if isinstance(raw.get("world"), dict) else {}
+    used = {"street": "world (the street is always built)"}
+    for sid, s in (w.get("sets") if isinstance(w.get("sets"), dict) else {}).items():
+        if isinstance(s, dict) and isinstance(s.get("use"), str):
+            used.setdefault(s["use"], f"world.sets.{sid}")
+    for i, b in enumerate(raw.get("blocking") if isinstance(raw.get("blocking"), list) else []):
+        if isinstance(b, dict) and isinstance(b.get("effect"), str):
+            used.setdefault(b["effect"], f"blocking[{i}]")
+    lms = {"left": "hospital", "right": "civic", **{s: lm.get("kind") for s, lm in (w.get("landmarks") or {}).items() if isinstance(lm, dict)}}
+    for side, kind in lms.items():
+        if kind in KINDS:
+            used.setdefault(f"landmark_{kind}", f"world.landmarks.{side}")
+    out += [f"assets.{aid}: {where} uses {aid} but its version is not pinned -> add \"{aid}\": <version> to assets (see: stickman caps --json)"
+            for aid, where in used.items() if aid not in pins]
+    if isinstance(raw.get("blocking"), list) and any(isinstance(b, dict) and isinstance(b.get("at"), (int, float)) for b in raw["blocking"]):
+        out.append("blocking: numeric cues skip the order-dependent checks here; plan re-checks them against the real timeline")
+    return out
 
 
 def validate(raw):
@@ -264,6 +425,7 @@ def validate(raw):
         if k in cp and not (isinstance(cp[k], int) and not isinstance(cp[k], bool) and cp[k] >= 1):
             add(f"captions.{k}", "must be an integer >= 1")
     errs += validate_style(raw.get("style"))
+    errs += validate_contract(raw)
     amb = raw.get("audio", {}).get("ambience", "park") if isinstance(raw.get("audio"), dict) else "park"
     if amb not in AMBIENCE:
         add("audio.ambience", f"must be one of {', '.join(AMBIENCE)}")
@@ -340,7 +502,7 @@ def validate(raw):
                 add(f"world.crowd.{k}", f"unknown field (valid: {', '.join(KEYS['crowd'])})")
         if "count" in cr and not (isinstance(cr["count"], int) and not isinstance(cr["count"], bool) and 0 <= cr["count"] <= 30):
             add("world.crowd.count", "must be an integer 0 to 30")
-        if cr.get("spread", "street") not in ("street", "sidewalks", "around"):
+        if cr.get("spread", "street") not in CROWD_SPREADS:
             add("world.crowd.spread", "must be street, sidewalks or around")
         lk = cr.get("looks", "mixed")
         for pid in ([lk] if isinstance(lk, str) else lk if isinstance(lk, list) and lk else [None]):
@@ -432,6 +594,9 @@ def validate(raw):
                     add(f"{p}.look.{k}", f"must be a number {LOOK_RANGES[k][0]} to {LOOK_RANGES[k][1]}")
             if c.get("voice") is not None:
                 check_voice(f"{p}.voice", c["voice"])
+            if "acting" in c:
+                errs += [e.replace("style.acting", f"{p}.acting", 1) for e in validate_style({"acting": c["acting"]})] if isinstance(c["acting"], dict) \
+                    else [f"{p}.acting: must be an object (valid: {', '.join(ACTING_KEYS)})"]
 
     lines = raw.get("lines")
     nl = 0
@@ -439,6 +604,13 @@ def validate(raw):
         add("lines", "required non-empty list")
     else:
         nl = len(lines)
+        eff = [ln["id"] if isinstance(ln, dict) and isinstance(ln.get("id"), str) else f"L{i + 1:02d}" for i, ln in enumerate(lines)]  # explicit or default id
+        first, dup = {}, {}  # dup: later line index -> earlier line with the same effective id
+        for i, e in enumerate(eff):
+            if e in first:
+                dup[i] = first[e]
+            else:
+                first[e] = i
         for i, ln in enumerate(lines):
             p = f"lines[{i}]"
             if not isinstance(ln, dict):
@@ -454,12 +626,24 @@ def validate(raw):
                 elif isinstance(f, str) and f.startswith("set:"):
                     st, _, cam = f[4:].partition(".")
                     check_setcam(f"{p}.focus", st, cam or None, "this focus")
-                elif f not in (*ids, "crowd", "town", "landmark.left", "landmark.right"):
+                elif f not in (*ids, *FOCUS_KINDS):
                     add(f"{p}.focus", f"must be a cast id, crowd, town, landmark.left, landmark.right or set:<set id>[.<cam>] (cast: {', '.join(ids) or 'none'})")
             if not isinstance(ln.get("text"), str) or not re.sub(r"\[[^\]]*\]", "", ln["text"]).strip():
                 add(f"{p}.text", "required string with spoken words (not only [directions])")
             if "gap_after" in ln and not (_num(ln["gap_after"]) and ln["gap_after"] >= 0):
                 add(f"{p}.gap_after", "must be a number >= 0")
+            if "pause_after" in ln and not (_num(ln["pause_after"]) and ln["pause_after"] >= 0):
+                add(f"{p}.pause_after", "must be a number >= 0 (seconds of silence after the line)")
+            elif "pause_after" in ln and "gap_after" in ln:
+                add(f"{p}.pause_after", "gap_after says the same thing -> keep only pause_after")
+            if "display" in ln and not (isinstance(ln["display"], str) and re.search(r"\w", ln["display"])):
+                add(f"{p}.display", "must be a string with words (the caption text; the spoken text stays in text)")
+            if "id" in ln:
+                if not (isinstance(ln["id"], str) and LINE_ID.match(ln["id"])):
+                    add(f"{p}.id", "must match [A-Za-z0-9][A-Za-z0-9_-]{0,31}")
+            if i in dup:
+                add(f"{p}.id", f"line id \"{eff[i]}\" is also line {dup[i] + 1}'s ({'explicit' if isinstance(lines[dup[i]], dict) and 'id' in lines[dup[i]] else 'default, by position'}) "
+                                                    f"-> rename one with lines[N].id")
             for k in ln:
                 if k not in KEYS["line"]:
                     add(f"{p}.{k}", f"unknown field (valid: {', '.join(KEYS['line'])})")
@@ -515,7 +699,7 @@ def validate(raw):
             add(f"{p}.gesture", f"must be one of {', '.join(GESTURES)}")
         if acts[0] == "face":
             f = b["face"]
-            rng = dict(brow=(-1, 1), eyes=(0.6, 1.4), smile=(-1, 1))
+            rng = FACE_RANGES
             if not isinstance(f, dict) or not f:
                 add(f"{p}.face", "must be an object with brow, eyes and/or smile")
             else:
@@ -562,7 +746,7 @@ def validate(raw):
                     add(f"{p}.{k}", "only valid on counter cards")
         if "dur" in cd and not (_num(cd["dur"]) and cd["dur"] > 0):
             add(f"{p}.dur", "must be a number > 0")
-        if "pos" in cd and cd["pos"] not in ("top", "center", "bottom"):
+        if "pos" in cd and cd["pos"] not in CARD_POSITIONS:
             add(f"{p}.pos", "must be top, center or bottom")
         try:
             at = parse_cue(cd.get("at"), [{"start": 0, "end": 1}] * nl, 24)
@@ -577,6 +761,9 @@ def validate(raw):
                 add(f"cards[{i}].at", f"overlaps cards[{j}] in time (only a corner card may overlap another card) -> move one with: stickman set <dir> 'cards[{i}].at=<cue>'")
 
     shots = raw.get("shots", "auto")
+    if shots == "auto" and schema_of(raw) == 2:
+        add("shots", "schema 2 needs an explicit list of shots, not \"auto\" (or missing) -> write one entry per cut, e.g. "
+                     "[{\"at\": 0, \"type\": \"wide\"}, {\"at\": \"line:1\", \"type\": \"cu\", \"on\": \"<cast id>\"}]; types: " + ", ".join(SHOT_TYPES))
     if shots != "auto":
         if not isinstance(shots, list) or not shots:
             add("shots", "must be \"auto\" or a non-empty list")
@@ -594,9 +781,9 @@ def validate(raw):
                         add(f"{p}.{k}", "must be a number > 0")
                 if s.get("type") not in SHOT_TYPES:
                     add(f"{p}.type", f"must be one of {', '.join(SHOT_TYPES)}")
-                if s.get("type") in ("ots", "cu", "react") and s.get("on") not in ids:
+                if s.get("type") in SHOT_NEEDS_ON and s.get("on") not in ids:
                     add(f"{p}.on", f"required cast id for {s['type']} shots ({', '.join(ids)})")
-                if s.get("type") in ("landmark", "landmark_wide") and s.get("target") not in ("landmark.left", "landmark.right"):
+                if s.get("type") in SHOT_NEEDS_TARGET and s.get("target") not in ("landmark.left", "landmark.right"):
                     add(f"{p}.target", "required landmark.left or landmark.right")
                 if "on" in s and s["on"] is not None and s["on"] not in ids:
                     add(f"{p}.on", f"unknown cast id \"{s['on']}\"")
@@ -725,7 +912,7 @@ def blocking_track(blocking, cast_ids, sets, index, lines, fps, strict=True, pre
         for k in e:
             if k not in BLOCK_KEYS:
                 add(f"{p}.{k}", f"unknown field (valid: {', '.join(BLOCK_KEYS)})")
-        if not any(k in e for k in ("place", "walk", "pose", "effect")):
+        if not any(k in e for k in BLOCK_KINDS):
             add(p, "needs at least one of place, walk, pose, effect")
         try:
             f = max(parse_cue(e.get("at"), lines, fps, preroll), 0)
@@ -850,7 +1037,9 @@ def resolve(root, raw=None):
         raise CliError("episode.json is invalid:\n  " + "\n  ".join(errs) +
                        f"\n-> fix with: stickman set {q(str(root))} <path>=<value>  (or edit {q(str(root / 'episode.json'))})")
     c = {k: _merge(DEFAULTS[k], raw.get(k, {})) for k in ("shot_rules", "captions", "audio", "grade", "render")}
-    c["style"] = _deep_merge(STYLE_DEFAULTS, raw.get("style", {}))
+    schema = schema_of(raw)
+    c["schema"], c["assets"] = schema, raw.get("assets", {})
+    c["style"] = _deep_merge(_deep_merge(STYLE_DEFAULTS, SCHEMA2_STYLE if schema == 2 else {}), raw.get("style", {}))
     cast_raw = raw.get("cast", {})
     c["captions"]["colors"] = {cid: (raw.get("captions", {}).get("colors", {}).get(cid) or CAST_COLORS[i % 3])
                                for i, cid in enumerate(cast_raw)}
@@ -859,9 +1048,11 @@ def resolve(root, raw=None):
     if nar is not None:
         c["captions"]["colors"][NARRATOR] = raw.get("captions", {}).get("colors", {}).get(NARRATOR) or "#ffffff"
     c.update(root=root, title=raw["title"], slug=raw.get("slug") or slugify(raw["title"]),
-             format=raw.get("format", "vertical"), fps=raw.get("fps", 24), seed=raw.get("seed", 3),
+             format=raw.get("format", "vertical"), fps=raw.get("fps", 24), seed=(raw.get("engine") or {}).get("seed", raw.get("seed", 3)),
              shots=raw.get("shots", "auto"), beats=raw.get("beats", []), cards=raw.get("cards", []))
     c["width"], c["height"] = FORMATS[c["format"]]
+    c["profiles"] = {k: {**v, **raw.get("output", {}).get("profiles", {}).get(k, {})}
+                     for k, v in default_profiles(c["format"], c["fps"], c["render"]["samples"]).items()}
     w = raw.get("world", {})
     wp = preset_file("worlds")[w.get("preset", "suburb")]
     lms = {"left": dict(kind="hospital", label="H"), "right": dict(kind="civic", label="STATE")}
@@ -880,9 +1071,9 @@ def resolve(root, raw=None):
     c["crowd"] = dict(count=cr.get("count", 0), spread=cr.get("spread", "street"), looks=cr.get("looks", "mixed"),
                       seed=cr.get("seed", c["seed"] + 1))
     c["cast"] = [dict(id=cid, name=ce.get("name", cid.title()), look=resolve_look(ce), voice=ce.get("voice"), preset=ce.get("preset", next(iter(preset_file("characters")))),
-                      x=ce.get("x"), turn=ce.get("turn", 30)) for cid, ce in cast_raw.items()]
-    c["lines"] = [dict(index=i + 1, who=ln["who"], text=ln["text"], audio=ln.get("audio"), gap_after=ln.get("gap_after"),
-                       focus=ln.get("focus"))
+                      x=ce.get("x"), turn=ce.get("turn", 30), acting=ce.get("acting") or {}) for cid, ce in cast_raw.items()]
+    c["lines"] = [dict(index=i + 1, who=ln["who"], text=ln["text"], audio=ln.get("audio"), gap_after=ln.get("pause_after", ln.get("gap_after")),
+                       focus=ln.get("focus"), display=ln.get("display"), id=ln.get("id") or f"L{i + 1:02d}")
                   for i, ln in enumerate(raw["lines"])]
     b = root / "build"
     c["paths"] = dict(build=b, audio=root / "audio", manifest=root / "audio" / "manifest.json", wav=b / "dialogue.wav",

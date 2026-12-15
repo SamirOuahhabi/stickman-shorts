@@ -67,6 +67,8 @@ Everything lives in one `episode.json` ([full reference](docs/CONFIG.md)). Edit 
 | `new <dir>` | scaffold an episode (`--example`, `--title`, `--format`, `--cast id:Name:preset[:voice_id]`, `--time`, `--left`/`--right kind:LABEL`, `--captions`, `--grade`, `--ambience`, `--narrator`, `--narrator-voice ID`, `--crowd N`, `--force`); `--example` takes `minimal` |
 | `presets [characters\|worlds\|styles] [--json]` | list preset ids and labels |
 | `set <dir> path=value ...` | edit `episode.json` in place; validated, reverted on error |
+| `caps [--json]` | every enum, capability and library asset an episode file can use |
+| `validate <dir> [--json]` | check `episode.json` without audio; `--json`: `{ok, errors: [{path, message, fix}], warnings}`; exit 2 on errors |
 | `lines <dir> [--changed] [--json]` | per-line status: `ok`, `missing` or `stale` audio, plus character counts |
 | `fetch <dir> N=url-or-path ...` | download or copy the clip for line N and record its hash |
 | `prep <dir>` | clips to `build/dialogue.wav` and `build/timeline.json` |
@@ -74,6 +76,9 @@ Everything lives in one `episode.json` ([full reference](docs/CONFIG.md)). Edit 
 | `stills <dir> [--draft]` | one still per shot and a contact sheet `build/sheet.png` |
 | `render <dir> [--draft] [--frames A-B]` | render PNG frames (all, or a range) |
 | `mux <dir> [--draft]` | frames and audio to `out/<slug>.mp4` (draft: `out/<slug>_draft.mp4`) |
+| `still <dir> --at CUE [--profile P] [--out PNG]` | exactly one frame at a cue |
+| `animatic <dir> [--ids] [--out MP4]` | one still per shot held for its duration, with audio, captions and cards (`out/<slug>_animatic.mp4`); `--ids` burns line id and timecode |
+| `resolve <dir>` | `build/resolved.json`: camera and projected head/body boxes per shot, no rendering |
 | `thumb <dir> [--frame N \| --at CUE]` | `out/<slug>_thumb.png` with the title (frame from `--frame`, `--at`, `style.thumb.at`, else the widest mouth in the first close-up) |
 | `strip <dir> --from A --to B [--every K]` | 12-frame motion strip of rendered frames |
 | `all <dir> [--draft]` | prep, plan, render, mux |

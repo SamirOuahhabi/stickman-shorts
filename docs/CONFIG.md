@@ -29,6 +29,7 @@ Defaults and ranges below come from `stickman_shorts/config.py` and `presets/*.j
 | `grade` | object | `{"preset": "warm-film"}` | |
 | `render` | object | see below | |
 | `style` | object | see [style](#style) | taste parameters of the engine's own choices; every default equals the built-in behaviour |
+| `engine`, `assets`, `output` | objects | none | schema 2 only, see [Schema 2](#schema-2-the-explicit-contract) |
 
 ## world
 
@@ -130,6 +131,9 @@ A non-empty list. Lines are 1-numbered when you refer to them (`beats[].line`, c
 | `who` | string | required | a key of `cast`, or `narrator` when a `narrator` is set |
 | `text` | string | required | must contain spoken words, not only `[directions]` |
 | `gap_after` | number | `audio.gap` | seconds of silence after this line, >= 0 |
+| `pause_after` | number | `audio.gap` | same as `gap_after` (schema 2 name); not both |
+| `display` | string | `text` | caption text when it should differ from what is spoken (`"2026"` for "twenty twenty six"); needs words |
+| `id` | string | `L01`, `L02`... | unique name `[A-Za-z0-9][A-Za-z0-9_-]{0,31}`; shown by `stickman animatic --ids` |
 | `audio` | string | `audio/NN.<ext>` (NN = 2-digit line number) | path relative to the episode folder; no `..`, not absolute |
 | `focus` | string | none | narrator lines only. What the camera opens on: `town` (overhead), `crowd`, `landmark.left`, `landmark.right`, `set:<set id>[.<cam>]` (v3), or a cast id (close-up if that character has a gesture or face beat on the line or is the only cast member, else a two-shot). Unset: the planner rotates through overhead, wide, crowd (if any) and two-shot, with a crowd or world beat on the line steering it |
 
@@ -377,6 +381,34 @@ These choices are built in and have no `style` key:
 - music ducking attack (20 ms) and release (300 ms);
 - size, outline and margin of the opening title and of the thumbnail title.
 
+## Schema 2: the explicit contract
+
+A file with an `engine` block is **schema 2**: written by a program, checked against `stickman caps --json`, and free of the engine's own taste. Files without it are schema 1 and render exactly as before. `stickman validate <dir> --json` returns `{"ok", "errors": [{path, message, fix}], "warnings"}` (exit 2 on errors); full rules in SPEC section 11.
+
+```json
+{
+  "engine": { "schema": 2, "requires": "4.0.0", "seed": 3 },
+  "assets": { "street": 1 },
+  "output": { "profiles": { "animatic": { "width": 540, "height": 960, "fps": 24, "samples": 4, "dof": false } } },
+  "cast": { "ann": { "name": "Ann", "acting": { "talk_arms": 0.6, "blink_interval": [3, 6] } } },
+  "lines": [ { "who": "ann", "text": "Twenty twenty six.", "display": "2026.", "pause_after": 0.8, "id": "open" } ],
+  "shots": [ { "at": 0, "type": "wide" }, { "at": "line:1", "type": "cu", "on": "ann" } ]
+}
+```
+
+| field | rule |
+|---|---|
+| `engine.schema` | `2` |
+| `engine.requires` | optional minimum engine version (`4.0.0`); a newer one is an error telling you to update the checkout |
+| `engine.seed` | optional integer, replaces the top-level `seed` (both may be present only if equal) |
+| `shots` | must be an explicit list; `"auto"` or missing is an error |
+| `style.acting.talk_arms`, `talk_body`, `listen_nod` | default `0` (still); `blink_interval` stays `[2.4, 5.0]`. Set a value to switch the idle acting on |
+| `cast.<id>.acting` | `{talk_arms, talk_body, listen_nod, blink_interval}` for one character (also allowed in schema 1) |
+| `assets` | `{asset id: version}`; an id the library lacks or a version that differs is an error naming both versions; unpinned library assets the file uses are `validate` warnings |
+| `output.profiles` | `final`, `draft`, `animatic`, `still`, each `{width, height, fps, samples, dof}`. Defaults: `final` format size and `render.samples`, dof on; `draft` half size, 8 samples, no dof; `animatic` half size, 4 samples, no dof; `still` as `final`. Sizes are even and keep the format's aspect; `final`/`draft` `fps` must equal `fps`. `render --draft` uses `draft` |
+
+Related commands: `stickman caps [--json]` (everything the file may contain), `stickman still <dir> --at CUE [--profile P] [--out PNG]`, `stickman animatic <dir> [--ids] [--out MP4]`, `stickman resolve <dir>` (writes `build/resolved.json`: camera and head/body boxes per shot, SPEC 11.5) and `build/render_manifest.json` (written by `render` and `mux`: engine commit, tool versions, GPU, asset versions, input hashes).
+
 ## Editing with `set`
 
 ```bash
@@ -387,7 +419,7 @@ stickman set <episode> world.time=golden cast.jake.look.hat=beanie
 - Paths use dots for objects and `[n]` for lists. List indexes are **0-based**: `lines[0].text` is line 1.
 - Alias: `line:N.` is **1-based** and expands to `lines[N-1].`, so `'line:4.text="..."'` is `lines[3].text`.
 - All assignments are applied together, the result is validated, and nothing is written if validation fails.
-- `set` can create `world`, `narrator`, `captions`, `audio`, `grade`, `render`, `shot_rules`, `world.palette`, `world.landmarks`, `world.landmarks.left|right`, `world.crowd`, `narrator.voice`, `style` and its groups, `captions.colors`, and `cast.<id>.look|voice`. Any other missing parent is treated as a typo and rejected.
+- `set` can create `world`, `narrator`, `captions`, `audio`, `grade`, `render`, `shot_rules`, `engine`, `assets`, `output` (and `output.profiles.<name>`), `world.palette`, `world.landmarks`, `world.landmarks.left|right`, `world.crowd`, `narrator.voice`, `style` and its groups, `captions.colors`, and `cast.<id>.look|voice|acting`. Any other missing parent is treated as a typo and rejected.
 - It cannot append to a list (`lines[8]` past the end fails); edit the file to add lines or beats, or replace a whole list: `'beats=[{"line":1,"gesture":"wave","who":"ann"}]'`.
 
 ## v3: sets and blocking

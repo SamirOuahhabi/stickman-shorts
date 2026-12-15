@@ -112,7 +112,7 @@ def prep(cfg):
         peak = sorted(rms)[int(len(rms) * 0.95)] or 1.0
         rms_per_line.append([round(min(1.0, r / peak), 3) for r in rms])
         lines.append(dict(index=ln["index"], who=ln["who"], text=strip_directions(ln["text"]),
-                          start=start // spf, end=(start + len(pcm)) // spf))
+                          start=start // spf, end=(start + len(pcm)) // spf, **({"display": ln["display"]} if ln.get("display") else {})))
         gap = a["gap"] if ln["gap_after"] is None else ln["gap_after"]
         track.extend([0] * int(gap * SR))
     # the last line gets `tail` instead of a gap
