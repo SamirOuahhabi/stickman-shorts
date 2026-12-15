@@ -1,0 +1,39 @@
+{
+  "id": "landmark_tower",
+  "kind": "prop",
+  "version": 1,
+  "label": "Office tower: glass-banded high-rise with a rooftop billboard",
+  "tags": [
+    "landmark",
+    "exterior",
+    "building"
+  ],
+  "params": {
+    "label": {
+      "type": "str",
+      "default": "",
+      "doc": "text on the sign"
+    },
+    "color": {
+      "type": "color",
+      "default": "#5d8fb8",
+      "doc": "main colour"
+    },
+    "w": {
+      "type": "float",
+      "default": 9,
+      "doc": "width across the facade (m)"
+    },
+    "d": {
+      "type": "float",
+      "default": 9,
+      "doc": "depth (m)"
+    },
+    "h": {
+      "type": "float",
+      "default": 30,
+      "doc": "height (m)"
+    }
+  },
+  "made_for": "v1 street"
+}

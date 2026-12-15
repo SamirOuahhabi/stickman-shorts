@@ -6,10 +6,15 @@ usage: blender -b --factory-startup -P blender/engine.py -- <abs scene.json> <st
   lineup : look-dev; ignores shots, puts the whole cast side by side on the sidewalk, writes lineup.png
 v2 (all optional): crowd + crowd_actions (extras built with build_character), world_keys (time-of-day keys),
   bank/factory landmarks, crowd/overhead shots. The narrator is never built.
+Places (the street, landmarks) are library assets built through blender/library_rt.py: see docs/LIBRARY.md.
 Axes: Z up, characters are built facing -Y, the street runs along X. No numpy, no external assets.
 """
 import bpy, bmesh, json, math, os, random, re, sys, traceback
+from types import SimpleNamespace
 from mathutils import Euler, Matrix, Vector
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import library_rt  # noqa: E402
 
 
 def warn(msg):
@@ -484,49 +489,10 @@ PALETTE = dict(lawn="#8cc068", walk="#e8dcc4", curb="#d6d1c7", road="#7d8796", r
                hedge="#5e9b48", trunk="#8a6448", glass="#a9d4f0", trim="#fbfaf6")
 TIME = dict(sun_energy=3.2, sun_elevation_deg=42, sun_azimuth_deg=-35, sun_color="#ffffff", sky_bottom="#eaf1f2", sky_top="#79b4e6",
             ambient=(0.45, 0.47, 0.52))
-LM_DEFAULT = dict(left=dict(x=-17, y=5.0, w=12, d=8, h=10), right=dict(x=17, y=5.0, w=14, d=9, h=10.7))
-LM_COLOR = dict(hospital="#3f78c8", civic="#c3c6cf", tower="#5d8fb8", school="#b6634a", shop="#e0a14a", bank="#d8cfb4",
-                factory="#a9553f")
+LM_DEFAULT = {}  # end-landmark footprints: owned by library/sets/street/build.py, copied here in run()
 P = dict(PALETTE)
-WORLD = {}  # handles for world_keys animation (sun, sky nodes, lamp bulb), filled by build_world
+WORLD = {}  # handles for world_keys animation (sun, sky nodes, lamp bulb), filled by setup_world
 WORLD_KEYS = []
-
-
-def build_house(h):
-    g = empty("house", loc=(h["x"], h["y"], 0), rot=(0, 0, 0 if h.get("front", -1) < 0 else math.pi))
-    w, d, ht = h["w"], h["d"], h["h"]
-    obj("hbody", box(w, d, ht), env(h.get("wall", P["houses"][0])), g, smooth=False, outline=0.02)
-    obj("trim", box(w + 0.1, d + 0.1, 0.18, ht), env(P["trim"]), g, smooth=False)
-    obj("roof", prism(w + 0.6, d + 0.6, 2.2, ht + 0.16), env(h.get("roof", P["roofs"][0])), g, smooth=False, outline=0.02)
-    rows = (1.4, ht * 0.66)
-    for wx in (-w / 4, w / 4):
-        for wz in rows:
-            if wz == rows[0] and wx > 0:
-                obj("door", box(0.9, 0.06, 2.0), env("#6e5a7e"), g, (wx, -d / 2 - 0.02, 0), smooth=False)
-                continue
-            obj("wframe", box(1.15, 0.05, 1.25), env(P["trim"]), g, (wx, -d / 2 - 0.02, wz - 0.1), smooth=False)
-            obj("glass", box(0.95, 0.06, 1.05), env(P["glass"]), g, (wx, -d / 2 - 0.03, wz), smooth=False)
-    obj("hedge", box(w - 1.2, 0.8, 0.8, bevel=0.3), env(P["hedge"]), g, (0, -d / 2 - 1.2, 0), outline=0.02)
-
-
-def build_tree(t, rnd):
-    s = t.get("s", 1.0)
-    g = empty("tree", loc=(t["x"], t["y"], 0))
-    obj("trunk", cylinder(0.13 * s, 2.2 * s, 10), env(P["trunk"]), g, smooth=False)
-
-    def blob(bm):
-        bmesh.ops.create_icosphere(bm, subdivisions=3, radius=1.2 * s)
-        for v in bm.verts:
-            v.co *= 1 + rnd.uniform(-0.06, 0.06)
-    c = t.get("color", P["trees"][0])
-    obj("crown", blob, env(c), g, (0, 0, 2.6 * s), outline=0.02)
-    obj("crown2", blob, env(shade(c, 0.12)), g, (0.7 * s, 0.3, 2.1 * s), scale=(0.65, 0.65, 0.65), outline=0.02)
-
-
-def build_lamp(lp):
-    g = empty("lamp", loc=(lp["x"], lp["y"], 0))
-    obj("pole", cylinder(0.05, 3.6, 12), env("#3b3f4a"), g, outline=0.01)
-    obj("lhead", ellipsoid(0.2, 0.2, 0.14), bulb_material() if WORLD_KEYS else env("#fff3c4"), g, (0, 0, 3.7), outline=0.01)
 
 
 def bulb_material():
@@ -544,177 +510,18 @@ def bulb_material():
     return bpy.data.materials["bulb"]
 
 
-def lm_text(name, label, size, maxw, color, parent, loc):
-    return text(name, label, size, ink_flat(color), parent, loc, maxw=maxw)
-
-
-def lm_hospital(g, w, d, h, color, label):
-    e = lambda c: env(c)
-    obj("body", box(w, d, h), e("#f2efe8"), g, smooth=False, outline=0.03)
-    obj("band", box(w + 0.1, d + 0.1, 0.07 * h, 0.36 * h), e(color), g, smooth=False)
-    obj("roofslab", box(w + 0.4, d + 0.4, 0.04 * h, h), e("#dcd8cf"), g, smooth=False)
-    s = min(0.2 * w, 0.26 * h)
-    obj("sign", box(s, 0.3, s, 0.667 * h), e(color), g, (0, -d / 2 - 0.1, 0), smooth=False, outline=0.02)
-    lm_text("label", label, 0.83 * s, 0.86 * s, "#ffffff", g, (0, -d / 2 - 0.3, 0.667 * h + s / 2))
-    for z in (0.13 * h, 0.52 * h):
-        for x in (-0.35, -0.183, 0.183, 0.35):
-            obj("win", box(0.108 * w, 0.06, 0.16 * h), e(P["glass"]), g, (x * w, -d / 2 - 0.03, z), smooth=False)
-    obj("door", box(0.2 * w, 0.06, min(0.2 * w, 0.27 * h)), e(P["glass"]), g, (0, -d / 2 - 0.03, 0), smooth=False)
-
-
-def lm_civic(g, w, d, h, color, label, cols=(-0.357, -0.214, -0.071, 0.071, 0.214, 0.357), sym=None):
-    e = lambda c: env(c)
-    stone, dark = e(color), e(shade(color, -0.25))
-    st = 0.033 * h
-    for i, (sw, sd) in enumerate(((1.0, 1.0), (0.93, 0.933), (0.857, 0.867))):
-        obj("step", box(w * sw, d * sd, st, i * st), stone, g, smooth=False, outline=0.02)
-    z0, ch = 3 * st, 0.58 * h
-    obj("cella", box(0.75 * w, 0.667 * d, ch, z0), dark, g, (0, 0.09 * d, 0), smooth=False, outline=0.02)
-    for cx in cols:
-        obj("col", cylinder(0.027 * w, ch, 16, z0), e("#eceef2"), g, (cx * w, -0.356 * d, 0), outline=0.02)
-    eh = 0.103 * h
-    obj("entab", box(0.857 * w, 0.867 * d, eh, z0 + ch), stone, g, smooth=False, outline=0.02)
-    obj("ped", prism(0.886 * w, 0.889 * d, 0.224 * h, z0 + ch + eh), dark, g, smooth=False, outline=0.02)
-    lm_text("label", label, 0.77 * eh, 0.78 * w, "#2a2d38", g, (0, -0.44 * d, z0 + ch + eh / 2))
-    if sym:  # gold symbol on the pediment face
-        lm_text("sym", sym, 0.17 * h, 0.2 * w, "#c9a227", g, (0, -0.4445 * d - 0.05, z0 + ch + eh + 0.075 * h))
-
-
-def lm_bank(g, w, d, h, color, label):
-    lm_civic(g, w, d, h, color, label, cols=(-0.3, -0.15, 0.0, 0.15, 0.3), sym="$")
-    obj("vault", box(0.1 * w, 0.06, 0.28 * h, 0.099 * h), env("#8a6a2f"), g, (0, -0.245 * d - 0.03, 0), smooth=False)
-
-
-def sawtooth(w, d, h, z0=0.0):
-    """right-triangle prism: slope rising toward +X, vertical glazed face at +X, extruded along Y"""
-    def b(bm):
-        v = [bm.verts.new(p) for p in ((-w / 2, -d / 2, z0), (w / 2, -d / 2, z0), (w / 2, -d / 2, z0 + h),
-                                       (-w / 2, d / 2, z0), (w / 2, d / 2, z0), (w / 2, d / 2, z0 + h))]
-        for f in ((0, 1, 2), (5, 4, 3), (0, 3, 4, 1), (1, 4, 5, 2), (2, 5, 3, 0)):
-            bm.faces.new([v[i] for i in f])
-    return b
-
-
-def lm_factory(g, w, d, h, color, label):
-    e = lambda c: env(c)
-    hall = 0.62 * h
-    obj("body", box(w, d, hall), e(color), g, smooth=False, outline=0.03)
-    obj("plinth", box(w + 0.1, d + 0.1, 0.05 * h), e(shade(color, -0.3)), g, smooth=False)
-    n = 4
-    for i in range(n):
-        obj("saw", sawtooth(w / n, d + 0.2, 0.2 * h, hall), e("#6d7690"), g, (-w / 2 + (i + 0.5) * w / n, 0, 0), smooth=False, outline=0.02)
-        obj("sawglass", box(0.02, d * 0.9, 0.15 * h, hall + 0.02 * h), e(P["glass"]), g, (-w / 2 + (i + 1) * w / n + 0.01, 0, 0), smooth=False)
-    cx, cy = 0.3 * w, 0.2 * d
-    obj("chimney", cylinder(0.05 * w, 1.0 * h, 20), e(shade(color, -0.15)), g, (cx, cy, 0), outline=0.03)
-    obj("chimtop", cylinder(0.062 * w, 0.06 * h, 20, 0.97 * h), e("#2a2d38"), g, (cx, cy, 0), outline=0.02)
-    obj("band", box(w + 0.1, d + 0.1, 0.04 * h, 0.5 * h), e(shade(color, 0.25)), g, smooth=False)
-    obj("sign", box(0.5 * w, 0.25, 0.12 * h, 0.4 * h), e("#20242e"), g, (0, -d / 2 - 0.1, 0), smooth=False, outline=0.02)
-    lm_text("label", label, 0.09 * h, 0.46 * w, "#f6f2e8", g, (0, -d / 2 - 0.26, 0.46 * h))
-    for x in (-0.38, -0.2, 0.2, 0.38):
-        obj("win", box(0.1 * w, 0.06, 0.12 * h), e(P["glass"]), g, (x * w, -d / 2 - 0.03, 0.15 * h), smooth=False)
-    obj("door", box(0.2 * w, 0.06, 0.26 * h), e("#4a4f5c"), g, (0, -d / 2 - 0.03, 0), smooth=False)
-
-
-def lm_tower(g, w, d, h, color, label):
-    e = lambda c: env(c)
-    obj("body", box(w, d, h), e(color), g, smooth=False, outline=0.03)
-    light = e(shade(color, 0.35))
-    for i in range(1, min(14, int(h / 1.4))):
-        obj("floor", box(w + 0.08, d + 0.08, 0.1, i * h / min(14, int(h / 1.4))), light, g, smooth=False)
-    for i in range(1, 7):
-        obj("mull", box(0.12, 0.06, h), light, g, (-w / 2 + i * w / 7, -d / 2 - 0.03, 0), smooth=False)
-    obj("crown", box(0.8 * w, 0.8 * d, 0.06 * h, h), e(shade(color, -0.2)), g, smooth=False, outline=0.02)
-    sh = max(1.4, 0.14 * h)
-    z = h + 0.06 * h + 0.5
-    for x in (-0.38 * w, 0.38 * w):
-        obj("post", box(0.2, 0.2, 0.5), e("#3b3f4a"), g, (x, -0.3 * d, h + 0.06 * h), smooth=False)
-    obj("board", box(0.9 * w, 0.25, sh, z), e("#20242e"), g, (0, -0.3 * d, 0), smooth=False, outline=0.02)
-    lm_text("label", label, 0.72 * sh, 0.84 * w, "#f6f2e8", g, (0, -0.3 * d - 0.2, z + sh / 2))
-
-
-def lm_school(g, w, d, h, color, label):
-    e = lambda c: env(c)
-    obj("body", box(w, d, h), e(color), g, smooth=False, outline=0.03)
-    obj("cornice", box(w + 0.3, d + 0.3, 0.05 * h, h), e("#e8e2d4"), g, smooth=False)
-    bw, bd = 0.38 * w, 1.0
-    yf = -d / 2 - bd
-    obj("bay", box(bw, bd + 0.3, 1.12 * h), e(shade(color, 0.12)), g, (0, -d / 2 - bd / 2 + 0.15, 0), smooth=False, outline=0.025)
-    obj("gable", prism(bw + 0.4, bd + 0.5, 0.16 * h, 1.12 * h), e("#8f94a3"), g, (0, -d / 2 - bd / 2 + 0.15, 0), smooth=False, outline=0.02)
-    obj("door", box(0.14 * w, 0.08, 0.26 * h), e("#6e5a7e"), g, (0, yf - 0.03, 0), smooth=False)
-    obj("banner", box(0.34 * w, 0.1, 0.11 * h, 0.4 * h), e("#f1ede6"), g, (0, yf - 0.05, 0), smooth=False)
-    lm_text("label", label, 0.09 * h, 0.31 * w, "#2a2d38", g, (0, yf - 0.16, 0.455 * h))
-    r = 0.075 * h
-    obj("clock", cylinder(r, 0.08, 28, -0.04), e("#ffffff"), g, (0, yf - 0.05, 0.84 * h), (math.pi / 2, 0, 0), outline=0.015)
-    obj("hand1", box(0.04, 0.03, 0.8 * r, 0.0), e("#20242e"), g, (0, yf - 0.1, 0.84 * h), smooth=False)
-    obj("hand2", box(0.7 * r, 0.03, 0.04), e("#20242e"), g, (0.3 * r, yf - 0.1, 0.84 * h), smooth=False)
-    for z in (0.12 * h, 0.55 * h):
-        for x in (-0.41, -0.29, 0.29, 0.41):
-            obj("wframe", box(0.085 * w, 0.05, 0.2 * h), e("#f1ede6"), g, (x * w, -d / 2 - 0.02, z - 0.01 * h), smooth=False)
-            obj("glass", box(0.07 * w, 0.06, 0.18 * h), e(P["glass"]), g, (x * w, -d / 2 - 0.03, z), smooth=False)
-
-
-def lm_shop(g, w, d, h, color, label):
-    e = lambda c: env(c)
-    obj("body", box(w, d, h), e(color), g, smooth=False, outline=0.03)
-    obj("signband", box(w + 0.1, 0.25, 0.26 * h, 0.72 * h), e("#2a2d38"), g, (0, -d / 2 - 0.1, 0), smooth=False, outline=0.02)
-    lm_text("label", label, 0.19 * h, 0.9 * w, "#f6f2e8", g, (0, -d / 2 - 0.26, 0.85 * h))
-    n = 8
-    aw = shade(color, -0.3)
-    for i in range(n):
-        obj("awn", box(w * 1.02 / n, 1.5, 0.08), e("#f6f2e8" if i % 2 else aw), g, (-w * 0.51 + (i + 0.5) * w * 1.02 / n, -d / 2 - 0.7, 0.58 * h),
-            (-0.3, 0, 0), smooth=False, outline=0.012)
-    obj("window", box(0.58 * w, 0.06, 0.32 * h), e(P["glass"]), g, (-0.14 * w, -d / 2 - 0.03, 0.12 * h), smooth=False)
-    obj("door", box(0.15 * w, 0.06, 0.42 * h), e("#6e5a7e"), g, (0.34 * w, -d / 2 - 0.03, 0), smooth=False)
-
-
-LANDMARKS = dict(hospital=lm_hospital, civic=lm_civic, tower=lm_tower, school=lm_school, shop=lm_shop, bank=lm_bank, factory=lm_factory)
-
-
 def grey3(a):
     return (a,) * 3 if isinstance(a, (int, float)) else tuple(a[:3])
 
 
-def build_world(world):
+def setup_world(world):
+    """palette, sun and sky (shared by every set). The places themselves come from the library."""
     global P
-    P = dict(PALETTE)
+    P.clear()
+    P.update(PALETTE)
     P.update(world.get("palette") or {})
     tm = dict(TIME)
     tm.update(world.get("time") or {})
-    layout = world.get("layout") or {}
-    rnd = random.Random(7)
-    big = lambda n, c, w, d, h, z0, loc: obj(n, box(w, d, h, z0), env(P[c] if c in P else c), loc=loc, smooth=False)
-    big("lawn", "lawn", 200, 200, 0.1, -0.13, (0, 0, 0))
-    big("walk_near", "walk", 60, 3.0, 0.15, -0.15, (0, -0.2, 0))
-    for x in range(-30, 31, 2):
-        big("joint", shade(P["walk"], -0.1), 0.03, 3.0, 0.005, 0.0, (x, -0.2, 0))
-    big("curb", "curb", 60, 0.25, 0.17, -0.15, (0, 1.42, 0))
-    big("road", "road", 60, 7.0, 0.13, -0.13, (0, 5.0, 0))  # top at 0, above the lawn (-0.03)
-    for x in range(-29, 30, 3):
-        big("dash", "road_line", 1.6, 0.16, 0.01, 0.0, (x, 5.0, 0))
-    for y in (1.75, 8.25):
-        big("edge", "edge_line", 60, 0.1, 0.01, 0.0, (0, y, 0))
-    big("curb_far", "curb", 60, 0.25, 0.17, -0.15, (0, 8.6, 0))
-    big("walk_far", "walk", 60, 2.4, 0.15, -0.15, (0, 9.9, 0))
-    for h in layout.get("houses", []):
-        build_house(h)
-    for t in layout.get("trees", []):
-        build_tree(t, rnd)
-    for lp in layout.get("lamps", []):
-        build_lamp(lp)
-    roots = {}
-    for side, lm in (world.get("landmarks") or {}).items():
-        if side not in ("left", "right") or not lm:
-            continue
-        box_ = dict(LM_DEFAULT[side])
-        box_.update((layout.get("landmarks") or {}).get(side) or {})
-        kind = lm.get("kind")
-        if kind not in LANDMARKS:
-            warn(f"unknown landmark kind {kind!r} on {side}, skipped")
-            continue
-        # +X end landmark faces -X, -X end faces +X; local front is -Y
-        g = empty("landmark_" + side, loc=(box_["x"], box_["y"], 0), rot=(0, 0, -math.pi / 2 if box_["x"] > 0 else math.pi / 2))
-        LANDMARKS[kind](g, box_["w"], box_["d"], box_["h"], lm.get("color") or LM_COLOR[kind], str(lm.get("label") or ""))
-        roots[side] = g
     # lighting, sky: gradient for camera rays, flat ambient grey for light
     sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
     COL.objects.link(sun)
@@ -739,7 +546,52 @@ def build_world(world):
     WORLD["ramp"], WORLD["amb"] = wr, amb
     wn.links.new(lp.outputs["Is Camera Ray"], ms.inputs[0]); wn.links.new(amb.outputs[0], ms.inputs[1]); wn.links.new(sky.outputs[0], ms.inputs[2])
     wn.links.new(ms.outputs[0], wn.nodes["World Output"].inputs[0])
-    return roots, layout
+
+
+# ---------------------------------------------------------------- asset library (SPEC 10.1)
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SIT_HIP = 0.535  # hip joint height when seated: feet flat on the floor, seat top at ~0.47 m
+
+
+def make_lib(seed, fps, world):
+    """the library loader whose ctx is the only API an asset may use (besides bpy/bmesh/math/random/mathutils)"""
+    chars = json.load(open(os.path.join(REPO, "presets", "characters.json")))
+    worlds = json.load(open(os.path.join(REPO, "presets", "worlds.json")))
+    colors = (worlds.get(world.get("preset")) or worlds["suburb"])["crowd_colors"]
+    figs = [0]
+
+    def make_ctx(lib, set_id):
+        def prop(aid, parent=None, loc=(0, 0, 0), rot_deg=0, params=None):
+            lib.assets[aid]  # KeyError for an unknown id, before anything is created
+            return lib.build(ctx, aid, empty(aid, parent, loc, (0, 0, math.radians(rot_deg))), params or {})
+
+        def figure(parent, loc, facing_deg, seed, pose="stand"):
+            """static background stick figure: seeded preset + crowd colours, 'stand' or 'sit' (hips at SIT_HIP, thighs forward)"""
+            rr = random.Random(f"{seed}:figure")
+            look = dict(chars[rr.choice(sorted(chars))]["look"], build=round(rr.uniform(0.9, 1.1), 2), height=round(rr.uniform(0.92, 1.06), 2),
+                        top_color=rr.choice(colors), bottom_color=rr.choice(colors), accent=None)
+            figs[0] += 1
+            cid = f"{set_id}_fig{figs[0]}"
+            j = build_character(cid, resolve_look(cid, look), Vector(loc), facing_deg)
+            j["root"].parent = parent
+            if pose == "sit":
+                j["hips"].location.z = SIT_HIP
+                for side in "RL":
+                    j[side]["th"].rotation_euler, j[side]["kn"].rotation_euler = (-math.pi / 2, 0, 0), (math.pi / 2, 0, 0)
+            return j
+
+        ctx = SimpleNamespace(
+            obj=obj, empty=empty, box=box, cylinder=cylinder, prism=prism, lathe=lathe, torus=torus, ellipsoid=ellipsoid, text=text,
+            toon=toon, flat=flat, env=env, cloth=cloth, ink_flat=ink_flat, hexc=hexc, shade=shade, P=P, kf=kf, prop=prop, has=lambda aid: aid in lib.assets, figure=figure,
+            rng=random.Random(f"{seed}:{set_id}"), fps=fps, warn=warn, Vector=Vector)
+        return ctx
+
+    return library_rt.Library(make_ctx, warn)
+
+
+def build_asset(lib, set_id, asset_id, origin, params):
+    """build a library set at `origin`; returns its result (marks, cams, parts, root), still local to the root"""
+    return lib.build(lib.make_ctx(lib, set_id), asset_id, empty(set_id, None, origin), params)
 
 
 # ---------------------------------------------------------------- animation
@@ -1325,7 +1177,17 @@ def run():
     COL = scn.collection
     init_materials()
     WORLD_KEYS[:] = scene.get("world_keys") or []
-    roots, layout = build_world(scene.get("world") or {})
+    world = scene.get("world") or {}
+    setup_world(world)
+    lib = make_lib(seed, FPS, world)
+    layout = world.get("layout") or {}
+    street = build_asset(lib, "street", "street", (0, 0, 0), dict(layout=layout, landmarks=world.get("landmarks") or {}))
+    LM_DEFAULT.update(lib.module("street").LM_DEFAULT)
+    roots = {k[len("landmark_"):]: ob for k, ob in street["parts"].items() if k.startswith("landmark_")}
+    if WORLD_KEYS:  # lamp heads get the glowing bulb material
+        for k, ob in street["parts"].items():
+            if k.startswith("lamp_head_"):
+                ob.data.materials[0] = bulb_material()
 
     cast = scene.get("cast", [])
     if mode == "lineup":

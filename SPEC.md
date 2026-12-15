@@ -410,7 +410,7 @@ library/
 - `blocking` (top-level list, optional): each entry has `at` (cue, same syntax as shots) and at least one of `place`, `walk`, `pose`, `effect`:
   - `place`: cast id → `"<set>.<mark>"`, `"street.home"` (the cast member's v2 spot) or `null` (hidden, off stage). Instant: meant to happen on a cut. The character takes the mark's position and facing.
   - `walk`: cast id → `"<set>.<mark>"` in the set the character is already in (another set is an error), over `dur` seconds (required with `walk`, > 0). Walk cycle as the crowd (§9.2), turning to the travel direction, then to the mark's facing over the last 0.3 s. `plan` warns when `dur` is shorter than distance / 1.8 m·s⁻¹.
-  - `pose`: cast id → `stand` | `sit`. `sit` lowers the hips to seat height (0.47 m), thighs forward, shins down; gestures and faces still play. Applies from `at` (instant).
+  - `pose`: cast id → `stand` | `sit`. `sit` lowers the hip joints to 0.535 m (seat top at ~0.47 m, feet flat on the floor), thighs forward, shins down; gestures and faces still play. Applies from `at` (instant).
   - `effect` + `on` (cast id) + `dur` (> 0) + optional `params`: a library effect over `[at, at + dur]`.
   - Every cast member starts at `street.home`, standing, visible. Entries are applied in cue order; two entries at the same frame apply in list order.
   Validation errors: unknown set or mark (marks come from asset.json), unknown cast id, `walk` across sets, a hidden character given `walk`/`pose`/`effect` (other than `teleport_in`-style effects which may reveal: an effect's asset.json may declare `"reveals": true`), unknown effect, `dur` missing.

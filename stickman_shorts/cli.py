@@ -13,10 +13,11 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import __version__, audio, config, media, plan
+from . import __version__, audio, config, library, media, plan
 from .config import CliError, REPO, preset_file, q
 
 ENGINE = REPO / "blender" / "engine.py"
+PREVIEW = REPO / "blender" / "preview.py"
 
 
 def out(*a):
@@ -487,6 +488,103 @@ def cmd_doctor(a):
     return 0 if ok else 1
 
 
+# ---------------------------------------------------------------- library (SPEC 10.4)
+
+def lib_index(strict=True):
+    index, problems = library.scan()
+    if problems and not strict:  # list/show: report and carry on with the assets that are valid
+        for p in problems:
+            print(f"warning: {p}", file=sys.stderr)
+    elif problems:
+        raise CliError("library problems:\n  " + "\n  ".join(problems) + "\n-> fix them, then re-run: stickman library check")
+    return index
+
+
+def lib_asset(index, aid):
+    if aid not in index:
+        raise CliError(f"unknown asset \"{aid}\" -> run: stickman library list")
+    return index[aid]
+
+
+def cmd_library_list(a):
+    for i in sorted(lib_index(False).values(), key=lambda i: (i["kind"], i["id"])):
+        m = i["meta"]
+        if (a.kind and i["kind"] != a.kind) or (a.tag and a.tag not in m["tags"]):
+            continue
+        out(f"{i['id']:<24} {i['kind']:<7} {m['label']}  [{', '.join(m['tags'])}]")
+
+
+def cmd_library_show(a):
+    info = lib_asset(lib_index(False), a.id)
+    out(json.dumps(info["meta"], indent=2, ensure_ascii=False))
+    out(f"# {info['dir']}")
+
+
+def cmd_library_new(a):
+    try:
+        d = library.scaffold(a.kind, a.id, a.label, a.root)
+    except ValueError as e:
+        raise CliError(f"{e} -> pick another id, or edit the existing asset")
+    out(f"created {d}")
+    out(f"next: edit it, then: stickman library preview {a.id} && stickman library check")
+
+
+def cmd_library_check(a):
+    index, problems = library.scan()
+    problems += [p for i in index.values() if (p := library.import_check(i))]
+    if problems:
+        raise CliError("library check failed:\n  " + "\n  ".join(problems))
+    out(f"library ok: {len(index)} assets ({', '.join(str(r) for r in library.roots())})")
+
+
+def cmd_library_preview(a):
+    info = lib_asset(lib_index(), a.id)
+    try:
+        given = json.loads(a.params) if a.params else {}
+    except json.JSONDecodeError as e:
+        raise CliError(f"--params is not valid JSON ({e}) -> e.g. --params '{{\"label\": \"LONDON\"}}'")
+    params, errs = library.resolve_params(info["meta"], given)
+    if errs:
+        raise CliError("bad --params:\n  " + "\n  ".join(errs))
+    if not shutil.which("blender"):
+        raise CliError("blender not found on PATH -> run: stickman doctor", 1)
+    kind, outdir = info["kind"], Path(a.out).parent if a.out else Path("library-previews")
+    final = Path(a.out) if a.out else outdir / f"{a.id}.png"
+    tmp = Path(tempfile.mkdtemp(prefix="stickman-preview-"))
+    if kind == "set":
+        cams = [a.cam] if a.cam else list(info["meta"]["cams"])
+        bad = [c for c in cams if c not in info["meta"]["cams"]]
+        if bad:
+            raise CliError(f"{a.id} has no cam {bad[0]!r} (have: {', '.join(info['meta']['cams'])}) -> pass --cam <name>")
+        if a.out and len(cams) > 1:
+            raise CliError("--out needs a single image -> add --cam <name>")
+        paths = {c: str(final if a.out else outdir / f"{a.id}__{c}.png") for c in cams}
+    elif kind == "prop":
+        paths = {"view": str(final)}
+    else:
+        paths = {f"f{i}": str(tmp / f"f{i}.png") for i in range(4)}
+    try:
+        spec = json.dumps(dict(id=a.id, params=given, paths=paths))
+        r = subprocess.run(["blender", "-b", "--factory-startup", "-P", str(PREVIEW), "--", spec], capture_output=True, text=True)
+        missing = [p for p in paths.values() if not Path(p).exists()]
+        if r.returncode or missing:
+            tail = "\n".join((r.stdout + r.stderr).splitlines()[-20:])
+            raise CliError(f"preview failed (blender exit {r.returncode}); last output:\n{tail}\n-> fix the build, then re-run: stickman library preview {a.id}", 1)
+        if kind == "effect":
+            final.parent.mkdir(parents=True, exist_ok=True)
+            ff = ["ffmpeg", "-v", "error", "-y", *[x for p in paths.values() for x in ("-i", p)], "-filter_complex", "hstack=inputs=4", str(final)]
+            if subprocess.run(ff).returncode:
+                raise CliError("ffmpeg could not tile the frames -> run: stickman doctor", 1)
+            paths = {"tiles": str(final)}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    for p in paths.values():
+        out(f"wrote {p}")
+    for line in (r.stdout.splitlines()):
+        if line.startswith("WARN:"):
+            out(f"warning: {line[5:].strip()}")
+
+
 # ---------------------------------------------------------------- argparse
 
 def build_parser():
@@ -543,6 +641,29 @@ def build_parser():
     p = add("all", cmd_all, "prep, plan, render, mux")
     p.add_argument("--draft", action="store_true")
     add("doctor", cmd_doctor, "check tools", dir_=False)
+    lp = sub.add_parser("library", help="asset library: list, show, new, check, preview")
+    ls = lp.add_subparsers(dest="lib_cmd", required=True)
+    p = ls.add_parser("list", help="list sets, props and effects")
+    p.add_argument("--kind", choices=list(library.KINDS))
+    p.add_argument("--tag")
+    p.set_defaults(fn=cmd_library_list)
+    p = ls.add_parser("show", help="print an asset.json")
+    p.add_argument("id")
+    p.set_defaults(fn=cmd_library_show)
+    p = ls.add_parser("new", help="scaffold a placeholder asset")
+    p.add_argument("kind", choices=list(library.KINDS))
+    p.add_argument("id")
+    p.add_argument("--label")
+    p.add_argument("--root", metavar="DIR", help="library root to scaffold into (default: the repo's library/; use a STICKMAN_LIBRARY_PATH root for private assets)")
+    p.set_defaults(fn=cmd_library_new)
+    p = ls.add_parser("check", help="validate every asset.json and import every build file")
+    p.set_defaults(fn=cmd_library_check)
+    p = ls.add_parser("preview", help="render a still of an asset alone")
+    p.add_argument("id")
+    p.add_argument("--params", metavar="JSON")
+    p.add_argument("--out", metavar="FILE.png")
+    p.add_argument("--cam")
+    p.set_defaults(fn=cmd_library_preview)
     return ap
 
 

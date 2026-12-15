@@ -1,0 +1,51 @@
+{
+  "id": "landmark_civic",
+  "kind": "prop",
+  "version": 1,
+  "label": "Civic hall: stepped columned temple front with a pediment",
+  "tags": [
+    "landmark",
+    "exterior",
+    "building"
+  ],
+  "params": {
+    "label": {
+      "type": "str",
+      "default": "",
+      "doc": "text on the sign"
+    },
+    "color": {
+      "type": "color",
+      "default": "#c3c6cf",
+      "doc": "main colour"
+    },
+    "w": {
+      "type": "float",
+      "default": 14,
+      "doc": "width across the facade (m)"
+    },
+    "d": {
+      "type": "float",
+      "default": 9,
+      "doc": "depth (m)"
+    },
+    "h": {
+      "type": "float",
+      "default": 10.7,
+      "doc": "height (m)"
+    },
+    "columns": {
+      "type": "int",
+      "default": 6,
+      "min": 5,
+      "max": 6,
+      "doc": "columns on the front (5 or 6)"
+    },
+    "symbol": {
+      "type": "str",
+      "default": "",
+      "doc": "gold symbol on the pediment (the bank uses $)"
+    }
+  },
+  "made_for": "v1 street"
+}
