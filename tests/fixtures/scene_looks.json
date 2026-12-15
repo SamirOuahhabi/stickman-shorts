@@ -1,0 +1,327 @@
+{
+ "version": 1,
+ "seed": 3,
+ "render": {
+  "width": 1080,
+  "height": 1920,
+  "fps": 24,
+  "frames": 1,
+  "samples": 8,
+  "dof": true,
+  "frames_dir": "/tmp/stickman-fixture/frames",
+  "stills_dir": "/tmp/stickman-fixture/stills",
+  "blend": "/tmp/stickman-fixture/scene.blend"
+ },
+ "world": {
+  "preset": "suburb",
+  "time": {
+   "sun_energy": 3.2,
+   "sun_elevation_deg": 42,
+   "sun_azimuth_deg": -35,
+   "sun_color": "#fff4e0",
+   "sky_bottom": "#eaf1f2",
+   "sky_top": "#79b4e6",
+   "ambient": [
+    0.45,
+    0.47,
+    0.52
+   ]
+  },
+  "palette": {
+   "lawn": "#8cc068",
+   "walk": "#e8dcc4",
+   "curb": "#d6d1c7",
+   "road": "#7d8796",
+   "road_line": "#f2cb3c",
+   "edge_line": "#f4f4f0",
+   "houses": [
+    "#f2c6b4",
+    "#f6e3a7",
+    "#bfe0d0"
+   ],
+   "roofs": [
+    "#a85a4a",
+    "#6d7690",
+    "#5f7f74"
+   ],
+   "trees": [
+    "#6fae4f",
+    "#7dba58"
+   ],
+   "hedge": "#5e9b48",
+   "trunk": "#8a6448",
+   "glass": "#a9d4f0",
+   "trim": "#fbfaf6"
+  },
+  "landmarks": {
+   "left": {
+    "kind": "hospital",
+    "label": "H",
+    "color": "#3f78c8"
+   },
+   "right": {
+    "kind": "civic",
+    "label": "STATE",
+    "color": "#c3c6cf"
+   }
+  },
+  "layout": {
+   "houses": [
+    {
+     "x": -8,
+     "y": 14.2,
+     "w": 5.8,
+     "d": 5.0,
+     "h": 5.4,
+     "front": -1,
+     "wall": "#f2c6b4",
+     "roof": "#a85a4a"
+    },
+    {
+     "x": -1.5,
+     "y": 14.2,
+     "w": 6.2,
+     "d": 5.0,
+     "h": 5.8,
+     "front": -1,
+     "wall": "#bfe0d0",
+     "roof": "#6d7690"
+    },
+    {
+     "x": 6,
+     "y": 14.2,
+     "w": 5.6,
+     "d": 5.0,
+     "h": 5.2,
+     "front": -1,
+     "wall": "#f6e3a7",
+     "roof": "#5f7f74"
+    },
+    {
+     "x": -3,
+     "y": -11.5,
+     "w": 5.8,
+     "d": 5.0,
+     "h": 5.4,
+     "front": 1,
+     "wall": "#f4d2df",
+     "roof": "#8a6a8f"
+    }
+   ],
+   "trees": [
+    {
+     "x": -4.5,
+     "y": 10.6,
+     "s": 0.95,
+     "color": "#6fae4f"
+    },
+    {
+     "x": 3.5,
+     "y": 10.6,
+     "s": 1.0,
+     "color": "#7dba58"
+    }
+   ],
+   "lamps": [
+    {
+     "x": -2.1,
+     "y": 1.0
+    }
+   ],
+   "landmarks": {
+    "left": {
+     "x": -17,
+     "y": 5.0,
+     "w": 12,
+     "d": 8,
+     "h": 10
+    },
+    "right": {
+     "x": 17,
+     "y": 5.0,
+     "w": 14,
+     "d": 9,
+     "h": 10.7
+    }
+   }
+  }
+ },
+ "cast": [
+  {
+   "id": "a",
+   "name": "A",
+   "x": 0,
+   "facing_deg": 0,
+   "look": {
+    "top": "hoodie",
+    "top_color": "#2e9a8c",
+    "accent": "#b9e3dc",
+    "bottom": "pants",
+    "bottom_color": "#2c3346",
+    "shoes": "#f1ede6",
+    "hat": "none",
+    "hat_color": "#f1e9d6",
+    "hair": "bun",
+    "scarf": null,
+    "glasses": false,
+    "build": 1.0,
+    "height": 1.0,
+    "face_scale": 1.45
+   }
+  },
+  {
+   "id": "b",
+   "name": "B",
+   "x": 0,
+   "facing_deg": 0,
+   "look": {
+    "top": "coat",
+    "top_color": "#2f3f6b",
+    "accent": "#c9d2ee",
+    "bottom": "pants",
+    "bottom_color": "#2c3346",
+    "shoes": "#f1ede6",
+    "hat": "beret",
+    "hat_color": "#e8c3d4",
+    "hair": "none",
+    "scarf": "#f3d7c4",
+    "glasses": false,
+    "build": 0.95,
+    "height": 1.0,
+    "face_scale": 1.45
+   }
+  },
+  {
+   "id": "c",
+   "name": "C",
+   "x": 0,
+   "facing_deg": 0,
+   "look": {
+    "top": "jacket",
+    "top_color": "#6f8a3a",
+    "accent": "#2f3424",
+    "bottom": "pants",
+    "bottom_color": "#3d5a80",
+    "shoes": "#f1ede6",
+    "hat": "cap",
+    "hat_color": "#f1e9d6",
+    "hair": "none",
+    "scarf": null,
+    "glasses": false,
+    "build": 1.1,
+    "height": 1.0,
+    "face_scale": 1.45
+   }
+  },
+  {
+   "id": "d",
+   "name": "D",
+   "x": 0,
+   "facing_deg": 0,
+   "look": {
+    "top": "tee",
+    "top_color": "#f4f1ea",
+    "accent": "#d9503f",
+    "bottom": "shorts",
+    "bottom_color": "#c8872f",
+    "shoes": "#f1ede6",
+    "hat": "headband",
+    "hat_color": "#f08a8a",
+    "hair": "ponytail",
+    "scarf": null,
+    "glasses": false,
+    "build": 1.0,
+    "height": 0.95,
+    "face_scale": 1.45
+   }
+  },
+  {
+   "id": "e",
+   "name": "E",
+   "x": 0,
+   "facing_deg": 0,
+   "look": {
+    "top": "hoodie",
+    "top_color": "#8a4f7d",
+    "accent": "#e5c6dd",
+    "bottom": "skirt",
+    "bottom_color": "#3a4a6a",
+    "shoes": "#f1ede6",
+    "hat": "beanie",
+    "hat_color": "#e8b83c",
+    "hair": "none",
+    "scarf": null,
+    "glasses": false,
+    "build": 0.9,
+    "height": 1.0,
+    "face_scale": 1.45
+   }
+  },
+  {
+   "id": "f",
+   "name": "F",
+   "x": 0,
+   "facing_deg": 0,
+   "look": {
+    "top": "jacket",
+    "top_color": "#3a3f4a",
+    "accent": "#d6d6d6",
+    "bottom": "pants",
+    "bottom_color": "#6a6f7a",
+    "shoes": "#f1ede6",
+    "hat": "none",
+    "hat_color": "#f1e9d6",
+    "hair": "none",
+    "scarf": null,
+    "glasses": true,
+    "build": 1.15,
+    "height": 1.05,
+    "face_scale": 1.45
+   }
+  },
+  {
+   "id": "g",
+   "name": "G",
+   "x": 0,
+   "facing_deg": 0,
+   "look": {
+    "top": "tee",
+    "top_color": "#e8b83c",
+    "accent": "#8a6a2f",
+    "bottom": "skirt",
+    "bottom_color": "#d9503f",
+    "shoes": "#f1ede6",
+    "hat": "none",
+    "hat_color": "#f1e9d6",
+    "hair": "ponytail",
+    "scarf": "#7fc4d8",
+    "glasses": true,
+    "build": 1.0,
+    "height": 1.0,
+    "face_scale": 1.45
+   }
+  },
+  {
+   "id": "h",
+   "name": "H",
+   "x": 0,
+   "facing_deg": 0,
+   "look": {
+    "top": "coat",
+    "top_color": "#d9c7a0",
+    "accent": "#7a5a3a",
+    "bottom": "pants",
+    "bottom_color": "#2c3346",
+    "shoes": "#f1ede6",
+    "hat": "beanie",
+    "hat_color": "#7fc4a0",
+    "hair": "bun",
+    "scarf": null,
+    "glasses": true,
+    "build": 1.0,
+    "height": 1.0,
+    "face_scale": 1.45
+   }
+  }
+ ]
+}

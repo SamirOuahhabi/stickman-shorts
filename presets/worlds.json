@@ -1,0 +1,18 @@
+{
+  "suburb": {
+    "label": "Suburban street: lawns, pastel houses, trees",
+    "times": {
+      "afternoon": { "sun_energy": 3.2, "sun_elevation_deg": 42, "sun_azimuth_deg": -35, "sun_color": "#fff4e0", "sky_bottom": "#eaf1f2", "sky_top": "#79b4e6", "ambient": 0.45 },
+      "golden":    { "sun_energy": 3.0, "sun_elevation_deg": 14, "sun_azimuth_deg": -60, "sun_color": "#ffc27a", "sky_bottom": "#fbe3c0", "sky_top": "#8fb4dc", "ambient": 0.42 },
+      "dusk":      { "sun_energy": 1.8, "sun_elevation_deg": 6,  "sun_azimuth_deg": -75, "sun_color": "#ff9a6b", "sky_bottom": "#f3a98a", "sky_top": "#4a5a94", "ambient": 0.38 },
+      "overcast":  { "sun_energy": 1.2, "sun_elevation_deg": 55, "sun_azimuth_deg": -35, "sun_color": "#e8eef2", "sky_bottom": "#d5dbe0", "sky_top": "#a8b3bd", "ambient": 0.5 }
+    },
+    "palette": {
+      "lawn": "#8cc068", "walk": "#e8dcc4", "curb": "#d6d1c7", "road": "#7d8796", "road_line": "#f2cb3c", "edge_line": "#f4f4f0",
+      "houses": ["#f2c6b4", "#f6e3a7", "#bfe0d0", "#cfd6f2", "#f4d2df", "#e6d3bd", "#d9ecb8"],
+      "roofs": ["#a85a4a", "#6d7690", "#8a6a8f", "#5f7f74"],
+      "trees": ["#6fae4f", "#7dba58", "#63a148"],
+      "hedge": "#5e9b48", "trunk": "#8a6448", "glass": "#a9d4f0", "trim": "#fbfaf6"
+    }
+  }
+}

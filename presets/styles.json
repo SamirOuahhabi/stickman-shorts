@@ -1,0 +1,12 @@
+{
+  "captions": {
+    "pop":      { "label": "Bold chunks that pop in (86% to 100% over 90 ms)", "mode": "chunk", "size": 74, "outline": 7, "shadow": 3, "pop": true },
+    "clean":    { "label": "Smaller chunks, no pop, soft shadow", "mode": "chunk", "size": 64, "outline": 4, "shadow": 5, "pop": false },
+    "karaoke":  { "label": "Three-chunk pages, current chunk highlighted", "mode": "karaoke", "size": 64, "outline": 5, "shadow": 3, "pop": false }
+  },
+  "grades": {
+    "warm-film": { "label": "Soft vignette and fine grain", "vignette": "PI/5", "eq": null, "grain": 2 },
+    "clean":     { "label": "No grading", "vignette": null, "eq": null, "grain": 0 },
+    "punchy":    { "label": "Stronger vignette, more contrast and saturation", "vignette": "PI/4", "eq": "contrast=1.06:saturation=1.12", "grain": 2 }
+  }
+}

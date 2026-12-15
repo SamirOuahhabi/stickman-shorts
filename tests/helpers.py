@@ -1,0 +1,76 @@
+"""Shared test helpers (stdlib only; fixtures are generated with ffmpeg)."""
+import json
+import random
+import subprocess
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO))
+STICKMAN = REPO / "bin" / "stickman"
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+
+
+def cli(*args):
+    """Run bin/stickman; returns CompletedProcess with text stdout/stderr."""
+    return subprocess.run([sys.executable, str(STICKMAN), *map(str, args)], capture_output=True, text=True)
+
+
+def ff(*args):
+    r = subprocess.run(["ffmpeg", "-v", "error", "-y", *map(str, args)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    return r
+
+
+def make_clip(path, tone=1.5, lead=0.4, tail=0.4, freq=220):
+    """wav/mp3 clip: `lead` s silence + sine of `tone` s + `tail` s silence."""
+    sil = lambda d: ["-f", "lavfi", "-t", str(d), "-i", "anullsrc=r=24000:cl=mono"]
+    ff(*sil(max(lead, 0.001)), "-f", "lavfi", "-i", f"sine=frequency={freq}:duration={tone}:sample_rate=24000", *sil(max(tail, 0.001)),
+       "-filter_complex", "[0:a][1:a][2:a]concat=n=3:v=0:a=1[o]", "-map", "[o]", str(path))
+
+
+def make_frames(dirpath, n, size="64x112"):
+    dirpath.mkdir(parents=True, exist_ok=True)
+    ff("-f", "lavfi", "-i", f"color=c=0x3070b0:s={size}:r=24", "-frames:v", n, "-start_number", "0", str(dirpath / "f_%04d.png"))
+
+
+def episode(**over):
+    raw = dict(title="Test Ep", cast=dict(ann=dict(name="Ann", preset="teal-hoodie"), bob=dict(name="Bob", preset="olive-bomber-cap")),
+               lines=[dict(who="ann", text="[calm] Hello there, Bob."), dict(who="bob", text="Hi Ann, how are you today?")])
+    raw.update(over)
+    return raw
+
+
+def write_episode(root, raw):
+    root = Path(root)
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "episode.json").write_text(json.dumps(raw), encoding="utf-8")
+    return root
+
+
+def synth_timeline(durs, who, fps=24, lead=0.6, gap=0.35, tail=1.2):
+    """Timeline lines (frames) from line durations in seconds."""
+    t, lines = round(lead * fps), []
+    for i, (d, w) in enumerate(zip(durs, who)):
+        n = max(2, round(d * fps))
+        lines.append(dict(index=i + 1, who=w, text="x", start=t, end=t + n))
+        t += n + round(gap * fps)
+    return lines, t - round(gap * fps) + round(tail * fps)
+
+
+def random_timeline(seed):
+    rng = random.Random(seed)
+    ncast = rng.randint(1, 3)
+    ids = ["a", "b", "c"][:ncast]
+    n = rng.randint(2, 12)
+    durs = [rng.choice([rng.uniform(1.2, 3), rng.uniform(3, 14)]) for _ in range(n)]
+    who = [rng.choice(ids) for _ in range(n)]
+    lines, frames = synth_timeline(durs, who)
+    xs = {c: round((i - (ncast - 1) / 2) * 1.2, 3) for i, c in enumerate(ids)}
+    beats = []
+    if rng.random() < 0.5:
+        for _ in range(rng.randint(1, 3)):
+            li = rng.randint(1, n)
+            a = rng.uniform(0, 0.6)
+            beats.append(dict(line=li, span=[a, a + rng.uniform(0.2, 0.4)], target=rng.choice(["landmark.left", "landmark.right"]), scale=[0.5, 1.8]))
+    return lines, frames, xs, beats

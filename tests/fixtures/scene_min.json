@@ -1,0 +1,462 @@
+{
+ "version": 1,
+ "seed": 3,
+ "render": {
+  "width": 540,
+  "height": 960,
+  "fps": 24,
+  "frames": 72,
+  "samples": 8,
+  "dof": true,
+  "frames_dir": "/tmp/stickman-fixture/frames",
+  "stills_dir": "/tmp/stickman-fixture/stills",
+  "blend": "/tmp/stickman-fixture/scene.blend"
+ },
+ "world": {
+  "preset": "suburb",
+  "time": {
+   "sun_energy": 3.2,
+   "sun_elevation_deg": 42,
+   "sun_azimuth_deg": -35,
+   "sun_color": "#fff4e0",
+   "sky_bottom": "#eaf1f2",
+   "sky_top": "#79b4e6",
+   "ambient": [
+    0.45,
+    0.47,
+    0.52
+   ]
+  },
+  "palette": {
+   "lawn": "#8cc068",
+   "walk": "#e8dcc4",
+   "curb": "#d6d1c7",
+   "road": "#7d8796",
+   "road_line": "#f2cb3c",
+   "edge_line": "#f4f4f0",
+   "houses": [
+    "#f2c6b4",
+    "#f6e3a7",
+    "#bfe0d0"
+   ],
+   "roofs": [
+    "#a85a4a",
+    "#6d7690",
+    "#5f7f74"
+   ],
+   "trees": [
+    "#6fae4f",
+    "#7dba58"
+   ],
+   "hedge": "#5e9b48",
+   "trunk": "#8a6448",
+   "glass": "#a9d4f0",
+   "trim": "#fbfaf6"
+  },
+  "landmarks": {
+   "left": {
+    "kind": "hospital",
+    "label": "H",
+    "color": "#3f78c8"
+   },
+   "right": {
+    "kind": "civic",
+    "label": "STATE",
+    "color": "#c3c6cf"
+   }
+  },
+  "layout": {
+   "houses": [
+    {
+     "x": -8,
+     "y": 14.2,
+     "w": 5.8,
+     "d": 5.0,
+     "h": 5.4,
+     "front": -1,
+     "wall": "#f2c6b4",
+     "roof": "#a85a4a"
+    },
+    {
+     "x": -1.5,
+     "y": 14.2,
+     "w": 6.2,
+     "d": 5.0,
+     "h": 5.8,
+     "front": -1,
+     "wall": "#bfe0d0",
+     "roof": "#6d7690"
+    },
+    {
+     "x": 6,
+     "y": 14.2,
+     "w": 5.6,
+     "d": 5.0,
+     "h": 5.2,
+     "front": -1,
+     "wall": "#f6e3a7",
+     "roof": "#5f7f74"
+    },
+    {
+     "x": -3,
+     "y": -11.5,
+     "w": 5.8,
+     "d": 5.0,
+     "h": 5.4,
+     "front": 1,
+     "wall": "#f4d2df",
+     "roof": "#8a6a8f"
+    }
+   ],
+   "trees": [
+    {
+     "x": -4.5,
+     "y": 10.6,
+     "s": 0.95,
+     "color": "#6fae4f"
+    },
+    {
+     "x": 3.5,
+     "y": 10.6,
+     "s": 1.0,
+     "color": "#7dba58"
+    }
+   ],
+   "lamps": [
+    {
+     "x": -2.1,
+     "y": 1.0
+    }
+   ],
+   "landmarks": {
+    "left": {
+     "x": -17,
+     "y": 5.0,
+     "w": 12,
+     "d": 8,
+     "h": 10
+    },
+    "right": {
+     "x": 17,
+     "y": 5.0,
+     "w": 14,
+     "d": 9,
+     "h": 10.7
+    }
+   }
+  }
+ },
+ "cast": [
+  {
+   "id": "ellie",
+   "name": "Ellie",
+   "x": -0.6,
+   "facing_deg": 60.0,
+   "look": {
+    "top": "coat",
+    "top_color": "#d9503f",
+    "accent": "#f3d7c4",
+    "bottom": "pants",
+    "bottom_color": "#2c3346",
+    "shoes": "#f1ede6",
+    "hat": "none",
+    "hat_color": "#f1e9d6",
+    "hair": "bun",
+    "scarf": null,
+    "glasses": false,
+    "build": 0.95,
+    "height": 1.0,
+    "face_scale": 1.45
+   }
+  },
+  {
+   "id": "jake",
+   "name": "Jake",
+   "x": 0.6,
+   "facing_deg": -60.0,
+   "look": {
+    "top": "jacket",
+    "top_color": "#6f8a3a",
+    "accent": "#2f3424",
+    "bottom": "pants",
+    "bottom_color": "#3d5a80",
+    "shoes": "#f4f1ea",
+    "hat": "cap",
+    "hat_color": "#f1e9d6",
+    "hair": "none",
+    "scarf": null,
+    "glasses": false,
+    "build": 1.05,
+    "height": 1.0,
+    "face_scale": 1.45
+   }
+  }
+ ],
+ "env": {
+  "ellie": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.058,
+   0.596,
+   0.898,
+   0.503,
+   0.051,
+   0.048,
+   0.167,
+   0.099,
+   0.01,
+   0.0,
+   0.011,
+   0.133,
+   0.311,
+   0.224,
+   0.004,
+   0.244,
+   0.837,
+   0.912,
+   0.333,
+   0.001,
+   0.298,
+   0.553,
+   0.34,
+   0.056,
+   0.002,
+   0.009,
+   0.003,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0
+  ],
+  "jake": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.158,
+   0.039,
+   0.566,
+   0.974,
+   0.624,
+   0.084,
+   0.055,
+   0.269,
+   0.229,
+   0.057,
+   0.001,
+   0.001,
+   0.044,
+   0.167,
+   0.16,
+   0.008,
+   0.175,
+   0.721,
+   0.891,
+   0.379,
+   0.0,
+   0.315,
+   0.694,
+   0.506,
+   0.11,
+   0.002,
+   0.043,
+   0.015,
+   0.003,
+   0.011,
+   0.007,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0
+  ]
+ },
+ "lines": [
+  {
+   "index": 1,
+   "who": "ellie",
+   "text": "Honestly, Jake.",
+   "start": 4,
+   "end": 30
+  },
+  {
+   "index": 2,
+   "who": "jake",
+   "text": "It is not radical.",
+   "start": 36,
+   "end": 66
+  }
+ ],
+ "gestures": [
+  {
+   "who": "jake",
+   "gesture": "raise_arm",
+   "start": 40,
+   "end": 64,
+   "ramp": 6
+  }
+ ],
+ "faces": [
+  {
+   "who": "ellie",
+   "start": 34,
+   "end": 70,
+   "brow": 0.5,
+   "eyes": 1.0,
+   "smile": 0.0,
+   "ramp": 6
+  }
+ ],
+ "props": [
+  {
+   "target": "landmark.right",
+   "keys": [
+    [
+     0,
+     0.6
+    ],
+    [
+     36,
+     0.6
+    ],
+    [
+     60,
+     1.6
+    ]
+   ]
+  }
+ ],
+ "shots": [
+  {
+   "id": "S00_wide",
+   "type": "wide",
+   "start": 0,
+   "end": 9,
+   "on": null,
+   "listener": null,
+   "target": null,
+   "lens": null,
+   "fstop": null,
+   "push": null
+  },
+  {
+   "id": "S01_ots",
+   "type": "ots",
+   "start": 10,
+   "end": 29,
+   "on": "ellie",
+   "listener": "jake",
+   "target": null,
+   "lens": null,
+   "fstop": null,
+   "push": null
+  },
+  {
+   "id": "S02_cu",
+   "type": "cu",
+   "start": 30,
+   "end": 45,
+   "on": "jake",
+   "listener": "ellie",
+   "target": null,
+   "lens": null,
+   "fstop": null,
+   "push": null
+  },
+  {
+   "id": "S03_two",
+   "type": "two",
+   "start": 46,
+   "end": 57,
+   "on": null,
+   "listener": null,
+   "target": null,
+   "lens": null,
+   "fstop": null,
+   "push": null
+  },
+  {
+   "id": "S04_landmark",
+   "type": "landmark",
+   "start": 58,
+   "end": 71,
+   "on": "jake",
+   "listener": "ellie",
+   "target": "landmark.right",
+   "lens": null,
+   "fstop": null,
+   "push": null
+  }
+ ]
+}

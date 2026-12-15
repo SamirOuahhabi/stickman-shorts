@@ -1,0 +1,544 @@
+"""bin/stickman <cmd> <episode_dir> [options]. Exit codes: 0 ok, 1 runtime failure, 2 config/validation error."""
+import argparse
+import copy
+import json
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+from . import __version__, audio, config, media, plan
+from .config import CliError, REPO, preset_file, q
+
+ENGINE = REPO / "blender" / "engine.py"
+
+
+def out(*a):
+    print(*a, flush=True)
+
+
+def newer(inputs, output):
+    """True when `output` is missing or older than any existing input (mtime compare)."""
+    if not output.exists():
+        return True
+    t = output.stat().st_mtime
+    return any(p.exists() and p.stat().st_mtime > t for p in inputs)
+
+
+def write_json(path, data):
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+# ---------------------------------------------------------------- new / presets / set
+
+def template_lines(ids):
+    n = max(4, 2 * len(ids))
+    return [dict(who=ids[i % len(ids)], text=f"Replace this with line {i + 1}.") for i in range(n)]
+
+
+def cmd_new(a):
+    root = Path(a.dir)
+    ep = root / "episode.json"
+    if ep.exists() and not a.force:
+        raise CliError(f"{ep} already exists -> pass --force to overwrite, or edit it with: stickman set {q(str(root))} <path>=<value>")
+    if a.example:
+        src = REPO / "examples" / a.example
+        if not (src / "episode.json").exists():
+            have = ", ".join(p.name for p in (REPO / "examples").iterdir() if p.is_dir())
+            raise CliError(f"unknown example \"{a.example}\" (have: {have}) -> run: stickman new {q(str(root))} --example <name>")
+        raw = json.loads((src / "episode.json").read_text(encoding="utf-8"))
+        if (src / "script.md").exists():
+            root.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src / "script.md", root / "script.md")
+    else:
+        raw = dict(title="Untitled Short", format="vertical",
+                   world=dict(preset="suburb", time="afternoon"),
+                   cast=dict(ellie=dict(name="Ellie", preset="red-coat-bun"), jake=dict(name="Jake", preset="olive-bomber-cap")))
+        raw["lines"] = template_lines(list(raw["cast"]))
+    if a.title:
+        raw["title"] = a.title
+        raw["slug"] = config.slugify(a.title)
+    if a.format:
+        raw["format"] = a.format
+    if a.cast:
+        cast = {}
+        for spec in a.cast:
+            parts = spec.split(":")
+            if len(parts) < 3 or not parts[0]:
+                raise CliError(f"--cast {spec}: expected id:Name:preset[:voice_id] -> e.g. --cast ann:Ann:teal-hoodie")
+            cast[parts[0]] = dict(name=parts[1], preset=parts[2])
+            if len(parts) > 3:
+                cast[parts[0]]["voice"] = dict(voice_id=parts[3], model="eleven_v4")
+        raw["cast"] = cast
+        ids = list(cast)
+        for i, ln in enumerate(raw["lines"]):
+            if ln["who"] not in cast:
+                ln["who"] = ids[i % len(ids)]
+        kept = [b for b in raw.get("beats", []) if b.get("who", ids[0]) in cast]
+        if len(kept) < len(raw.get("beats", [])):
+            out(f"warning: dropped {len(raw['beats']) - len(kept)} beat(s) whose cast member is not in --cast")
+        raw["beats"] = kept
+    w = raw.setdefault("world", dict(preset="suburb"))
+    if a.time:
+        w["time"] = a.time
+    for side in ("left", "right"):
+        v = getattr(a, side)
+        if v:
+            kind, _, label = v.partition(":")
+            w.setdefault("landmarks", {})[side] = dict(kind=kind, label=label)
+    if a.captions:
+        raw.setdefault("captions", {})["style"] = a.captions
+    if a.grade:
+        raw.setdefault("grade", {})["preset"] = a.grade
+    if a.ambience:
+        raw.setdefault("audio", {})["ambience"] = a.ambience
+    errs = config.validate(raw)
+    if errs:
+        raise CliError("cannot create episode:\n  " + "\n  ".join(errs) + f"\n-> fix the flags and re-run: stickman new {q(str(root))}")
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "audio").mkdir(exist_ok=True)
+    write_json(ep, raw)
+    out(f"created {ep}")
+    out(f"next: write the lines, then: stickman lines {q(str(root))}")
+
+
+def cmd_presets(a):
+    kinds = [a.kind] if a.kind else ["characters", "worlds", "styles"]
+    data = {}
+    for k in kinds:
+        d = preset_file(k)
+        if k == "characters":
+            data[k] = {i: v["label"] for i, v in d.items()}
+        elif k == "worlds":
+            data[k] = {i: {"label": v["label"], "times": list(v["times"]), "landmark_kinds": list(config.KINDS)} for i, v in d.items()}
+        else:
+            data[k] = {"captions": {i: v["label"] for i, v in d["captions"].items()}, "grades": {i: v["label"] for i, v in d["grades"].items()}}
+    if a.json:
+        out(json.dumps(data if not a.kind else data[a.kind], indent=2, ensure_ascii=False))
+        return
+    for k, d in data.items():
+        out(f"{k}:")
+        if k == "characters":
+            for i, label in d.items():
+                out(f"  {i:<24}{label}")
+        elif k == "worlds":
+            for i, v in d.items():
+                out(f"  {i:<24}{v['label']}  (times: {', '.join(v['times'])}; landmarks: {', '.join(v['landmark_kinds'])})")
+        else:
+            for grp, items in d.items():
+                for i, label in items.items():
+                    out(f"  {grp[:-1]:<9}{i:<15}{label}")
+
+
+SECTIONS = ("world", "captions", "audio", "grade", "render", "shot_rules")
+
+
+def parse_path(path):
+    m = re.match(r"line:(\d+)\.(.+)", path)  # friendly alias: line:4.text -> lines[3].text (1-based line numbers)
+    if m:
+        path = f"lines[{int(m.group(1)) - 1}].{m.group(2)}"
+    toks = re.findall(r"\[(\d+)\]|([^.\[\]]+)", path)
+    if not toks:
+        raise CliError(f"bad path \"{path}\" -> use e.g. world.time or lines[0].text or line:1.text")
+    return path, [int(i) if i else k for i, k in toks]
+
+
+def may_create(keys):
+    """Intermediate objects `set` may create; anything else missing is treated as a typo."""
+    return (len(keys) == 1 and keys[0] in SECTIONS or keys in (["world", "palette"], ["captions", "colors"], ["world", "landmarks"])
+            or len(keys) == 3 and keys[0] == "cast" and keys[2] in ("look", "voice")
+            or len(keys) == 3 and keys[:2] == ["world", "landmarks"] and keys[2] in ("left", "right"))
+
+
+def cmd_set(a):
+    root = Path(a.dir)
+    raw = config.load_raw(root)
+    new = copy.deepcopy(raw)
+    done = []
+    for assign in a.assign:
+        path, eq, val = assign.partition("=")
+        if not eq:
+            raise CliError(f"\"{assign}\" is not path=value -> e.g. stickman set {q(str(root))} world.time=golden")
+        try:
+            val = json.loads(val)
+        except json.JSONDecodeError:
+            pass
+        path, toks = parse_path(path)
+        node = new
+        for i, t in enumerate(toks):
+            last = i == len(toks) - 1
+            where = ".".join(str(x) for x in toks[:i + 1])
+            try:
+                if last:
+                    node[t] = val
+                elif isinstance(node, dict) and t not in node:
+                    if not may_create([str(x) for x in toks[:i + 1]]):
+                        known = ", ".join(node) if node else "none"
+                        raise CliError(f"{path}: no such field \"{where}\" (known here: {known}) -> check the spelling; see: stickman lines {q(str(root))}")
+                    node = node.setdefault(t, {})
+                else:
+                    node = node[t]
+            except CliError:
+                raise
+            except (IndexError, TypeError, KeyError):
+                raise CliError(f"{path}: cannot set (no such list index or not an object) -> list entries are 0-based: lines[0] is line 1")
+        done.append(path + (f" (line {toks[1] + 1})" if toks[0] == "lines" and len(toks) > 1 and isinstance(toks[1], int) else ""))
+    errs = config.validate(new)
+    if errs:
+        raise CliError("rejected, episode.json unchanged:\n  " + "\n  ".join(errs) + f"\n-> re-run with a valid value: stickman set {q(str(root))} <path>=<value>")
+    write_json(root / "episode.json", new)
+    out(f"updated {root / 'episode.json'}: " + ", ".join(done))
+
+
+# ---------------------------------------------------------------- lines / fetch
+
+def cmd_lines(a):
+    cfg = config.resolve(a.dir)
+    rows = []
+    cast = {c["id"]: c for c in cfg["cast"]}
+    for ln, st in audio.line_status(cfg):
+        v = cast[ln["who"]]["voice"] or {}
+        rows.append(dict(line=ln["index"], who=ln["who"], voice=v.get("label", "-"), voice_id=v.get("voice_id", "-"),
+                         model=v.get("model", "-"), chars=len(ln["text"]), status=st))
+    if a.changed:
+        rows = [r for r in rows if r["status"] != "ok"]
+    if a.json:
+        out(json.dumps(rows, indent=2, ensure_ascii=False))
+        return
+    out(f"{'line':>4}  {'who':<8}{'voice':<48}{'voice_id':<24}{'model':<14}{'chars':>5}  status")
+    for r in rows:
+        out(f"{r['line']:>4}  {r['who']:<8}{r['voice'][:46]:<48}{r['voice_id']:<24}{r['model']:<14}{r['chars']:>5}  {r['status']}")
+    todo = [str(r["line"]) for r in rows if r["status"] != "ok"]
+    if todo:
+        out(f"-> lines {', '.join(todo)} need audio: generate them, then: stickman fetch {q(str(a.dir))} " + " ".join(f"{n}=<url-or-path>" for n in todo))
+
+
+def is_audio(path):
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(path)], capture_output=True)
+    return r.returncode == 0 and b"audio" in r.stdout
+
+
+class _HttpOnlyRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.lower().startswith(("http://", "https://")):
+            raise urllib.error.URLError(f"redirect to non-http(s) URL refused: {newurl}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+HTTP_ONLY = urllib.request.build_opener(_HttpOnlyRedirect)
+
+
+def cmd_fetch(a):
+    cfg = config.resolve(a.dir)
+    man = audio.load_manifest(cfg)
+    cfg["paths"]["audio"].mkdir(parents=True, exist_ok=True)
+    for item in a.items:
+        n, eq, src = item.partition("=")
+        if not (eq and n.isdigit() and 1 <= int(n) <= len(cfg["lines"])):
+            raise CliError(f"\"{item}\": expected N=<url-or-path> with N in 1..{len(cfg['lines'])} -> e.g. stickman fetch {q(str(a.dir))} 1=/path/to/clip.mp3")
+        ln, key = cfg["lines"][int(n) - 1], f"{int(n):02d}"
+        if re.match(r"https?://", src):
+            ext = Path(src.split("?")[0]).suffix.lower()
+        elif "://" in src:
+            raise CliError(f"{item}: only http(s) URLs and local paths are accepted -> download the file and pass its path")
+        else:
+            ext = Path(src).suffix.lower()
+            if not Path(src).is_file():
+                raise CliError(f"{item}: {src} is not a file -> check the path: stickman fetch {q(str(a.dir))} {key}=<url-or-path>")
+        ext = ext if ext in audio.AUDIO_EXTS else ".mp3"
+        custom = ln["audio"] is not None  # lines[].audio was validated to stay inside the episode folder
+        dest = cfg["root"] / ln["audio"] if custom else cfg["paths"]["audio"] / f"{key}{ext}"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dest.with_name(dest.name + ".part")
+        try:
+            if src.startswith(("http://", "https://")):
+                req = urllib.request.Request(src, headers={"User-Agent": "stickman-shorts"})
+                with HTTP_ONLY.open(req, timeout=60) as r, open(tmp, "wb") as f:
+                    shutil.copyfileobj(r, f)
+            else:
+                shutil.copyfile(src, tmp)
+        except (urllib.error.URLError, OSError) as e:
+            tmp.unlink(missing_ok=True)
+            raise CliError(f"{item}: could not read the source ({e}) -> retry: stickman fetch {q(str(a.dir))} {key}=<url-or-path>", 1)
+        if not is_audio(tmp):
+            tmp.unlink(missing_ok=True)
+            raise CliError(f"{item}: {src} is not an audio file -> pass an mp3/wav clip: stickman fetch {q(str(a.dir))} {key}=<url-or-path>")
+        if not custom:
+            for old in cfg["paths"]["audio"].glob(f"{key}.*"):  # one clip per line
+                if old != tmp:
+                    old.unlink()
+        tmp.replace(dest)
+        u = urllib.parse.urlsplit(src)
+        man[key] = dict(sha=audio.line_sha(cfg, ln), src=f"{u.scheme}://{u.netloc}{u.path}" if u.scheme in ("http", "https") else src)  # no signed query strings
+        out(f"line {int(n)}: {dest}")
+    write_json(cfg["paths"]["manifest"], man)
+
+
+# ---------------------------------------------------------------- pipeline steps
+
+def load_tl(cfg):
+    return json.loads(cfg["paths"]["timeline"].read_text(encoding="utf-8"))
+
+
+def ensure_prep(cfg, force=False):
+    p = cfg["paths"]
+    clips = [audio.line_audio(cfg, ln) for ln in cfg["lines"]]
+    if force or newer([p["episode"], p["manifest"], *[c for c in clips if c]], p["timeline"]) or newer([p["episode"], *[c for c in clips if c]], p["wav"]):
+        for ln, st in audio.line_status(cfg):
+            if st == "stale":
+                out(f"warning: line {ln['index']} audio is stale (text or voice changed) -> regenerate, then: stickman fetch {q(str(cfg['root']))} {ln['index']}=<url-or-path>")
+        tl = audio.prep(cfg)
+        out(f"prep: {tl['frames']} frames at {tl['fps']} fps ({tl['duration']} s), {len(tl['lines'])} lines")
+    return load_tl(cfg)
+
+
+def scene_quality(cfg):
+    try:
+        return json.loads(cfg["paths"]["scene"].read_text(encoding="utf-8"))["render"].get("quality")
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def ensure_plan(cfg, tl, draft=False, force=False, show=False):
+    p = cfg["paths"]
+    quality = "draft" if draft else cfg["render"]["quality"]
+    if force or scene_quality(cfg) != quality or newer([p["episode"], p["timeline"], *config.PRESETS.glob("*.json")], p["scene"]):
+        scene, warns = plan.run(cfg, tl, draft)
+        out(f"plan: wrote {p['scene']} and {p['ass']} ({len(scene['shots'])} shots, {quality})")
+        show = True
+    else:
+        scene = json.loads(p["scene"].read_text(encoding="utf-8"))
+        warns = []
+    if show:
+        out(plan.shot_table(scene))
+        for w in warns:
+            out(f"warning: {w}")
+    return scene
+
+
+def run_blender(cfg, mode, rng=None):
+    if not ENGINE.exists():
+        raise CliError(f"{ENGINE} not found -> the Blender engine is missing; update the repo (git pull)", 1)
+    if not shutil.which("blender"):
+        raise CliError("blender not found on PATH -> run: stickman doctor", 1)
+    p = cfg["paths"]
+    p["build"].mkdir(parents=True, exist_ok=True)
+    cmd = ["blender", "-b", "--factory-startup", "-P", str(ENGINE), "--", str(p["scene"]), mode] + ([rng] if rng else [])
+    out(f"blender {mode} {rng or ''} (log: {p['log']})")
+    with open(p["log"], "w") as log:
+        rc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT).returncode
+    if rc:
+        tail = "\n".join(p["log"].read_text(errors="replace").splitlines()[-20:])
+        raise CliError(f"blender failed (exit {rc}); last log lines:\n{tail}\n-> full log: {p['log']}; check the tools with: stickman doctor, then re-run this command", 1)
+
+
+def cmd_prep(a):
+    ensure_prep(config.resolve(a.dir), force=True)
+
+
+def cmd_plan(a):
+    cfg = config.resolve(a.dir)
+    ensure_plan(cfg, ensure_prep(cfg), force=True)
+
+
+def cmd_stills(a):
+    cfg = config.resolve(a.dir)
+    ensure_plan(cfg, ensure_prep(cfg), draft=a.draft)
+    for old in cfg["paths"]["stills"].glob("*.png"):
+        old.unlink()
+    run_blender(cfg, "stills")
+    media.contact_sheet(cfg)
+    out(f"stills: {cfg['paths']['stills']}  sheet: {cfg['paths']['sheet']}")
+
+
+def cmd_render(a, tl=None):
+    cfg = config.resolve(a.dir)
+    tl = ensure_prep(cfg)
+    ensure_plan(cfg, tl, draft=a.draft)
+    if a.frames and not re.fullmatch(r"\d+-\d+", a.frames):
+        raise CliError(f"--frames {a.frames}: expected A-B, e.g. --frames 0-120")
+    if a.frames and int(a.frames.split("-")[0]) > int(a.frames.split("-")[1]):
+        raise CliError(f"--frames {a.frames}: A must not exceed B, e.g. --frames 0-120")
+    # record which scene.json these frames come from; a full render (or a scene change) clears older frames
+    media.mark_frames(cfg, reset=not a.frames)
+    run_blender(cfg, "render", a.frames)
+    lo, hi = map(int, a.frames.split("-")) if a.frames else (0, tl["frames"] - 1)
+    hi = min(hi, tl["frames"] - 1)
+    bad = media.bad_frames(cfg, lo, hi)
+    if bad:  # truncated or missing frames: delete and re-render them once
+        out(f"warning: {len(bad)} bad frame(s) ({', '.join(media.frame_ranges(bad))}); re-rendering once")
+        for r in media.frame_ranges(bad):
+            for n in range(int(r.split("-")[0]), int(r.split("-")[1]) + 1):
+                media.frame_path(cfg, n).unlink(missing_ok=True)
+            run_blender(cfg, "render", r)
+        bad = media.bad_frames(cfg, lo, hi)
+    if bad:
+        raise CliError(f"render left bad frames: {', '.join(media.frame_ranges(bad))} -> see {cfg['paths']['log']}, then re-run: "
+                       + " ; ".join(f"stickman render {q(str(cfg['root']))}{' --draft' if a.draft else ''} --frames {r}" for r in media.frame_ranges(bad)), 1)
+    out(f"render: frames in {cfg['paths']['frames']}")
+
+
+def cmd_mux(a):
+    cfg = config.resolve(a.dir)
+    tl = ensure_prep(cfg)
+    ensure_plan(cfg, tl, draft=a.draft)
+    mp4 = media.mux(cfg, tl, draft=a.draft)
+    out(f"mux: {mp4} ({mp4.stat().st_size / 1e6:.1f} MB)")
+
+
+def cmd_thumb(a):
+    cfg = config.resolve(a.dir)
+    scene = ensure_plan(cfg, ensure_prep(cfg))
+    path, frame = media.thumb(cfg, scene, a.frame)
+    out(f"thumb: {path} (frame {frame})")
+
+
+def cmd_strip(a):
+    cfg = config.resolve(a.dir)
+    if a.to <= a.start:
+        raise CliError("--to must be greater than --from -> e.g. stickman strip <dir> --from 100 --to 300")
+    out(f"strip: {media.strip(cfg, a.start, a.to, a.every)}")
+
+
+def cmd_all(a):
+    cfg = config.resolve(a.dir)
+    tl = ensure_prep(cfg, force=True)
+    ensure_plan(cfg, tl, draft=a.draft, force=True)
+    a.frames = None
+    cmd_render(a)
+    cmd_mux(a)
+
+
+# ---------------------------------------------------------------- doctor
+
+HINTS = {"apt-get": "sudo apt install {apt}", "dnf": "sudo dnf install {pkg}", "pacman": "sudo pacman -S {pkg}",
+         "brew": "brew install {brew}", "winget": "winget install {win}"}
+PKG = {"blender": dict(apt="blender", pkg="blender", brew="--cask blender", win="BlenderFoundation.Blender"),
+       "ffmpeg": dict(apt="ffmpeg", pkg="ffmpeg", brew="ffmpeg", win="Gyan.FFmpeg")}
+
+
+def hint(tool):
+    for mgr, tpl in HINTS.items():
+        if shutil.which(mgr):
+            return tpl.format(**PKG[tool])
+    return f"install {tool} from its website"
+
+
+def cmd_doctor(a):
+    ok = True
+
+    def line(good, text, tool=None, fix=None):
+        nonlocal ok
+        ok &= good
+        out(("✓ " if good else "✗ ") + text + ("" if good or not (tool or fix) else f"  -> {fix or hint(tool)}"))
+
+    def version(text):
+        m = re.search(r"(\d+)\.(\d+)", text)
+        return (int(m.group(1)), int(m.group(2))) if m else None
+
+    line(sys.version_info >= (3, 10), f"python {platform.python_version()} (need 3.10+)")
+    ff = shutil.which("ffmpeg")
+    ver = subprocess.run(["ffmpeg", "-version"], capture_output=True, text=True).stdout.splitlines()[0] if ff else ""
+    v = version(ver.split(" version ")[-1]) if ver else None
+    old_ff = bool(v) and v < (4, 4) and ver.split(" version ")[-1][:1] != "N"  # git builds ("N-12345") are assumed new
+    line(bool(ff) and not old_ff, (ver or "ffmpeg not found") + (" (need 4.4+ for amix/xstack options)" if old_ff else ""), "ffmpeg")
+    fp = shutil.which("ffprobe")
+    line(bool(fp), "ffprobe found" if fp else "ffprobe not found", "ffmpeg")
+    if ff:
+        filt = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True).stdout
+        line(bool(re.search(r"\bass\b.*libass", filt)), "libass (ass filter) available" if " ass " in filt else "ffmpeg lacks libass (ass filter)", "ffmpeg")
+    bl = shutil.which("blender")
+    bver = subprocess.run(["blender", "--version"], capture_output=True, text=True).stdout.splitlines()[0] if bl else ""
+    bv = version(bver)
+    old_bl = bool(bv) and bv < (4, 2)
+    line(bool(bl) and not old_bl, (bver or "blender not found") + (" (need 4.2+)" if old_bl else ""), "blender",
+         "install Blender 4.2+ from https://www.blender.org/download/ (or: flatpak install flathub org.blender.Blender / snap install blender --classic); distro packages are often too old" if old_bl or not bl else None)
+    if bl:
+        with tempfile.TemporaryDirectory() as td:
+            png = Path(td) / "t.png"
+            script = Path(td) / "t.py"
+            script.write_text(
+                "import bpy, sys\ns = bpy.context.scene\n"
+                "ids = [e.identifier for e in s.render.bl_rna.properties['engine'].enum_items]\n"
+                "s.render.engine = 'BLENDER_EEVEE_NEXT' if 'BLENDER_EEVEE_NEXT' in ids else 'BLENDER_EEVEE'\n"
+                f"s.render.resolution_x = s.render.resolution_y = 64\ns.render.resolution_percentage = 100\n"
+                f"s.render.filepath = {str(png)!r}\nbpy.ops.render.render(write_still=True)\n", encoding="utf-8")
+            try:
+                r = subprocess.run(["blender", "-b", "--factory-startup", "-P", str(script)], capture_output=True, timeout=180)
+                good = png.exists()
+            except subprocess.TimeoutExpired:
+                good = False
+            line(good, "EEVEE headless 64x64 render" if good else "EEVEE headless render failed (needs working OpenGL/EGL; try xvfb-run or a GPU driver)")
+    line(ENGINE.exists(), f"engine {ENGINE}" if ENGINE.exists() else f"{ENGINE} missing -> update the repo")
+    return 0 if ok else 1
+
+
+# ---------------------------------------------------------------- argparse
+
+def build_parser():
+    ap = argparse.ArgumentParser(prog="stickman", description=f"stickman-shorts {__version__}: voice clips to a 3D stickman dialogue video")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    def add(name, fn, help_, dir_=True):
+        p = sub.add_parser(name, help=help_)
+        if dir_:
+            p.add_argument("dir", help="episode folder")
+        p.set_defaults(fn=fn)
+        return p
+
+    p = add("new", cmd_new, "scaffold an episode folder")
+    p.add_argument("--example")
+    p.add_argument("--title")
+    p.add_argument("--format", choices=list(config.FORMATS))
+    p.add_argument("--cast", nargs="+", metavar="id:Name:preset[:voice_id]")
+    p.add_argument("--time", choices=config.TIMES)
+    p.add_argument("--left", metavar="kind:LABEL")
+    p.add_argument("--right", metavar="kind:LABEL")
+    p.add_argument("--captions")
+    p.add_argument("--grade")
+    p.add_argument("--ambience")
+    p.add_argument("--force", action="store_true")
+    p = add("presets", cmd_presets, "list preset ids", dir_=False)
+    p.add_argument("kind", nargs="?", choices=["characters", "worlds", "styles"])
+    p.add_argument("--json", action="store_true")
+    p = add("set", cmd_set, "edit episode.json fields")
+    p.add_argument("assign", nargs="+", metavar="path=value")
+    p = add("lines", cmd_lines, "line / audio status table")
+    p.add_argument("--changed", action="store_true")
+    p.add_argument("--json", action="store_true")
+    p = add("fetch", cmd_fetch, "download or copy clips")
+    p.add_argument("items", nargs="+", metavar="N=url-or-path")
+    add("prep", cmd_prep, "audio -> dialogue.wav + timeline.json")
+    add("plan", cmd_plan, "timeline -> scene.json + captions.ass")
+    p = add("stills", cmd_stills, "one still per shot + contact sheet")
+    p.add_argument("--draft", action="store_true")
+    p = add("render", cmd_render, "render PNG frames")
+    p.add_argument("--draft", action="store_true")
+    p.add_argument("--frames", metavar="A-B")
+    p = add("mux", cmd_mux, "frames + audio -> mp4 (--draft: out/<slug>_draft.mp4 from draft frames)")
+    p.add_argument("--draft", action="store_true")
+    p = add("thumb", cmd_thumb, "thumbnail with the title")
+    p.add_argument("--frame", type=int)
+    p = add("strip", cmd_strip, "12-frame motion strip")
+    p.add_argument("--from", dest="start", type=int, required=True)
+    p.add_argument("--to", type=int, required=True)
+    p.add_argument("--every", type=int)
+    p = add("all", cmd_all, "prep, plan, render, mux")
+    p.add_argument("--draft", action="store_true")
+    add("doctor", cmd_doctor, "check tools", dir_=False)
+    return ap
+
+
+def main(argv=None):
+    a = build_parser().parse_args(argv)
+    try:
+        return a.fn(a) or 0
+    except CliError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return e.code

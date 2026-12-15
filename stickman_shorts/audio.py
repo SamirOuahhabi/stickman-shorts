@@ -1,0 +1,217 @@
+"""Clips -> dialogue.wav + timeline.json; ambience; final audio mix filters."""
+import array
+import hashlib
+import json
+import math
+import random
+import re
+import subprocess
+import wave
+from pathlib import Path
+
+from .config import CliError, q
+
+SR = 24000
+TRIM = ("silenceremove=start_periods=1:start_threshold=-45dB,areverse,"
+        "silenceremove=start_periods=1:start_threshold=-45dB,areverse")
+AUDIO_EXTS = (".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac")
+
+
+def strip_directions(text):
+    return re.sub(r"\s+", " ", re.sub(r"\[[^\]]*\]", "", text)).strip()
+
+
+def line_sha(cfg, ln):
+    voice = next(c["voice"] for c in cfg["cast"] if c["id"] == ln["who"]) or {}
+    return hashlib.sha1((ln["text"] + voice.get("voice_id", "")).encode("utf-8")).hexdigest()
+
+
+def load_manifest(cfg):
+    p = cfg["paths"]["manifest"]
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+
+
+def line_audio(cfg, ln):
+    """Path of the clip for a line (explicit `audio`, else audio/NN.<any known ext>), or None."""
+    if ln["audio"]:
+        p = Path(ln["audio"])
+        p = p if p.is_absolute() else cfg["root"] / p
+        return p if p.exists() else None
+    for ext in AUDIO_EXTS:
+        p = cfg["paths"]["audio"] / f"{ln['index']:02d}{ext}"
+        if p.exists():
+            return p
+    return None
+
+
+def line_status(cfg):
+    """[(line, status)] with status ok / missing / stale."""
+    man, out = load_manifest(cfg), []
+    for ln in cfg["lines"]:
+        if line_audio(cfg, ln) is None:
+            st = "missing"
+        elif man.get(f"{ln['index']:02d}", {}).get("sha", line_sha(cfg, ln)) != line_sha(cfg, ln):
+            st = "stale"
+        else:
+            st = "ok"
+        out.append((ln, st))
+    return out
+
+
+def require_audio(cfg):
+    missing = [str(ln["index"]) for ln, st in line_status(cfg) if st == "missing"]
+    if missing:
+        raise CliError(f"missing audio for lines {', '.join(missing)} -> run: stickman lines {q(str(cfg['root']))} --changed"
+                       f"  (then: stickman fetch {q(str(cfg['root']))} N=<url-or-path> ...)")
+
+
+def _run(cmd):
+    r = subprocess.run(cmd, capture_output=True)
+    if r.returncode:
+        tail = "\n".join(r.stderr.decode(errors="replace").splitlines()[-20:])
+        raise CliError(f"{cmd[0]} failed:\n{tail}", 1)
+    return r.stdout
+
+
+def decode(path):
+    raw = _run(["ffmpeg", "-v", "error", "-i", str(path), "-af", TRIM, "-ac", "1", "-ar", str(SR), "-f", "s16le", "-"])
+    pcm = array.array("h")
+    pcm.frombytes(raw)
+    if not pcm:
+        raise CliError(f"{path}: clip is silent or empty -> re-generate it, then: stickman fetch <dir> N=<new clip>")
+    return pcm
+
+
+def smooth(xs, a_attack=0.6, a_release=0.3):
+    out, y = [], 0.0
+    for x in xs:
+        y += (a_attack if x > y else a_release) * (x - y)
+        out.append(y)
+    return out
+
+
+def prep(cfg):
+    """Build dialogue.wav and timeline.json; returns the timeline dict."""
+    require_audio(cfg)
+    a, fps = cfg["audio"], cfg["fps"]
+    spf = SR // fps
+    track = array.array("h", [0] * int(a["lead"] * SR))
+    lines, rms_per_line = [], []
+    for ln in cfg["lines"]:
+        pcm = decode(line_audio(cfg, ln))
+        start = len(track)
+        track.extend(pcm)
+        rms = [math.sqrt(sum(s * s for s in pcm[i:i + spf]) / spf) for i in range(0, len(pcm), spf)]
+        peak = sorted(rms)[int(len(rms) * 0.95)] or 1.0
+        rms_per_line.append([round(min(1.0, r / peak), 3) for r in rms])
+        lines.append(dict(index=ln["index"], who=ln["who"], text=strip_directions(ln["text"]),
+                          start=start // spf, end=(start + len(pcm)) // spf))
+        gap = a["gap"] if ln["gap_after"] is None else ln["gap_after"]
+        track.extend([0] * int(gap * SR))
+    # the last line gets `tail` instead of a gap
+    last_gap = a["gap"] if cfg["lines"][-1]["gap_after"] is None else cfg["lines"][-1]["gap_after"]
+    track.extend([0] * max(0, int((a["tail"] - last_gap) * SR)))
+    total = len(track) // spf
+    env = {}
+    for c in cfg["cast"]:
+        e = [0.0] * total
+        for ln, r in zip(lines, rms_per_line):
+            if ln["who"] == c["id"]:
+                for i, v in enumerate(r):
+                    if ln["start"] + i < total:
+                        e[ln["start"] + i] = v
+        env[c["id"]] = [round(v, 3) for v in smooth(e)]
+    assert all(0 <= ln["start"] < ln["end"] <= total for ln in lines)
+    cfg["paths"]["build"].mkdir(parents=True, exist_ok=True)
+    with wave.open(str(cfg["paths"]["wav"]), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SR)
+        w.writeframes(track.tobytes())
+    tl = dict(fps=fps, frames=total, duration=round(total / fps, 2), lines=lines, env=env)
+    cfg["paths"]["timeline"].write_text(json.dumps(tl), encoding="utf-8")
+    return tl
+
+
+def chirps_wav(path, seconds, seed):
+    """Sparse synthetic bird chirps (2.5 -> 4 kHz sine sweeps, 80 ms, every 3-7 s) as a mono 24 kHz wav."""
+    rng = random.Random(seed)
+    buf = array.array("h", [0] * int(seconds * SR))
+    t = rng.uniform(1, 3)
+    n = int(0.08 * SR)
+    while int((t + 0.1) * SR) < len(buf):
+        base, ph = int(t * SR), 0.0
+        for i in range(n):
+            ph += 2 * math.pi * (2500 + 1500 * i / n) / SR
+            buf[base + i] = int(30000 * math.sin(math.pi * i / n) * math.sin(ph))
+        t += rng.uniform(3, 7)
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SR)
+        w.writeframes(buf.tobytes())
+
+
+def loudnorm_extra(m):
+    """Second-pass loudnorm options from a first-pass measurement (None = first pass, measure only)."""
+    if m is None:
+        return ":print_format=json"
+    return (f":measured_I={m['input_i']}:measured_TP={m['input_tp']}:measured_LRA={m['input_lra']}"
+            f":measured_thresh={m['input_thresh']}:offset={m['target_offset']}:linear=true")
+
+
+def measure_loudness(cfg, duration):
+    """First loudnorm pass over the mix only; returns the measured values (single-pass loudnorm misses -14 by ~1 LU)."""
+    ins, chains = mix_args(cfg, duration, base=0)
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", *ins, "-filter_complex", ";".join(chains), "-map", "[aout]", "-f", "null", "-"],
+                       capture_output=True, text=True)
+    m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", r.stderr, re.S)
+    if r.returncode or not m:
+        raise CliError("loudness measurement failed:\n" + "\n".join(r.stderr.splitlines()[-20:]), 1)
+    return json.loads(m.group(0))
+
+
+def mix_args(cfg, duration, base, measured=None):
+    """(input args, filter_complex chains) producing [aout]; the first audio input is ffmpeg input number `base`."""
+    a = cfg["audio"]
+    ins = ["-i", str(cfg["paths"]["wav"])]
+    chains, mix = [], []
+    d_label = "[dlg]"
+    if a["music"] and a["duck"]:
+        chains.append(f"[{base}:a]asplit=2[dlg][dsc]")  # second copy feeds the sidechain
+    else:
+        chains.append(f"[{base}:a]anull[dlg]")
+    mix.append(d_label)
+    n = base + 1
+    if a["ambience"] == "park":
+        chirp = cfg["paths"]["build"] / "chirps.wav"
+        chirps_wav(chirp, duration, cfg["seed"])
+        ins += ["-f", "lavfi", "-t", f"{duration:.3f}", "-i", "anoisesrc=color=pink:sample_rate=24000:amplitude=1:seed=%d" % cfg["seed"],
+                "-i", str(chirp)]
+        chains.append(f"[{n}:a]highpass=f=200,lowpass=f=2500,volume={a['ambience_db']}dB[amb]")
+        chains.append(f"[{n + 1}:a]volume={a['ambience_db'] + 6}dB[brd]")
+        mix += ["[amb]", "[brd]"]
+        n += 2
+    elif a["ambience"] == "street":
+        ins += ["-f", "lavfi", "-t", f"{duration:.3f}", "-i", "anoisesrc=color=brown:sample_rate=24000:amplitude=1:seed=%d" % cfg["seed"]]
+        chains.append(f"[{n}:a]lowpass=f=800,tremolo=f=0.25:d=0.4,volume={a['ambience_db']}dB[amb]")
+        mix.append("[amb]")
+        n += 1
+    if a["music"]:
+        mp = Path(a["music"])
+        mp = mp if mp.is_absolute() else cfg["root"] / mp
+        if not mp.exists():
+            raise CliError(f"audio.music: {mp} not found -> run: stickman set {q(str(cfg['root']))} audio.music=null")
+        ins += ["-stream_loop", "-1", "-i", str(mp)]
+        m = f"[{n}:a]atrim=duration={duration:.3f},volume={a['music_db']}dB,afade=t=out:st={max(0, duration - 1.5):.3f}:d=1.5"
+        if a["duck"]:
+            chains.append(m + "[mus0]")
+            chains.append("[mus0][dsc]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=300[mus]")
+        else:
+            chains.append(m + "[mus]")
+        mix.append("[mus]")
+        n += 1
+    chains.append("".join(mix) + f"amix=inputs={len(mix)}:normalize=0:duration=longest,"
+                  f"loudnorm=I={a['lufs']}:TP=-1.0:LRA=11{loudnorm_extra(measured)},aformat=channel_layouts=stereo:sample_rates=48000,"
+                  f"atrim=duration={duration:.3f}[aout]")
+    return ins, chains

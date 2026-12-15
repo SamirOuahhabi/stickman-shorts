@@ -1,0 +1,5 @@
+build/
+out/
+examples/**/audio/*.mp3
+*.blend1
+__pycache__/
