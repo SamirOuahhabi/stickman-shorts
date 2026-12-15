@@ -355,8 +355,10 @@ Optional and additive: an episode with none of the fields below renders as befor
     { "at": "line:2",     "place": { "zoe": "london.booth_front" } },               // cut: zoe appears at the mark
     { "at": "line:2+10%", "walk": { "zoe": "london.booth_inside" }, "dur": 1.4 },
     { "at": "line:2+45%", "effect": "teleport_out", "on": "zoe", "dur": 0.9 },      // zoe ends hidden
-    { "at": "line:3",     "place": { "zoe": "gate.seat_1" }, "pose": { "zoe": "sit" },
-                          "effect": "teleport_in", "on": "zoe", "dur": 0.9 }       // zoe is visible from the effect's end
+    { "at": "line:3",     "place": { "zoe": "gate.window" },
+                          "effect": "teleport_in", "on": "zoe", "dur": 0.9 },      // zoe is visible from the effect's end
+    { "at": "line:3+40%", "walk": { "zoe": "gate.seat_1" }, "dur": 1.6 },          // walk/pose only once she's visible
+    { "at": "line:3+70%", "pose": { "zoe": "sit" } }
   ],
   "shots": [ { "at": "line:2", "type": "set", "set": "london", "cam": "booth" },
              { "at": "line:3", "type": "set", "set": "gate", "push": 0.5 } ]
