@@ -1,0 +1,14 @@
+{
+  "id": "airliner",
+  "kind": "prop",
+  "version": 1,
+  "label": "Airliner: chunky cartoon passenger jet exterior, ~30 m long, nose towards -Y",
+  "tags": ["travel", "airport", "vehicle", "exterior"],
+  "params": {
+    "livery": { "type": "color", "default": "#2f6fd0", "doc": "tail fin, engine and wing-tip colour" },
+    "stripe": { "type": "color", "default": "#f2cb3c", "doc": "colour of the stripe along the fuselage" }
+  },
+  "marks": {},
+  "cams": {},
+  "made_for": "EP02 The Teleporter Catch"
+}

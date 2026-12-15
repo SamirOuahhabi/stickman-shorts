@@ -1,0 +1,12 @@
+{
+  "id": "teleport_in",
+  "kind": "effect",
+  "version": 1,
+  "label": "Teleport in: a bright column appears and thins away, revealing the figure while a ring sweeps up it; the figure ends visible",
+  "tags": ["sci-fi", "teleport", "travel"],
+  "params": {
+    "color": { "type": "color", "default": "#5fd3e6", "doc": "colour of the light column and ring" }
+  },
+  "reveals": true,
+  "made_for": "EP02 The Teleporter Catch"
+}

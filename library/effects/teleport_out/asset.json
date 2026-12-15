@@ -1,0 +1,11 @@
+{
+  "id": "teleport_out",
+  "kind": "effect",
+  "version": 1,
+  "label": "Teleport out: scan ring sweeps down, the figure flashes into a bright column that shoots up and vanishes; the figure stays hidden (scale 0)",
+  "tags": ["sci-fi", "teleport", "travel"],
+  "params": {
+    "color": { "type": "color", "default": "#5fd3e6", "doc": "colour of the scan ring and the light column" }
+  },
+  "made_for": "EP02 The Teleporter Catch"
+}

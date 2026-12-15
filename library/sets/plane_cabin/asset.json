@@ -1,0 +1,20 @@
+{
+  "id": "plane_cabin",
+  "kind": "set",
+  "version": 1,
+  "label": "Plane cabin: open cutaway airliner interior, aisle along Y, 2+2 seats facing the front, windows on the +X wall",
+  "tags": ["travel", "airplane", "interior"],
+  "params": {
+    "rows": { "type": "int", "default": 6, "min": 3, "max": 10, "doc": "number of seat rows" },
+    "passengers": { "type": "int", "default": 8, "min": 0, "max": 20, "doc": "seated extras on seats not used by marks (capped at the free seats)" }
+  },
+  "marks": {
+    "seat_aisle": "aisle seat on the +X (window) side, front row, seated, facing the front/camera (0)",
+    "seat_window": "window seat next to seat_aisle, seated, facing the camera (0)"
+  },
+  "cams": {
+    "establish": "from the front of the cabin looking back down the aisle at the seated passengers",
+    "window": "medium close on the person at seat_window with an oval window beside them"
+  },
+  "made_for": "EP02 The Teleporter Catch"
+}

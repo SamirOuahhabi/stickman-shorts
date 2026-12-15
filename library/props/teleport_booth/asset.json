@@ -1,0 +1,17 @@
+{
+  "id": "teleport_booth",
+  "kind": "prop",
+  "version": 1,
+  "label": "Teleport booth: sci-fi capsule chamber with an open front doorway, glowing rings and a plinth",
+  "tags": ["sci-fi", "travel", "booth"],
+  "params": {
+    "accent": { "type": "color", "default": "#5fd3e6", "doc": "colour of the glowing rings and door strips" },
+    "body": { "type": "color", "default": "#e3e8ef", "doc": "shell colour" }
+  },
+  "marks": {
+    "inside": "centre of the chamber, facing the camera (-Y)",
+    "front": "1.6 m in front of the doorway, facing the booth (+Y)"
+  },
+  "cams": {},
+  "made_for": "EP02 The Teleporter Catch"
+}

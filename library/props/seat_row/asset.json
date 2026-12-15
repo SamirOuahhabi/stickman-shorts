@@ -1,0 +1,22 @@
+{
+  "id": "seat_row",
+  "kind": "prop",
+  "version": 1,
+  "label": "Seat row: N connected seats, airport bench style or airliner style, facing the camera (-Y)",
+  "tags": ["travel", "airport", "seat", "interior"],
+  "params": {
+    "seats": { "type": "int", "default": 3, "min": 1, "max": 6, "doc": "number of seats" },
+    "style": { "type": "enum", "values": ["airport", "plane"], "default": "airport", "doc": "airport bench or airliner seats" },
+    "color": { "type": "color", "default": "#3b6fb6", "doc": "upholstery colour" }
+  },
+  "marks": {
+    "seat_1": "seat at the -X end of the row, facing the camera",
+    "seat_2": "second seat (the last seat when the row has fewer)",
+    "seat_3": "third seat (the last seat when the row has fewer)",
+    "seat_4": "fourth seat (the last seat when the row has fewer)",
+    "seat_5": "fifth seat (the last seat when the row has fewer)",
+    "seat_6": "sixth seat (the last seat when the row has fewer)"
+  },
+  "cams": {},
+  "made_for": "EP02 The Teleporter Catch"
+}

@@ -1,0 +1,27 @@
+{
+  "id": "airport_gate",
+  "kind": "set",
+  "version": 1,
+  "label": "Airport gate: window wall with a parked airliner outside, rows of seats, a departure board",
+  "tags": ["travel", "airport", "interior"],
+  "params": {
+    "board_title": { "type": "str", "default": "DEPARTURES", "doc": "departure board header (departure_board.title)" },
+    "board_rows": { "type": "str", "default": "NEW YORK  7H  BOARDING|PARIS  1H  ON TIME|TOKYO  14H  DELAYED", "doc": "board rows separated by '|' (departure_board.rows)" },
+    "highlight": { "type": "int", "default": 0, "min": 0, "max": 4, "doc": "board row drawn in amber (departure_board.highlight)" },
+    "passengers": { "type": "int", "default": 4, "min": 0, "max": 8, "doc": "static extras: seated on free seats first, then standing" },
+    "livery": { "type": "color", "default": "#2f6fd0", "doc": "airliner tail/engine colour" },
+    "gate": { "type": "str", "default": "12", "doc": "gate number on the sign above the window" }
+  },
+  "marks": {
+    "window": "standing at the window wall, facing the window and the plane (180)",
+    "seat_1": "seated, front row, leftmost seat, facing the camera (0)",
+    "seat_2": "seated, front row, next to seat_1, facing the camera (0)",
+    "board": "standing in front of the departure board, facing the camera (0), the board above and behind"
+  },
+  "cams": {
+    "establish": "wide view: seats, the board and the airliner through the window",
+    "board": "medium on a person at the board mark, board readable above them",
+    "window": "over-the-shoulder from behind a person at the window mark, towards the plane"
+  },
+  "made_for": "EP02 The Teleporter Catch"
+}

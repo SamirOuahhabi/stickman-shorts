@@ -1,0 +1,11 @@
+{
+  "id": "teleport_scan",
+  "kind": "effect",
+  "version": 1,
+  "label": "Teleport scan: a glowing horizontal ring sweeps down the figure from head to feet; the figure stays visible",
+  "tags": ["sci-fi", "teleport", "travel"],
+  "params": {
+    "color": { "type": "color", "default": "#5fd3e6", "doc": "colour of the scan ring" }
+  },
+  "made_for": "EP02 The Teleporter Catch"
+}

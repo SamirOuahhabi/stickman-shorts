@@ -1,0 +1,26 @@
+{
+  "id": "teleporter_hall",
+  "kind": "set",
+  "version": 1,
+  "label": "Teleporter hall: clean sci-fi terminal, one booth at the back, a glass wall with a city landmark behind it",
+  "tags": ["sci-fi", "travel", "interior", "teleport"],
+  "params": {
+    "backdrop": { "type": "enum", "values": ["civic", "tower", "hospital", "school", "shop", "bank", "factory", "none"], "default": "none", "doc": "landmark seen through the glass wall (landmark_<kind> prop)" },
+    "label": { "type": "str", "default": "", "doc": "text on the backdrop landmark" },
+    "accent": { "type": "color", "default": "#5fd3e6", "doc": "accent colour: booth rings, floor lines, sign" },
+    "sign": { "type": "str", "default": "TELEPORT", "doc": "text of the overhead sign above the booth" }
+  },
+  "marks": {
+    "booth_inside": "inside the booth, facing the camera (0)",
+    "booth_front": "1.6 m in front of the booth doorway, facing the booth (180)",
+    "booth_side": "1.1 m to the +X side of booth_front, turned towards booth_front's person (companion)",
+    "entry_a": "where the first person enters, near the camera side ~6 m from the booth, facing the booth (180)",
+    "entry_b": "second entry spot 0.9 m to the +X of entry_a, facing the booth (180)"
+  },
+  "cams": {
+    "establish": "wide three-quarter view: booth, backdrop through the glass, all marks",
+    "booth": "near straight-on view of the booth doorway: a person at booth_front walking in and a person at booth_inside",
+    "side": "three-quarter two-shot of booth_front and booth_side"
+  },
+  "made_for": "EP02 The Teleporter Catch"
+}
