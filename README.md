@@ -105,6 +105,35 @@ $S new town --title "In This Town" --narrator --narrator-voice <voice_id> --crow
 
 The scaffold has a narrator and two cast members; narrator lines alternate with cast lines in the placeholder script (`set` cannot append lines, so edit the file). Add crowd and world beats and cards by hand (see [docs/CONFIG.md](docs/CONFIG.md)); `stickman stills` then shows the overhead, crowd and landmark shots. Card edits need only `stickman mux`.
 
+## Places and blocking (v3)
+
+Episodes can leave the street. A **set** is a place from the asset library (`library/sets`: `street`, `teleporter_hall`, `airport_gate`, `plane_cabin`); **blocking** says who is where and doing what: `place` (a cut to a mark, or `null` to hide), `walk`, `pose` `sit`/`stand`, and `effect` (`teleport_scan`, `teleport_out`, `teleport_in`). Everything is optional: an episode without `world.sets`, `blocking` or set shots renders as before.
+
+```json
+"world": { "sets": { "london": { "use": "teleporter_hall", "params": { "backdrop": "civic", "label": "LONDON" } },
+                     "gate":   { "use": "airport_gate" } } },
+"blocking": [
+  { "at": "line:2",     "place": { "zoe": "london.booth_front" } },
+  { "at": "line:2+10%", "walk": { "zoe": "london.booth_inside" }, "dur": 1.4 },
+  { "at": "line:2+45%", "effect": "teleport_out", "on": "zoe", "dur": 0.9 },
+  { "at": "line:3",     "place": { "zoe": "gate.window" }, "effect": "teleport_in", "on": "zoe", "dur": 0.9 }
+],
+"shots": [ { "at": "line:2", "type": "set", "set": "london", "cam": "booth" },
+           { "at": "line:3", "type": "set", "set": "gate" } ]
+```
+
+Library CLI (details in [docs/LIBRARY.md](docs/LIBRARY.md)):
+
+```bash
+$S library list [--kind set|prop|effect] [--tag t]   # what exists
+$S library show teleporter_hall                      # params, marks, cams
+$S library new set my_set [--label "..."] [--root DIR]   # scaffold a new asset
+$S library preview my_set [--params '{...}'] [--cam name] [--out f.png]
+$S library check                                     # validate every asset
+```
+
+The library grows with every video: a place or object the story needs and the library lacks becomes a new generic asset that later videos reuse, without touching the engine. Private assets can live outside the repo via `STICKMAN_LIBRARY_PATH`. Field rules: [docs/CONFIG.md](docs/CONFIG.md#v3-sets-and-blocking).
+
 ## How it works
 
 ```text
@@ -143,10 +172,11 @@ SPEC.md                  technical spec
 bin/stickman             CLI entry
 stickman_shorts/         CLI: config, audio, captions, shots, plan, media
 blender/engine.py        runs inside Blender: builds, animates and renders the scene
+library/                 sets, props, effects (asset.json + build.py/effect.py)
 presets/                 characters, worlds, styles
 examples/purse-debate/   reference dialogue episode
 examples/this-town/      reference narrated episode (narrator, crowd, cards, world beats)
-docs/                    CONFIG.md, ELEVENLABS.md, LESSONS.md
+docs/                    CONFIG.md, LIBRARY.md, ELEVENLABS.md, LESSONS.md
 tests/                   unittest suites
 ```
 

@@ -21,6 +21,7 @@ Defaults and ranges below come from `stickman_shorts/config.py` and `presets/*.j
 | `lines` | list | required | non-empty |
 | `beats` | list | `[]` | gestures, faces, landmark scaling, crowd actions, time-of-day changes |
 | `cards` | list | `[]` | on-screen cards, see [cards](#cards) |
+| `blocking` | list | `[]` | v3: who is where, walking, sitting, effects; see [v3](#v3-sets-and-blocking) |
 | `shots` | `"auto"` or list | `"auto"` | |
 | `shot_rules` | object | see below | only used when `shots` is `"auto"` |
 | `captions` | object | see below | |
@@ -37,6 +38,7 @@ Defaults and ranges below come from `stickman_shorts/config.py` and `presets/*.j
 | `landmarks` | object | left `hospital:"H"`, right `civic:"STATE"` | keys `left` and `right` only; each is a landmark |
 | `palette` | object | the world's palette | override any key below |
 | `crowd` | object | none (no extras) | see [world.crowd](#worldcrowd) |
+| `sets` | object | none | v3: extra places from the library, see [v3](#v3-sets-and-blocking) |
 
 Landmarks sit at the two ends of the street. Giving only `left` keeps the default `right`.
 
@@ -128,7 +130,7 @@ A non-empty list. Lines are 1-numbered when you refer to them (`beats[].line`, c
 | `text` | string | required | must contain spoken words, not only `[directions]` |
 | `gap_after` | number | `audio.gap` | seconds of silence after this line, >= 0 |
 | `audio` | string | `audio/NN.<ext>` (NN = 2-digit line number) | path relative to the episode folder; no `..`, not absolute |
-| `focus` | string | none | narrator lines only. What the camera opens on: `town` (overhead), `crowd`, `landmark.left`, `landmark.right`, or a cast id (close-up if that character has a gesture or face beat on the line or is the only cast member, else a two-shot). Unset: the planner rotates through overhead, wide, crowd (if any) and two-shot, with a crowd or world beat on the line steering it |
+| `focus` | string | none | narrator lines only. What the camera opens on: `town` (overhead), `crowd`, `landmark.left`, `landmark.right`, `set:<set id>[.<cam>]` (v3), or a cast id (close-up if that character has a gesture or face beat on the line or is the only cast member, else a two-shot). Unset: the planner rotates through overhead, wide, crowd (if any) and two-shot, with a crowd or world beat on the line steering it |
 
 Text in square brackets is a voice direction (`[exasperated]`, `[pause]`): sent to the voice model, stripped from captions. Clips can be `.mp3 .wav .m4a .ogg .flac .aac`.
 
@@ -236,6 +238,7 @@ Rules:
 | `target` | string | `landmark.left` or `landmark.right`; required for `landmark` and `landmark_wide` |
 | `lens` | number > 0 | focal length in mm, overrides the type's default |
 | `fstop` | number > 0 | aperture, overrides the type's default |
+| `set`, `cam`, `push` | v3: see [v3](#v3-sets-and-blocking); `type` may also be `set` |
 
 ### Cue syntax
 
@@ -339,6 +342,56 @@ stickman set <episode> world.time=golden cast.jake.look.hat=beanie
 - All assignments are applied together, the result is validated, and nothing is written if validation fails.
 - `set` can create `world`, `narrator`, `captions`, `audio`, `grade`, `render`, `shot_rules`, `world.palette`, `world.landmarks`, `world.landmarks.left|right`, `world.crowd`, `narrator.voice`, `captions.colors`, and `cast.<id>.look|voice`. Any other missing parent is treated as a typo and rejected.
 - It cannot append to a list (`lines[8]` past the end fails); edit the file to add lines or beats, or replace a whole list: `'beats=[{"line":1,"gesture":"wave","who":"ann"}]'`.
+
+## v3: sets and blocking
+
+Optional and additive: an episode with none of the fields below renders as before. Assets and their marks/cams are listed in [LIBRARY.md](LIBRARY.md) (`stickman library show <id>`).
+
+```json
+{
+  "world": { "sets": { "london": { "use": "teleporter_hall", "params": { "backdrop": "civic", "label": "LONDON" } },
+                       "gate":   { "use": "airport_gate" } } },
+  "blocking": [
+    { "at": "line:2",     "place": { "zoe": "london.booth_front" } },               // cut: zoe appears at the mark
+    { "at": "line:2+10%", "walk": { "zoe": "london.booth_inside" }, "dur": 1.4 },
+    { "at": "line:2+45%", "effect": "teleport_out", "on": "zoe", "dur": 0.9 },      // zoe ends hidden
+    { "at": "line:3",     "place": { "zoe": "gate.seat_1" }, "pose": { "zoe": "sit" },
+                          "effect": "teleport_in", "on": "zoe", "dur": 0.9 }       // zoe is visible from the effect's end
+  ],
+  "shots": [ { "at": "line:2", "type": "set", "set": "london", "cam": "booth" },
+             { "at": "line:3", "type": "set", "set": "gate", "push": 0.5 } ]
+}
+```
+(The `//` comments are for reading; JSON has none.)
+
+**`world.sets`**: set id -> `{ "use": <library set id>, "params": {...} }`. Ids are slugs. `street` is reserved: it always exists (the v2 street built from `world.landmarks`/`crowd`) and cannot be redefined. `params` are checked against the asset's `asset.json` (unknown key, wrong type, bad enum, colour or range is an error naming asset and param); missing ones take defaults.
+
+**`blocking`**: top-level list. Each entry has `at` (cue, same syntax as shots) and at least one of `place`, `walk`, `pose`, `effect`. Every cast member starts at `street.home`, standing, visible.
+
+| key | value | rule |
+|---|---|---|
+| `place` | cast id -> `"<set>.<mark>"`, `"street.home"` or `null` | instant, meant for a cut. Takes the mark's position and facing. A mark makes the character visible; `null` hides them |
+| `walk` | cast id -> `"<set>.<mark>"` | needs `dur` > 0 (seconds). Same set as the character's current one (use `place` to change set). Turns to the travel direction, then to the mark's facing over the last 0.3 s. The engine warns at render time if `dur` < distance / 1.8 m/s |
+| `pose` | cast id -> `stand` or `sit` | instant; persists across `place` until the next `pose` |
+| `effect` | library effect id | needs `on` (cast id) and `dur` > 0, optional `params`. Runs over `[at, at + dur]` |
+
+- `dur` and `on` are only valid with `walk` / `effect`. `walk` and `effect` in one entry is an error: the entry has one `dur`, so use two entries.
+- Visibility: an effect with `"reveals": true` (`teleport_in`) hides the character just before it starts and counts them visible from its end; if the same entry also `place`s them, they stay hidden until then. An effect with `"hides": true` (`teleport_out`) counts them hidden from its end. `walk`, `pose` or any non-revealing effect on a hidden character is an error, so a `walk` after a `teleport_in` must start after the effect ends.
+- Effects on one character must not overlap. Entries apply in cue order; same frame, list order.
+- Errors name the entry: unknown set, mark, cast id or effect; walk across sets; hidden character; missing `dur`. When any blocking cue is plain seconds, `validate`/`set` skip the order-dependent checks and `plan` re-checks them (exit 2).
+
+**Shots.** `shots[]` gains `set`, `cam` and `push`, and the type `set`:
+
+| field / type | rule |
+|---|---|
+| `type: "set"` | the set's named `cam` (default `establish`), static; `push` (metres, `set` shots only) adds a slow push toward the look point. Valid in any set; the street's `establish` is the v2 `wide` |
+| `set`, `cam` | a set id and one of its cams; an unknown cam is an error |
+| `cu`, `ots`, `two`, `wide`, `react` | frame the cast members who are in the shot's set at the shot's middle frame (a walker is framed where they are mid-shot; the camera does not follow). `set` is optional: default is the set of `on`, or of the first visible cast member, at the shot's start |
+| `landmark`, `landmark_wide`, `crowd`, `overhead` | street only: another set is an error (explicit shots) or becomes a `set` shot (auto planner) |
+
+With `shots: "auto"`, each `place` that moves someone into a different set inserts a cut to that set's `type: "set"` shot (dropped only if shorter than about 0.6 s). Explicit shot lists work better for set-heavy episodes.
+
+**Narrator focus.** `lines[].focus` also accepts `"set:<set id>"` or `"set:<set id>.<cam>"`: the line opens on a `type: "set"` shot (cam default `establish`). Set and cam are validated.
 
 ## Examples
 

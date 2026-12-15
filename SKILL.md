@@ -89,6 +89,23 @@ Use this instead of a dialogue when the topic is a scenario ("In this town, ever
 - **Cards** (`cards`): `stamp` ("DAY 1"), `banner`, `corner` ("YEAR 3", may overlap another card) and `counter` (`from`, `to`, `prefix`, `suffix`). They are **mux-only**: to add, reword or retime a card, edit `episode.json` and run `stickman mux`; no re-render. Two non-corner cards may not overlap, and a card in the first 3.2 s shortens or removes the opening title.
 - **Stills-sheet checks** (in addition to step 4): the crowd does not block the protagonist in `cu`/`two` shots (`plan` warns about an extra in front of a close-up: re-seed with `world.crowd.seed`), nobody stands inside a house or landmark, `overhead` shots read as a model town (a high view down the middle of the street with the crowd readable; landmarks are framed by `landmark_wide`, not by overhead), `crowd` shots show people and not an empty road, a single character faces the camera. Cards do not show in stills; check them in a draft mux (`render --draft`, then `mux --draft`) and make sure none covers a face or collides with captions.
 
+## 4c. Places and action (v3, optional)
+
+Use for stories that go beyond the street: a teleporter hall, an airport, a cabin, a forum. Skip it for plain dialogues and town thought experiments. Field rules: `docs/CONFIG.md` (v3), asset authoring: `docs/LIBRARY.md`.
+
+1. **List the places** the story visits, and what each character does there (walk, sit, vanish, appear).
+2. **Pick sets.** `stickman library list --kind set`, then `stickman library show <id>` for params, marks and cams. Declare them in `world.sets` (`{"london": {"use": "teleporter_hall", "params": {...}}}`; several ids may use the same set with different params).
+3. **No set fits?** `stickman library new set <id> --label "..."`, then build it generically (params for anything episode-specific: text, colours, counts; never hard-code episode text). `stickman library preview <id>` and open every cam PNG with Read; `stickman library check`. The same goes for a missing prop or effect. New assets stay in the library for later videos. Follow the house rules in `docs/LIBRARY.md`.
+4. **Write `blocking`** (`place`, `walk` with `dur`, `pose`, `effect` with `on` and `dur`) and, for set-heavy episodes, an **explicit `shots` list** (`type: "set"` with `set` and `cam`, or `cu`/`two`/`ots` that frame whoever is in the shot's set). The auto planner handles sets (it cuts to the new set at each `place` into another set), but explicit lists give better results. Narrator lines can open on a place with `focus: "set:<id>[.<cam>]"`.
+5. **Stills before render.** `stickman plan` (read its warnings), then `stickman stills` and look at every shot: characters are in the right set, facing the right way, not hidden when they should be seen.
+
+Pitfalls:
+- Effects on the same character must not overlap (validation error).
+- A character counts as visible only from the end of a `teleport_in`; a `walk`, `pose` or other effect on them cannot start before that.
+- Pick the mark that faces the way the next shot needs, especially at the end of a walk: in `teleporter_hall`, `booth_exit` faces away from the booth, `booth_front` faces it.
+- A `walk` stays inside one set (use `place` to change sets) and needs `dur` of at least distance / 1.8 m/s; the engine prints `WARN: blocking: ...` at render time otherwise.
+- Cast members start at `street.home`; `place` them (or `null` to hide them) before the first set shot that should not show the street.
+
 ## 5. Changes the user may ask for
 
 | They say | Do |

@@ -376,7 +376,7 @@ library/
     "params": { "backdrop": { "type": "enum", "values": ["civic", "tower", "none"], "default": "none", "doc": "landmark seen through the glass" },
                 "label":    { "type": "str", "default": "", "doc": "text on the backdrop landmark" },
                 "accent":   { "type": "color", "default": "#5fd3e6" } },
-    "marks": { "booth_inside": "inside the booth, facing out", "booth_front": "1.6 m in front of the booth door, facing it", "spot_a": "…", "spot_b": "…" },
+    "marks": { "booth_inside": "inside the booth, facing out", "booth_front": "1.6 m in front of the booth door, facing it", "booth_exit": "…", "booth_side": "…", "entry_a": "…", "entry_b": "…" },
     "cams":  { "establish": "wide three-quarter view of the hall", "booth": "front view of the booth door" },
     "street": false,
     "made_for": "EP02 The Teleporter Catch" }

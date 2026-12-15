@@ -53,3 +53,4 @@ Each of these cost a render to discover. Don't re-learn them.
 - Boolean properties interpolate between keys: to switch visibility at frame F, also key the old value at F − 1.
 - `ShaderNodeMix` has duplicate socket names per data type: address sockets by identifier (`Factor_Float`, `A_Color`, `B_Color`, `Result_Color`).
 - No numpy in Blender's or the system Python on some installs: keep everything stdlib.
+- **CONSTANT keys must be set on the keyframe point.** Blender 5 ignores the "new keyframe interpolation" preference, so keys inserted with `keyframe_insert` come out Bezier. A root scale keyed 0/1 for visibility then eases between keys, and characters slowly shrank between teleports. After inserting, set `interpolation = 'CONSTANT'` on the keyframe point itself.

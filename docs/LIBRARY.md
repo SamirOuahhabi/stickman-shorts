@@ -10,6 +10,25 @@ library/effects/<id>/{asset.json, effect.py}  an animation over a span (teleport
 
 Ids are slugs (`[a-z0-9][a-z0-9_]{0,47}`), unique across kinds. Private assets can live outside the repo: set `STICKMAN_LIBRARY_PATH=/a:/b` (same layout in each directory). An id that already exists in an earlier root is an error, never a shadow.
 
+## Current assets
+
+`stickman library list` is the source of truth; `stickman library show <id>` prints everything below.
+
+| id | kind | what it is | marks | cams | key params |
+|---|---|---|---|---|---|
+| `street` | set | the v1/v2 street: lawns, road, houses, trees, lamps, end landmarks, crowd. The only set with the v2 street shot types | `left`, `centre`, `right` | `establish` | `layout`, `landmarks` (filled by the plan) |
+| `teleporter_hall` | set | sci-fi terminal, one booth at the back, glass wall with a city landmark behind | `booth_inside`, `booth_front`, `booth_exit`, `booth_side`, `entry_a`, `entry_b` | `establish`, `booth`, `side` | `backdrop` (enum, default `none`), `label`, `accent`, `sign` |
+| `airport_gate` | set | window wall with a parked airliner, rows of seats, a departure board | `window`, `seat_1`, `seat_2`, `board` | `establish`, `board`, `window` | `board_title`, `board_rows` (`\|`-separated), `highlight`, `passengers`, `livery`, `gate` |
+| `plane_cabin` | set | open cutaway airliner interior, 2+2 seats, windows on the +X wall | `seat_aisle`, `seat_window` | `establish`, `window` | `rows`, `passengers` |
+| `landmark_hospital`, `_civic`, `_tower`, `_school`, `_shop`, `_bank`, `_factory` | prop | the seven street landmarks | none | none | `label`, `color`, `w`, `d`, `h` (civic also `columns`, `symbol`) |
+| `teleport_booth` | prop | capsule with an open front, glowing rings, plinth | `inside`, `front` | none | `accent`, `body` |
+| `airliner` | prop | chunky passenger jet, ~30 m, nose towards -Y | none | none | `livery`, `stripe` |
+| `departure_board` | prop | dark flight board on two posts, header and text rows | none | none | `title`, `rows`, `highlight` |
+| `seat_row` | prop | N connected seats, `airport` or `airliner` style, facing the camera | `seat_1` to `seat_6` | none | `seats`, `style`, `color` |
+| `teleport_scan` | effect | glowing ring sweeps down the figure; stays visible | | | `color` |
+| `teleport_out` | effect | scan, then a bright column shoots up; the figure ends hidden (`hides`) | | | `color` |
+| `teleport_in` | effect | a bright column thins away revealing the figure; ends visible (`reveals`) | | | `color` |
+
 ## Workflow
 
 ```
@@ -27,7 +46,7 @@ Preview draws marks as pink cones along their facing, with stand-in figures on t
 
 ## asset.json
 
-`id`, `kind`, `version`, `label`, `tags`, `params`, and for sets/props `marks` (name -> description); sets also `cams` (must include `establish`) and `street` (true only for the v1/v2 street). Effects may set `"reveals": true`. `made_for` is free text.
+`id`, `kind`, `version`, `label`, `tags`, `params`, and for sets/props `marks` (name -> description); sets also `cams` (must include `establish`) and `street` (true only for the v1/v2 street). Effects may set `"reveals": true` (leaves a hidden character visible) or `"hides": true` (leaves a visible one hidden), not both. `made_for` is free text.
 
 Param types: `str`, `int`, `float` (optional `min`/`max`), `bool`, `color` (`#rrggbb`), `enum` (`values`); every param has a `default`. `object` exists only for the `street` set (it receives the plan's world layout).
 
@@ -52,3 +71,13 @@ def apply(ctx, target, start, end, params):   # effects; leave the target as it 
 ## House rules
 
 Same look as the street: `env`/`toon` materials, palette colours, chunky shapes, outlines via `outline=` on `ctx.obj`. Characters are ~1.75 m, doors >= 2.1 m, seats 0.47 m. Put anything episode-specific (text, colours, counts) in params. Keep a still under ~10 s.
+
+## Growing the library
+
+Every video can add assets; the library should end up covering any kind of stickman video (history, explainers, sketches), not only thought experiments.
+
+- Add an asset when a story needs a place or object the library lacks. Build it generically: params for anything episode-specific (labels, colours, counts). Never hard-code episode text in a build.
+- Same look as the rest: toon/flat materials from `ctx`, the palette, chunky readable shapes, no textures or downloaded models, outlines like the street's.
+- Scale: characters ~1.75 m, doors >= 2.1 m, seats 0.47 m high.
+- Keep it cheap: a set should render a still in under ~10 s at final quality.
+- Every new asset gets a preview checked by eye (every cam) and passes `stickman library check`. The test suite runs `check` on the whole library.
