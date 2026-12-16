@@ -1,5 +1,5 @@
 """`stickman caps`: every enum and capability an episode file can use, read from the same tables the validator uses (SPEC 11.2)."""
-from . import __version__, camera, config as C, graphics, library
+from . import __version__, camera, config as C, graphics, library, walk
 from .config import preset_file
 
 # value types STYLE_DEFAULTS cannot show (its default is None or a list); everything else is read from the default
@@ -57,7 +57,8 @@ def build():
                     shot_fields=list(camera.SHOT_FIELDS), subject_forms=["<cast id>", "<set id>.<part>", "landmark.left", "landmark.right"]),
         shot_rules={k: dict(type=_type(v), default=v, **({"min": camera.SHOT_RULE_RANGES[k][0], "max": camera.SHOT_RULE_RANGES[k][1]} if k in camera.SHOT_RULE_RANGES else {}))
                     for k, v in C.DEFAULTS["shot_rules"].items()},
-        blocking=dict(kinds=list(C.BLOCK_KINDS), fields=list(C.BLOCK_KEYS), poses=list(C.POSES)),
+        blocking=dict(kinds=list(C.BLOCK_KINDS), fields=list(C.BLOCK_KEYS), poses=list(C.POSES), walk_dur="optional (default distance / natural speed); required with effect",
+                      walk_speed={d: dict(natural=round(walk.natural(d), 2), max=round(walk.limit(d), 2), unit="m/s at character height 1.0, average over the walk") for d in C.CHARACTER_DESIGNS}),
         gestures=list(C.GESTURES),
         face={**{k: dict(min=lo, max=hi, designs=list(C.CHARACTER_DESIGNS)) for k, (lo, hi) in C.FACE_RANGES.items()},
               **{k: dict(min=lo, max=hi, designs=["bean"]) for k, (lo, hi) in C.BEAN_FACE_RANGES.items()}},

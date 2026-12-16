@@ -244,6 +244,19 @@ def set_fallback_warnings(root, raw):
     return [w for w in got if "falls back to the street" in w]
 
 
+def walk_warnings(root, raw):
+    """the engine's walk speed warnings (it alone knows how far the marks are apart), repeated from build/walks.json when a render, stills or resolve ran since the
+    episode.json was last saved; else []"""
+    try:
+        cfg = config.resolve(root, raw)
+        p = cfg["paths"]["build"] / "walks.json"
+        if not p.exists() or p.stat().st_mtime < cfg["paths"]["episode"].stat().st_mtime:
+            return []
+        return [w["warning"] for w in json.loads(p.read_text(encoding="utf-8")).get("walks", []) if w.get("warning")]
+    except (CliError, OSError, KeyError, ValueError):
+        return []
+
+
 def cmd_validate(a):
     """full config validation without audio; --json is the machine-readable form (SPEC 11.3)"""
     try:
@@ -259,7 +272,7 @@ def cmd_validate(a):
                 soundtrack.check(cfg, load_tl(cfg) if fresh else None)
             except CliError as e:
                 errs.append(split_error(str(e), a.dir))
-        warns = [split_error(w, a.dir) for w in config.warnings(raw) + (config.sound_warnings(raw) if isinstance(raw, dict) else []) + (set_fallback_warnings(a.dir, raw) if not errs else [])]
+        warns = [split_error(w, a.dir) for w in config.warnings(raw) + (config.sound_warnings(raw) if isinstance(raw, dict) else []) + (set_fallback_warnings(a.dir, raw) + walk_warnings(a.dir, raw) if not errs else [])]
     except CliError as e:
         errs, warns = [dict(path="(file)", message=str(e).partition(" -> ")[0], fix=str(e).partition(" -> ")[2] or "fix episode.json")], []
     if a.json:

@@ -608,7 +608,7 @@ Optional and additive: an episode with none of the fields below renders as befor
   "blocking": [
     { "at": "line:1",     "place": { "ann": "gate.board", "bob": "gate.seat_1" } },   // cut: both appear at their marks
     { "at": "line:1",     "pose": { "bob": "sit" } },
-    { "at": "line:2",     "walk": { "ann": "gate.window" }, "dur": 2.0 },             // walk: same set, needs dur
+    { "at": "line:2",     "walk": { "ann": "gate.window" }, "dur": 2.0 },             // walk: same set, dur optional
     { "at": "line:3",     "effect": "teleport_scan", "on": "ann", "dur": 1.2 },       // effect on a visible character
     { "at": "line:3+60%", "place": { "ann": "gate.seat_2" }, "pose": { "ann": "sit" } }
   ],
@@ -625,14 +625,14 @@ Optional and additive: an episode with none of the fields below renders as befor
 | key | value | rule |
 |---|---|---|
 | `place` | cast id -> `"<set>.<mark>"`, `"street.home"` or `null` | instant, meant for a cut. Takes the mark's position and facing. A mark makes the character visible; `null` hides them |
-| `walk` | cast id -> `"<set>.<mark>"` | needs `dur` > 0 (seconds). Same set as the character's current one (use `place` to change set). Turns to the travel direction, then to the mark's facing over the last 0.3 s. The engine warns at render time if `dur` < distance / 1.8 m/s |
-| `pose` | cast id -> `stand` or `sit` | instant; persists across `place` until the next `pose` |
+| `walk` | cast id -> `"<set>.<mark>"` | optional `dur` > 0 (seconds); without it the walk takes distance / natural speed (bean 0.9 m/s, classic 1.5 m/s at height 1.0, scaled by `look.height`) rounded to frames, and is squeezed (with a warning) to arrive at the next `place`/`walk` of that character if that comes first. Same set as the character's current one (use `place` to change set). Turns to the travel direction, then to the mark's facing over the last 0.3 s. The legs follow the distance walked: every step is the same length, the feet start and end together, and a planted foot does not slide. A seated character told to `stand` and `walk` rises first: the rise takes the first 0.6 s of the walk's time (at most 40 % of it); a walk without `dur` takes the rise on top. **Speed limit:** the fastest average speed the legs manage is bean 1.6 m/s, classic 2.6 m/s (height 1.0; `stickman caps --json` `blocking.walk_speed`). A walk with a `dur` that needs more is still drawn, but the steps blur: `resolve`, `stills` and `render` warn `blocking[N].walk.<id>: walks D m in Ts = V m/s, faster than the ... legs manage -> raise dur to X s or more` (also in `resolved.json` `warnings`), and `validate` repeats the warnings of the last such run (build/walks.json; the distance between marks is only known to Blender) |
+| `pose` | cast id -> `stand` or `sit` | instant (a cut); persists across `place` until the next `pose`. Exceptions: a `stand` that is followed by that character's `walk`, and a `sit` that follows their `walk`, take 0.6 s; the sit waits for the walk to end |
 | `effect` | library effect id | needs `on` (cast id) and `dur` > 0, optional `params`. Runs over `[at, at + dur]` |
 
-- `dur` and `on` are only valid with `walk` / `effect`. `walk` and `effect` in one entry is an error: the entry has one `dur`, so use two entries.
+- `dur` is optional with `walk`, required with `effect`; `dur` and `on` are only valid with `walk` / `effect`. `walk` and `effect` in one entry is an error: the entry has one `dur`, so use two entries.
 - Visibility: an effect with `"reveals": true` (`teleport_in`) hides the character just before it starts and counts them visible from its end; if the same entry also `place`s them, they stay hidden until then. An effect with `"hides": true` (`teleport_out`) counts them hidden from its end. `walk`, `pose` or any non-revealing effect on a hidden character is an error, so a `walk` after a `teleport_in` must start after the effect ends.
 - Effects on one character must not overlap. Entries apply in cue order; same frame, list order.
-- Errors name the entry: unknown set, mark, cast id or effect; walk across sets; hidden character; missing `dur`. When any blocking cue is plain seconds, `validate`/`set` skip the order-dependent checks and `plan` re-checks them (exit 2).
+- Errors name the entry: unknown set, mark, cast id or effect; walk across sets; hidden character; missing `dur` (effects). When any blocking cue is plain seconds, `validate`/`set` skip the order-dependent checks and `plan` re-checks them (exit 2).
 
 **Shots.** `shots[]` gains `set`, `cam` and `push`, and the type `set`:
 

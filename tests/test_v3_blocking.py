@@ -48,7 +48,7 @@ class ValidationTests(unittest.TestCase):
         self.has(ep(blocking=[dict(at="line:1", place=dict(ann="london.nowhere"))]), "unknown mark")
         self.has(ep(blocking=[dict(at="line:1", place=dict(zed="london.entry_a"))]), "unknown cast id")
         self.has(ep(blocking=[dict(at="line:1", effect="nope", on="ann", dur=1)]), "unknown effect")
-        self.has(ep(blocking=[dict(at="line:1", walk=dict(ann="london.entry_a"))]), "dur")
+        self.has(ep(blocking=[dict(at="line:1", effect="teleport_out", on="ann")]), "dur")
         self.has(ep(blocking=[dict(at="line:1", effect="teleport_out", on="ann", dur=1, params=dict(color="red"))]), "colour")
 
     def test_walk_across_sets(self):
