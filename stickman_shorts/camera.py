@@ -62,7 +62,7 @@ def subject_ok(v, cast_ids, set_ids, parts_of=None):
     if v in cast_ids or v in ("landmark.left", "landmark.right"):
         return True
     listed = parts_of(m.group(1)) if m and m.group(1) in set_ids and parts_of else None
-    return bool(m and m.group(1) in set_ids and (not listed or part_listed(listed, m.group(2))))
+    return bool(m and m.group(1) in set_ids and (listed is None or part_listed(listed, m.group(2))))
 
 
 def _time_ok(v):
@@ -79,6 +79,12 @@ def check_shot(p, s, add, cast_ids, set_ids, parts_of=None, cams_of=None):
     """validation errors of the camera fields of one explicit shot (`add(path, message)`)"""
     ok_subject = lambda v: subject_ok(v, cast_ids, set_ids, parts_of)
     subj_msg = "must be a cast id, \"<set id>.<part>\" or landmark.left / landmark.right"
+
+    def subj_why(v):
+        """subj_msg, plus the parts the set has when the value names a known set"""
+        m = PART.match(v) if isinstance(v, str) else None
+        have = parts_of(m.group(1)) if m and m.group(1) in set_ids and parts_of else None
+        return subj_msg + (f" (set {m.group(1)} parts: {', '.join(have) or 'none'})" if have is not None else "")
     mv = s.get("move")
     if "move" in s:
         if not isinstance(mv, dict):
@@ -103,7 +109,7 @@ def check_shot(p, s, add, cast_ids, set_ids, parts_of=None, cams_of=None):
                 if k in mv and not _time_ok(mv[k]):
                     add(f"{p}.move.{k}", "must be seconds into the shot (a number >= 0) or a share of the shot like \"40%\"")
             if "subject" in mv and not ok_subject(mv["subject"]):
-                add(f"{p}.move.subject", subj_msg)
+                add(f"{p}.move.subject", subj_why(mv["subject"]))
             if "subject" in mv and t not in ("follow", "orbit"):
                 add(f"{p}.move.subject", "only follow and orbit use a subject")
     hh = s.get("handheld")
@@ -132,7 +138,7 @@ def check_shot(p, s, add, cast_ids, set_ids, parts_of=None, cams_of=None):
             else:
                 for i, v in enumerate(sj or ()):
                     if not ok_subject(v):
-                        add(f"{p}.frame.subjects[{i}]", subj_msg)
+                        add(f"{p}.frame.subjects[{i}]", subj_why(v))
             for k, lo, hi in (("headroom", 0, 0.6), ("subject_share", 0.02, 1.0), ("lead", 0, 0.4)):
                 if k in fr and not (_num(fr[k]) and lo <= fr[k] <= hi):
                     add(f"{p}.frame.{k}", f"must be a number from {lo} to {hi} (a share of the frame)")

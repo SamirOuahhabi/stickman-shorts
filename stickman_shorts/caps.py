@@ -37,7 +37,7 @@ def asset_entry(info):
             p["enum"] = spec["values"]
         params[name] = p
     return dict(id=info["id"], kind=info["kind"], version=m["version"], label=m["label"], tags=m.get("tags", []), params=params,
-                marks=m.get("marks", {}), cams=m.get("cams", {}), parts=m.get("parts", {}), **{k: m[k] for k in ("reveals", "hides", "street") if k in m})
+                marks=m.get("marks", {}), cams=m.get("cams", {}), parts=m.get("parts", {}), **{k: m[k] for k in ("reveals", "hides", "street", "when", "needs") if k in m})
 
 
 def build():

@@ -328,7 +328,8 @@ def build_scene(cfg, tl, draft=False, warns=None):
     tr = None
     if v3:
         sets = {"street": "street", **{st["id"]: st["use"] for st in cfg["sets"]}}
-        tr, errs = blocking_track(cfg["blocking"], [c["id"] for c in cast], sets, library.scan()[0], lines, fps, preroll=cfg["style"]["shots"]["preroll"])
+        tr, errs = blocking_track(cfg["blocking"], [c["id"] for c in cast], sets, library.scan()[0], lines, fps, preroll=cfg["style"]["shots"]["preroll"],
+                                  inst={st["id"]: st.get("params") for st in cfg["sets"]})
         if errs:
             raise CliError("blocking is invalid:\n  " + "\n  ".join(errs) + f"\n-> fix with: stickman set {q(str(cfg['root']))} <path>=<value>")
     crowd_n = cfg["crowd"]["count"]

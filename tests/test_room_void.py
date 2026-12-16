@@ -10,7 +10,7 @@ import unittest
 from types import SimpleNamespace
 
 from helpers import cli, episode, synth_timeline, write_episode, REPO
-from stickman_shorts import config, library, plan
+from stickman_shorts import caps, config, library, plan
 
 INDEX, _ = library.scan([REPO / "library"])
 DRESSINGS = INDEX["room"]["meta"]["params"]["dressing"]["values"]
@@ -512,6 +512,39 @@ class Episode(unittest.TestCase):
         lines, frames = synth_timeline([3, 3, 3, 3], [ln["who"] for ln in cfg["lines"]])
         scene = plan.build_scene(cfg, dict(fps=24, frames=frames, duration=frames / 24, lines=lines, env={c["id"]: [0.0] * frames for c in cfg["cast"]}))
         self.assertEqual([s["use"] for s in scene["sets"][1:]], ["room", "void"])
+
+    def test_marks_cams_and_parts_of_another_dressing_are_errors_that_say_so(self):
+        # the lounge is an office: the sofa's seats, cam and part exist only in a home
+        for edit, want in ((lambda r: r["blocking"][0]["place"].update(ann="lounge.sofa_1"), 'unknown mark "sofa_1" in set lounge'),
+                           (lambda r: r["blocking"][2]["walk"].update(ann="lounge.sofa_1"), 'unknown mark "sofa_1" in set lounge'),
+                           (lambda r: r["shots"][0].update(cam="sofa"), "unknown cam 'sofa'")):
+            raw = self.raw()
+            edit(raw)
+            errs = [e for e in config.validate(raw) if want in e]
+            self.assertEqual(len(errs), 1, config.validate(raw))
+            self.assertIn("exists only with dressing = home", errs[0])
+            self.assertIn("desk_1", errs[0])  # the list names what this dressing has
+            self.assertNotIn("sofa_2", errs[0])  # and not what it lacks
+        raw = self.raw()
+        raw["shots"][1] = dict(at="line:2", type="two", set="lounge", frame=dict(size="medium", subjects=["ann", "lounge.sofa"]))
+        errs = config.validate(raw)
+        self.assertEqual(len(errs), 1, errs)
+        self.assertIn("shots[1].frame.subjects[1]", errs[0])
+        self.assertIn("set lounge parts: desk_1, desk_2, screen_1, screen_2, board, door, window_1", errs[0])
+        raw["shots"][1]["frame"]["subjects"][1] = "lounge.desk_1"
+        self.assertEqual(config.validate(raw), [])
+        raw = self.raw()
+        raw["world"]["sets"]["lounge"]["params"]["dressing"] = "home"
+        raw["blocking"] = [dict(at="line:1", place=dict(ann="lounge.sofa_1", bob="lounge.door"))]
+        raw["shots"] = [dict(at=0, type="set", set="lounge", cam="sofa")]
+        self.assertEqual(config.validate(raw), [])
+        with tempfile.TemporaryDirectory() as d:  # plan replays the blocking with the same params
+            cfg = config.resolve(write_episode(d, raw))
+        lines, frames = synth_timeline([3, 3, 3, 3], [ln["who"] for ln in cfg["lines"]])
+        plan.build_scene(cfg, dict(fps=24, frames=frames, duration=frames / 24, lines=lines, env={c["id"]: [0.0] * frames for c in cfg["cast"]}))
+        ent = next(a for a in caps.build()["assets"] if a["id"] == "room")
+        self.assertIn("when", ent)
+        self.assertIn("needs", ent)
 
     def test_unknown_mark_and_bad_param_are_errors(self):
         raw = self.raw()

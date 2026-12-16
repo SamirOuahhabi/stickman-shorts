@@ -580,8 +580,8 @@ def validate(raw):
 
     ws = w.get("sets", {})
     idx = library.scan()[0] if uses_sets(ws, raw.get("blocking"), raw.get("shots"), raw.get("lines") if isinstance(raw.get("lines"), list) else None) else {}
-    sets = {"street": "street"}  # set id -> library set id
-    cams = lambda st: idx.get(sets[st], {}).get("meta", {}).get("cams", {})
+    sets, inst = {"street": "street"}, {}  # set id -> library set id; set id -> its params as given (marks, cams and parts may depend on them)
+    cams = lambda st: library.listed(idx.get(sets[st], {}), "cams", inst.get(st))
     if not isinstance(ws, dict):
         add("world.sets", "must be an object of set id -> {use, params}")
     else:
@@ -608,7 +608,7 @@ def validate(raw):
                 for m in library.resolve_params(info["meta"], s.get("params"))[1]:
                     add(f"{p}.params", m)
                 if library.SLUG.fullmatch(sid) and sid != "street":
-                    sets[sid] = s["use"]
+                    sets[sid], inst[sid] = s["use"], s.get("params")
 
     def check_setcam(p, st, cam, what):
         if not isinstance(st, str) or not (cam is None or isinstance(cam, str)):
@@ -616,7 +616,7 @@ def validate(raw):
         elif st not in sets:
             add(p, f"unknown set {st!r} (sets: {', '.join(sets)})")
         elif cam is not None and cam not in cams(st):
-            add(p, f"unknown cam {cam!r} for {what} (set {st} cams: {', '.join(cams(st))})")
+            add(p, f"unknown cam {cam!r} for {what} (set {st} cams: {', '.join(cams(st))})" + hidden(idx.get(sets[st], {}), "cams", cam))
 
     cast = raw.get("cast", {} if has_nar else None)
     ids = []
@@ -854,7 +854,7 @@ def validate(raw):
                 if "on" in s and s["on"] is not None and s["on"] not in ids:
                     add(f"{p}.on", f"unknown cast id \"{s['on']}\"")
                 typ = s.get("type")
-                camera.check_shot(p, s, add, ids, sets, lambda st: idx.get(sets[st], {}).get("meta", {}).get("parts"),
+                camera.check_shot(p, s, add, ids, sets, lambda st: library.listed(idx.get(sets[st], {}), "parts", inst.get(st)) if "parts" in idx.get(sets[st], {}).get("meta", {}) else None,
                                   lambda st: set(cams(st)) if st in sets else {c for k in sets for c in cams(k)})
                 if typ == "set" and "set" not in s:
                     add(f"{p}.set", "required for set shots")
@@ -916,7 +916,7 @@ def validate(raw):
             fake = cue_lines(raw, spaced=True)
             sh = raw["style"].get("shots") if isinstance(raw.get("style"), dict) else None
             pre = sh.get("preroll") if isinstance(sh, dict) else None
-            errs += blocking_track(blk, ids, sets, idx, fake, 24, strict=not numeric, preroll=pre if _num(pre) else STYLE_DEFAULTS["shots"]["preroll"])[1]
+            errs += blocking_track(blk, ids, sets, idx, fake, 24, strict=not numeric, preroll=pre if _num(pre) else STYLE_DEFAULTS["shots"]["preroll"], inst=inst)[1]
     if "graphics" in raw or isinstance(raw.get("style"), dict) and "graphics" in raw["style"]:  # SPEC 13: the graphics layer
         from . import graphics
         errs += graphics.validate(raw)
@@ -1225,12 +1225,18 @@ class Track:
         return out if len(out) > 1 else []
 
 
-def blocking_track(blocking, cast_ids, sets, index, lines, fps, strict=True, preroll=STYLE_DEFAULTS["shots"]["preroll"]):
+def hidden(info, key, name):
+    """the tail of an unknown mark/cam message when the set has it only for other params: ' ("sofa" exists only with dressing = home)'"""
+    note = library.hidden_note(info, key, name) if name in (info.get("meta") or {}).get(key, {}) else ""
+    return f" ({name!r} exists {note})" if note else ""
+
+
+def blocking_track(blocking, cast_ids, sets, index, lines, fps, strict=True, preroll=STYLE_DEFAULTS["shots"]["preroll"], inst=None):
     """Validate `blocking` and replay it -> (Track, errors). `sets` maps set id -> library set id (street included), `index` is
     library.scan()[0]. strict=False only checks each entry on its own (cue order needs the real timeline: plan re-runs it strict)."""
     errs, tr = [], Track(cast_ids)
     add = lambda path, msg: errs.append(f"{path}: {msg}")
-    marks = lambda st: {**index.get(sets[st], {}).get("meta", {}).get("marks", {}), **({"home": "the cast member's own spot"} if st == "street" else {})}
+    marks = lambda st: {**library.listed(index.get(sets[st], {}), "marks", (inst or {}).get(st)), **({"home": "the cast member's own spot"} if st == "street" else {})}
 
     def ref(p, v, nullable):
         """"<set>.<mark>" -> (set, mark); None for a null place; False (error added) otherwise"""
@@ -1242,7 +1248,7 @@ def blocking_track(blocking, cast_ids, sets, index, lines, fps, strict=True, pre
         elif st not in sets:
             add(p, f"unknown set \"{st}\" (sets: {', '.join(sets)})")
         elif mk not in marks(st):
-            add(p, f"unknown mark \"{mk}\" in set {st} (marks: {', '.join(marks(st))})")
+            add(p, f"unknown mark \"{mk}\" in set {st} (marks: {', '.join(marks(st))})" + hidden(index.get(sets[st], {}), "marks", mk))
         else:
             return (st, mk)
         return False

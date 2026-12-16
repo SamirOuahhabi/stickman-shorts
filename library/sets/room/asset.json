@@ -361,6 +361,80 @@
           "right"
         ]
       }
+    },
+    "parts": {
+      "sofa": {
+        "dressing": [
+          "home"
+        ]
+      },
+      "desk_1": {
+        "dressing": [
+          "office"
+        ]
+      },
+      "desk_2": {
+        "dressing": [
+          "office"
+        ]
+      },
+      "screen_1": {
+        "dressing": [
+          "office",
+          "waiting"
+        ]
+      },
+      "screen_2": {
+        "dressing": [
+          "office"
+        ]
+      },
+      "board": {
+        "dressing": [
+          "office",
+          "classroom"
+        ]
+      },
+      "rows": {
+        "dressing": [
+          "classroom"
+        ]
+      },
+      "counter": {
+        "dressing": [
+          "shop",
+          "waiting"
+        ]
+      },
+      "shelves": {
+        "dressing": [
+          "shop"
+        ]
+      },
+      "seats": {
+        "dressing": [
+          "waiting"
+        ]
+      },
+      "display": {
+        "dressing": [
+          "waiting"
+        ]
+      },
+      "door": {
+        "door": [
+          "left",
+          "back",
+          "right"
+        ]
+      },
+      "window_1": {
+        "window": [
+          "left",
+          "back",
+          "right"
+        ]
+      }
     }
   },
   "needs": {
@@ -377,5 +451,20 @@
         ]
       }
     }
+  },
+  "parts": {
+    "sofa": "the sofa: a camera subject",
+    "desk_1": "the first desk: a camera subject",
+    "desk_2": "the second desk: a camera subject",
+    "screen_1": "the first screen (office desk 1, or the waiting room's wall screen): a camera subject",
+    "screen_2": "the screen on desk 2: a camera subject",
+    "board": "the wall board: a camera subject",
+    "rows": "the rows of desks: a camera subject",
+    "counter": "the counter: a camera subject",
+    "shelves": "the shelves: a camera subject",
+    "seats": "the row of seats: a camera subject",
+    "display": "the number display: a camera subject",
+    "door": "the door: a camera subject",
+    "window_1": "the window: a camera subject"
   }
 }

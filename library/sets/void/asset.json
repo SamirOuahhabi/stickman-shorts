@@ -65,5 +65,9 @@
     "left": "three-quarter view from the front left",
     "right": "three-quarter view from the front right",
     "top": "straight down from 12 m (up in the image is +Y, away from the camera side): diagrams made of characters on the ring or row"
+  },
+  "parts": {
+    "backdrop": "the backdrop: a camera subject",
+    "floor": "the floor: a camera subject"
   }
 }

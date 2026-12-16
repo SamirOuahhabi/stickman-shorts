@@ -80,7 +80,7 @@ Preview draws marks as pink cones along their facing, with stand-in figures on t
 
 ## asset.json
 
-`id`, `kind`, `version`, `label`, `tags`, `params`, and for sets/props `marks` (name -> description); sets also `cams` (must include `establish`) and `street` (true only for the v1/v2 street). Effects may set `"reveals": true` (leaves a hidden character visible) or `"hides": true` (leaves a visible one hidden), not both.
+`id`, `kind`, `version`, `label`, `tags`, `params`, and for sets/props `marks` (name -> description); sets also `cams` (must include `establish`) and `street` (true only for the v1/v2 street). Effects may set `"reveals": true` (leaves a hidden character visible) or `"hides": true` (leaves a visible one hidden), not both. Sets may list `parts` (name -> description): the objects a camera can frame or follow as `<set id>.<part>`; when a set lists them, a shot may name only those. `when` (`{"marks"|"cams"|"parts": {name: {param: [values]}}}`) says an entry exists only for those param values: validation then rejects it for other params and says why (`"sofa_1" exists only with dressing = home`). `needs` (`{enum param: {value: {numeric param: minimum, or enum param: [allowed values]}}}`) narrows other params for one value, e.g. a classroom needs `depth` 6 and a door on the right wall or none. `stickman caps --json` reports `when` and `needs` with each asset.
 
 Param types: `str`, `int`, `float` (optional `min`/`max`), `bool`, `color` (`#rrggbb`), `enum` (`values`); every param has a `default`. `object` exists only for the `street` set (it receives the plan's world layout).
 

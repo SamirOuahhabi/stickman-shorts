@@ -96,8 +96,8 @@ def validate_meta(meta, kind, dirname):
         elif v and (kind == "effect" or key == "cams" and kind != "set"):
             errs.append(f"{key} are not allowed on {kind}s")
     when = meta.get("when", {})
-    if not isinstance(when, dict) or set(when) - {"marks", "cams"}:
-        errs.append("when must be an object with only marks and/or cams")
+    if not isinstance(when, dict) or set(when) - {"marks", "cams", "parts"}:
+        errs.append("when must be an object with only marks, cams and/or parts")
     else:
         specs = meta.get("params") if isinstance(meta.get("params"), dict) else {}
         for key, conds in when.items():
@@ -177,7 +177,7 @@ def resolve_params(meta, given):
 
 
 def listed(info, key, params=None):
-    """marks or cams ("marks"|"cams") of a library asset `info` (a scan entry, or {}) that exist for the set params `params`
+    """marks, cams or parts ("marks"|"cams"|"parts") of a library asset `info` (a scan entry, or {}) that exist for the set params `params`
     (as given: defaults fill in). An optional asset.json block `"when": {"marks"|"cams": {name: {param: [values]}}}` hides
     an entry unless every listed param has one of the listed values (for example `"sofa_1": {"dressing": ["home"]}`)."""
     meta = info.get("meta") or {}
