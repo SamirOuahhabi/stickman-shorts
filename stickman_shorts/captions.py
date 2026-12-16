@@ -12,9 +12,37 @@ import subprocess
 from .config import STYLE_DEFAULTS, CliError, norm_word, parse_cue, preset_file, q
 
 
+BUNDLED_FONTS = {"Fredoka": dict(dir="fonts/fredoka", size=1.1)}  # caption font family -> its library folder (static files, read by libass through `fontsdir`, nothing is installed) and the size factor
+# that gives it the capital-letter height of the default caption font at the same nominal size (libass sizes by line height: measured "HEH" at size 200, 123 px against 112 px)
+
+
+def fonts_dir(family):
+    """absolute folder of the bundled font `family`, or None for a font fontconfig provides"""
+    from . import library
+    return library.roots()[0] / BUNDLED_FONTS[family]["dir"] if family in BUNDLED_FONTS else None
+
+
+def fscale(family):
+    """the factor a caption, title or card size is multiplied by in the ASS file: 1 unless the family is bundled"""
+    return BUNDLED_FONTS[family]["size"] if family in BUNDLED_FONTS else 1.0
+
+
+def ff_escape(s):
+    """`s` as a filter option value inside a filtergraph: the option level (backslash, quote, colon), then the graph level (backslash, quote, brackets, comma, semicolon)"""
+    return re.sub(r"([\\'\[\],;])", r"\\\1", re.sub(r"([\\':])", r"\\\1", s))
+
+
+def ass_filter(cfg, name):
+    """the ffmpeg `ass` filter for subtitle file `name`: with `fontsdir` when the captions use a bundled font"""
+    d = fonts_dir(style_of(cfg)["font"])
+    return f"ass={name}" + (f":fontsdir={ff_escape(str(d))}" if d else "")
+
+
 @functools.lru_cache(maxsize=None)
 def font(family=STYLE_DEFAULTS["captions"]["font"]):
-    """`family` if fontconfig has it, else whatever fontconfig substitutes, else a platform default."""
+    """`family` if fontconfig has it, else whatever fontconfig substitutes, else a platform default. A bundled family is used as named (libass finds it in `fontsdir`)."""
+    if family in BUNDLED_FONTS:
+        return family
     if shutil.which("fc-match"):
         r = subprocess.run(["fc-match", "-f", "%{family}", family], capture_output=True, text=True)
         if r.returncode == 0 and r.stdout.strip():
@@ -213,6 +241,7 @@ def card_events(cfg, tl, windows):
     W, H, fps = cfg["width"], cfg["height"], tl["fps"]
     k, styles = min(W, H) / 1080, preset_file("styles")["cards"]
     anchors, fam = style_of(cfg)["card_anchors"], style_of(cfg)["font"]  # card_anchors: fractions of H
+    ks = k * fscale(fam)  # font sizes only; positions and outlines keep k
     ev = []
     for i, cd, a, e in windows:
         st, sp = cd["style"], styles[cd["style"]]
@@ -221,10 +250,10 @@ def card_events(cfg, tl, windows):
         t0, t1 = ts(a / fps), ts(e / fps)
         name = "Card" + st.capitalize()
         if st == "stamp":
-            fs = fit(sp["size"] * k, len(txt), W, 1.35)
+            fs = fit(sp["size"] * ks, len(txt), W, 1.35 * fscale(fam))
             ev.append(f"Dialogue: 2,{t0},{t1},{name},,0,0,0,,{{\\an5\\q2\\fs{fs}\\pos({W // 2},{y})\\frz-4\\fscx135\\fscy135\\t(0,120,\\fscx100\\fscy100)\\fad(0,200)}}{txt}")
         elif st == "banner":
-            fs = fit(sp["size"] * k, len(txt), W)
+            fs = fit(sp["size"] * ks, len(txt), W, fscale(fam))
             bh = round(fs * 2)
             ev.append(f"Dialogue: 2,{t0},{t1},{name},,0,0,0,,{{\\an7\\p1\\1c&H000000&\\1a&H4D&\\move({-W},{y - bh // 2},0,{y - bh // 2},0,150)}}"
                       f"m 0 0 l {W} 0 l {W} {bh} l 0 {bh}")
@@ -232,14 +261,14 @@ def card_events(cfg, tl, windows):
         elif st == "corner":
             ev.append(f"Dialogue: 2,{t0},{t1},{name},,0,0,0,,{{\\an7\\q2\\pos({round(40 * k)},{y})}}{txt}")
         else:
-            fs = fit(sp["size"] * k, max(len(fmt_counter(cd, cd["from"])), len(fmt_counter(cd, cd["to"]))), W)
+            fs = fit(sp["size"] * ks, max(len(fmt_counter(cd, cd["from"])), len(fmt_counter(cd, cd["to"]))), W, fscale(fam))
             for f in range(a, e, 2):
                 v, done = counter_value(cd, f, a, e, fps)
                 col = ass_color(sp["down"] if cd["to"] < cd["from"] else sp["up"] if cd["to"] > cd["from"] else sp["fill"]) if done else ass_color(sp["fill"])
                 ev.append(f"Dialogue: 2,{ts(f / fps)},{ts(min(f + 2, e) / fps)},{name},,0,0,0,,{{\\an5\\q2\\fs{fs}\\pos({W // 2},{y})\\c{col}}}{fmt_counter(cd, v)}")
 
     def fx(name, sp, align, bs=1, outline=0, outc="&H00000000"):  # BorderStyle 3 draws a box in the outline colour
-        return (f"Style: {name},{font(fam)},{round(sp['size'] * k)},{ass_color(sp['fill'])},&H00FFFFFF,{outc},&H64000000,1,0,0,0,100,100,1,0,"
+        return (f"Style: {name},{font(fam)},{round(sp['size'] * ks)},{ass_color(sp['fill'])},&H00FFFFFF,{outc},&H64000000,1,0,0,0,100,100,1,0,"
                 f"{bs},{outline},0,{align},0,0,0,1")
 
     sty = [fx("CardStamp", styles["stamp"], 5, outline=round(styles["stamp"]["outline"] * k)),
@@ -254,7 +283,7 @@ def id_overlay(cfg, tl):
     W, H, fps = cfg["width"], cfg["height"], tl["fps"]
     k = min(W, H) / 1080
     starts = [(ln["start"], cfg["lines"][i]["id"]) for i, ln in enumerate(tl["lines"])]
-    sty = (f"Style: Ids,{font(style_of(cfg)['font'])},{round(44 * k)},&H0060E0FF,&H00FFFFFF,&H99000000,&H64000000,1,0,0,0,100,100,0,0,3,{round(10 * k)},0,9,0,"
+    sty = (f"Style: Ids,{font(style_of(cfg)['font'])},{round(44 * k * fscale(style_of(cfg)['font']))},&H0060E0FF,&H00FFFFFF,&H99000000,&H64000000,1,0,0,0,100,100,0,0,3,{round(10 * k)},0,9,0,"
            f"{round(30 * k)},{round(30 * k)},1")
     ev, n = [], 0
     for t in range(0, tl["frames"] * 10 // fps + 1):  # tenths of a second
@@ -334,8 +363,8 @@ WrapStyle: 0
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cap,{fam},{round(style['size'] * k)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,1,0,0,0,100,100,1,0,1,{round(style['outline'] * k)},{round(style['shadow'] * k)},2,{round(80 * k)},{round(80 * k)},{margin_v},1
-Style: Title,{fam},{round(96 * k)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,1,0,0,0,100,100,2,0,1,{round(8 * k)},{round(4 * k)},8,{round(60 * k)},{round(60 * k)},{round(190 * k)},1
+Style: Cap,{fam},{round(style['size'] * k * fscale(sty['font']))},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,1,0,0,0,100,100,1,0,1,{round(style['outline'] * k)},{round(style['shadow'] * k)},2,{round(80 * k)},{round(80 * k)},{margin_v},1
+Style: Title,{fam},{round(96 * k * fscale(sty['font']))},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,1,0,0,0,100,100,2,0,1,{round(8 * k)},{round(4 * k)},8,{round(60 * k)},{round(60 * k)},{round(190 * k)},1
 {chr(10).join(card_sty)}{chr(10) if card_sty else ""}
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text

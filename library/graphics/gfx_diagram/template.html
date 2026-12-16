@@ -4,9 +4,10 @@
 .gfx-diagram .node { position: absolute; display: flex; align-items: center; justify-content: center; text-align: center; white-space: pre; color: var(--ink);
   background: var(--paper); border: solid var(--ink); border-radius: var(--radius); }
 .gfx-diagram .elab { position: absolute; transform: translate(-50%, -50%); background: var(--paper); color: var(--muted); padding: 0.1em 0.4em; border-radius: 0.3em; white-space: pre; }
+.gfx-diagram[data-look="sticker"] .elab { background: none; color: var(--light); padding: 0; -webkit-text-stroke: calc(var(--ts) * 0.75) var(--oc); paint-order: stroke fill; font-weight: 600; }
 </style>
 <div class="gfx-diagram plate">
-  <svg class="v">
+  <svg class="v ol">
     <line class="edge" data-proto="edge"></line>
     <polygon class="head" data-proto="head"></polygon>
   </svg>

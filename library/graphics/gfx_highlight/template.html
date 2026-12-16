@@ -1,9 +1,10 @@
 <style>
 .gfx-highlight .mark { position: absolute; background: var(--accent); opacity: var(--p-strength, 0.45); border-radius: calc(var(--radius) * 0.5); }
 .gfx-highlight .rule { position: absolute; background: var(--accent); border-radius: 2px; }
+.gfx-highlight[data-look="sticker"] .mark { opacity: var(--mark-op); background: var(--accent); border-radius: calc(var(--radius) * 0.6); box-shadow: inset 0 0 0 var(--pl-bw) var(--oc), var(--pl-shadow); }
 </style>
 <div class="gfx-highlight">
   <div class="mark" data-part="mark"></div>
-  <div class="t" data-part="text"></div>
+  <div class="t o" data-part="text"></div>
   <div class="rule" data-part="underline"></div>
 </div>

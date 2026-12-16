@@ -1406,6 +1406,9 @@ def resolve(root, raw=None):
     schema = schema_of(raw)
     c["schema"], c["assets"] = schema, raw.get("assets", {})
     c["style"] = _deep_merge(_deep_merge(STYLE_DEFAULTS, SCHEMA2_STYLE if schema == 2 else {}), raw.get("style", {}))
+    rs = raw.get("style") if isinstance(raw.get("style"), dict) else {}
+    if (rs.get("graphics") or {}).get("look") == "sticker" and "font" not in (rs.get("captions") or {}):  # the sticker look's captions use its bundled font unless the episode names one
+        c["style"]["captions"]["font"] = "Fredoka"
     cast_raw = raw.get("cast", {})
     c["captions"]["colors"] = {cid: (raw.get("captions", {}).get("colors", {}).get(cid) or CAST_COLORS[i % len(CAST_COLORS)])
                                for i, cid in enumerate(cast_raw)}

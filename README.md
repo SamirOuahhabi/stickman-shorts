@@ -190,4 +190,4 @@ See [SPEC.md](SPEC.md) for the design and file contracts, [docs/LESSONS.md](docs
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). The bundled Fredoka font is under the SIL Open Font License 1.1, see [NOTICE.md](NOTICE.md).

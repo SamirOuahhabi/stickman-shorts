@@ -16,6 +16,11 @@ body { font-family: var(--font, sans-serif); -webkit-font-smoothing: antialiased
 .plate { background: var(--plate-bg); border-radius: var(--radius); box-shadow: var(--shadow); }
 .stroke { stroke: var(--accent); stroke-width: var(--stroke); fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .fill-accent { fill: var(--accent); }
+/* sticker look (SPEC 13.1): boxes are stickers (ink outline drawn inside, hard offset shadow), text without a box is filled with an ink outline behind it, strokes get an ink outline */
+.g[data-look="sticker"].plate { background: var(--plate-bg); border-radius: var(--radius); box-shadow: inset 0 0 0 var(--pl-bw) var(--oc), var(--pl-shadow); }
+.g[data-look="sticker"] .t.o { color: var(--of, var(--light)); -webkit-text-stroke: min(calc(var(--ots, var(--ts)) * var(--on)), 0.22em) var(--oc); paint-order: stroke fill; stroke-linejoin: round; }
+.g[data-look="sticker"] .ol { filter: drop-shadow(var(--ow) 0 0 var(--oc)) drop-shadow(calc(var(--ow) * -1) 0 0 var(--oc)) drop-shadow(0 var(--ow) 0 var(--oc)) drop-shadow(0 calc(var(--ow) * -1) 0 var(--oc)); }
+.g[data-look="sticker"] .rule { background: var(--light); box-shadow: 0 0 0 calc(var(--ow) * 0.6) var(--oc); }
 [data-proto] { display: none !important; }
 #probe { position: absolute; left: -99999px; top: 0; visibility: hidden; white-space: pre; font-size: 100px; font-kerning: normal; }
 /*FONTS*/
@@ -83,6 +88,7 @@ function draw(S) {
     const o = live[e.id] || mount(e), r = o.r;
     seen.add(e.id);
     r.style.display = ''; r.style.clipPath = 'none';
+    if (e.look) r.dataset.look = e.look; else delete r.dataset.look;
     r.style.left = e.x + 'px'; r.style.top = e.y + 'px'; r.style.width = e.w + 'px'; r.style.height = e.h + 'px';
     r.style.opacity = e.o;
     r.style.transform = (e.sx === 1 && e.sy === 1 && e.rot === 0) ? 'none' : 'rotate(' + e.rot + 'deg) scale(' + e.sx + ',' + e.sy + ')';

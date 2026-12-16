@@ -139,7 +139,7 @@ def mux(cfg, tl, draft=False, keys=None, report=True, frames="frames", layer=Non
         vf.append(f"eq={grade['eq']}")
     if grade["grain"]:
         vf.append(f"noise=alls={grade['grain']}:allf=t")
-    ass = "ass=captions.ass"  # relative: ffmpeg runs inside build/, so no path escaping is needed
+    ass = captions.ass_filter(cfg, "captions.ass")  # relative: ffmpeg runs inside build/, so no path escaping is needed
     if not layer:
         vf.append(ass)
     dur = tl["frames"] / tl["fps"]
@@ -214,12 +214,12 @@ def thumb(cfg, scene, frame=None, at=None, keys=None, render=None):
     txt = " ".join(words[:mid]) + ("\\N" + " ".join(words[mid:]) if sty["title_split"] else "")
     ass = (f"[Script Info]\nScriptType: v4.00+\nPlayResX: {W}\nPlayResY: {H}\nWrapStyle: 0\n\n[V4+ Styles]\n"
            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
-           f"Style: T,{fam},{round(150 * k)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,1,0,0,0,100,100,2,0,1,{round(12 * k)},{round(5 * k)},8,60,60,{round(170 * k)},1\n\n"
+           f"Style: T,{fam},{round(150 * k * captions.fscale(sty['font']))},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,1,0,0,0,100,100,2,0,1,{round(12 * k)},{round(5 * k)},8,60,60,{round(170 * k)},1\n\n"
            "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
            f"Dialogue: 0,0:00:00.00,0:00:05.00,T,,0,0,0,,{txt}\n")
     p["build"].mkdir(parents=True, exist_ok=True)
     (p["build"] / "thumb.ass").write_text(ass, encoding="utf-8")
     p["out"].mkdir(parents=True, exist_ok=True)
     out = p["out"] / f"{cfg['slug']}_thumb.png"
-    ffmpeg(["-i", src, "-vf", f"scale={W}:{H},ass=thumb.ass", "-frames:v", "1", "../out/" + out.name], cwd=p["build"])
+    ffmpeg(["-i", src, "-vf", f"scale={W}:{H},{captions.ass_filter(cfg, 'thumb.ass')}", "-frames:v", "1", "../out/" + out.name], cwd=p["build"])
     return out, frame

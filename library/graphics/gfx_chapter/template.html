@@ -2,10 +2,12 @@
 .gfx-chapter .num { color: var(--accent); }
 .gfx-chapter .sub { color: var(--muted); }
 .gfx-chapter .rule { position: absolute; background: var(--accent); border-radius: 2px; }
+.gfx-chapter[data-look="sticker"] .num { --of: var(--of-num); --ots: var(--ts-num); }
+.gfx-chapter[data-look="sticker"] .t:not(.sub):not(.num) { --ots: var(--ts-title); }
 </style>
 <div class="gfx-chapter plate">
-  <div class="t num" data-part="num"></div>
-  <div class="t" data-part="text"></div>
-  <div class="t sub" data-part="sub"></div>
+  <div class="t num o" data-part="num"></div>
+  <div class="t o" data-part="text"></div>
+  <div class="t sub o" data-part="sub"></div>
   <div class="rule" data-part="underline"></div>
 </div>

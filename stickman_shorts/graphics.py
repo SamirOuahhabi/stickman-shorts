@@ -49,6 +49,22 @@ PLATE_PAD = 0.6  # plate padding around the boxes, in text sizes
 EST_CLASSES = (  # `validate` has no browser: a label's width is estimated per character class, em at 1 px, measured in Chrome for the default font (sans-serif, weight 600) and rounded up
     ("W@", 0.96), ("Mm%", 0.89), ("wOGQ&", 0.78), ("ABCDHKNRU", 0.73), ("EPSVXY", 0.67), ("FLTZJ#$_+<=>~^?", 0.62), ("0123456789", 0.57), ("abcdeghknopqsuvxyz", 0.62),
     ("trf()[]{}-/\\\"*`", 0.4), (" ilj!I.,:;'|", 0.29))
+EST_BY_FONT = {  # first family name -> an EST_CLASSES-shaped table measured in Chrome at weight 600 for that font (the font file in library/fonts), rounded up
+    "Fredoka": (
+        ('W', 0.96),
+        ('_Q%mM@', 0.84),
+        ('AGOV#w', 0.75),
+        ('THDNUX&', 0.71),
+        ('KPERBFYC', 0.65),
+        ('S84qgph~oyu<>abnvdL032Z', 0.59),
+        ('^/\\5kc+x697Jez', 0.54),
+        ('$=s*?', 0.49),
+        ('f`t-r', 0.43),
+        ('{}()"1', 0.39),
+        ('l[]', 0.33),
+        ('.;,:Ij i!', 0.25),
+        ("'|", 0.21),
+    )}
 EST_UNKNOWN = 1.0  # any other character (symbols, CJK): a full em, on the wide side; accented Latin letters are 0.7
 SIDES = ("left", "right")
 OFFSCREEN = ("hold", "hide")
@@ -63,14 +79,31 @@ EASES = ("linear", "in_quad", "out_quad", "in_out_quad", "in_cubic", "out_cubic"
 ROLES = ("title", "label", "body", "number")
 ID = C.LINE_ID
 TOKENS = dict(
+    look="clean",
     font=dict(family="sans-serif", files=[]),
     weights=dict(title=700, label=600, body=400, number=700),
     sizes=dict(title=84, label=44, body=38, number=96),
-    colors=dict(ink="#000000", paper="#ffffff", accent="#1a56db", muted="#555555", good="#15803d", bad="#b91c1c", board=None),
+    colors=dict(ink="#000000", paper="#ffffff", accent="#1a56db", muted="#555555", good="#15803d", bad="#b91c1c", pill="#1a56db", light="#ffffff", board=None),
     stroke=6, radius=16, shadow=False, plate=True, plate_contrast=4.5,
     ease="in_out_cubic", dur_in=0.4, dur_out=0.3, dur_step=0.35, min_size=0.6,
     safe_area=dict(left=5, right=5, top=5, bottom=5), offscreen="hide", captions_on_top=True, browser=None)
-GLOBAL_ONLY = ("browser", "captions_on_top", "safe_area")  # not allowed in an item's own `style`
+FONT_SOURCE = "https://github.com/google/fonts/tree/main/ofl/fredoka"
+LOOKS = {  # the visual looks of the layer (SPEC 13.1): `tokens` are defaults under the episode's own `style.graphics`; `plate` says which element types are drawn as a box (the sticker itself);
+    # `metrics` are px at 1080 px short side (and unitless factors) the layout and the page read; a look is data here plus CSS in the templates (`[data-look="<name>"]` rules)
+    "clean": dict(tokens={}, plate={}, metrics={}),
+    "sticker": dict(
+        tokens=dict(
+            font=dict(family="Fredoka, sans-serif", files=[dict(file="fonts/fredoka/Fredoka-VF.ttf", weight=w, style="normal", licence="OFL-1.1", source=FONT_SOURCE) for w in (600, 700)]),
+            weights=dict(title=700, label=600, body=600, number=700),
+            sizes=dict(title=96, label=54, body=46, number=168),
+            colors=dict(ink="#141414", paper="#fff6dc", accent="#ffc94a", muted="#8a8372", good="#2f9e5a", bad="#e0524a", pill="#208479", light="#ffffff"),
+            stroke=8, radius=36, plate=True),
+        plate=dict(label=True, callout=True, lower_third=True, bar_chart=True, line_chart=True, timeline=True),  # everything else is outlined text or an outlined stroke on the picture
+        metrics=dict(shadow=[8, 10], tilt=2.0, accent_tilt=-4.0, accent_scale=1.12, text_stroke=dict(number=20, title=16, other=12), node_stroke=1.0, diagram_pad=0.1, gap_k=0.5, outline=0.6, pop=[0.8, 1.05],
+                     tilts=dict(label=3.0, counter=3.0, title=1.5, chapter=1.5, callout=2.0, lower_third=1.5, highlight=2.0, image=2.0, bar_chart=1.0, line_chart=1.0, timeline=1.0),
+                     pill=["label"], tone_weight=dict(neutral=1.0, accent=1.0, good=1.0, bad=1.0, muted=0.6))),
+}
+GLOBAL_ONLY = ("browser", "captions_on_top", "safe_area", "look")  # not allowed in an item's own `style`
 DEFAULT_SIZE = dict(box=(40, 12), circle=(30, 30), highlight=(40, 8), image=(40, 20), bar_chart=(80, 30), line_chart=(80, 30), diagram=(88, 40), timeline=(88, 22))
 
 
@@ -127,10 +160,23 @@ def chain(f, base, entries, fps, ease_default):
 
 
 # ---------------------------------------------------------------- style tokens
+def look_of(*layers):
+    """the look named by the last layer that sets one (`style.graphics.look`; clean when none does)"""
+    look = "clean"
+    for lay in layers:
+        if isinstance(lay, dict) and lay.get("look") in LOOKS:
+            look = lay["look"]
+    return look
+
+
 def merge_tokens(*layers):
-    out = copy.deepcopy(TOKENS)
+    """TOKENS, then the look's defaults, then each layer (the episode's `style.graphics`, an item's `style`). A font family the episode names without font files drops the look's files."""
+    out = C._deep_merge(TOKENS, LOOKS[look_of(*layers)]["tokens"])
+    own = [lay.get("font") or {} for lay in layers if isinstance(lay, dict)]
     for lay in layers:
         out = C._deep_merge(out, lay or {})
+    if any("family" in f for f in own) and not any("files" in f for f in own):
+        out["font"]["files"] = []
     if not out["colors"].get("board"):
         out["colors"]["board"] = out["colors"]["paper"]
     return out
@@ -151,6 +197,9 @@ def validate_tokens(tree, path, item=False):
         p = f"{path}.{k}"
         if k not in TOKENS or (item and k in GLOBAL_ONLY):
             errs.append(f"{p}: unknown field (valid: {', '.join(k for k in TOKENS if not (item and k in GLOBAL_ONLY))})")
+        elif k == "look":
+            if v not in LOOKS:
+                errs.append(f"{p}: must be one of {', '.join(LOOKS)}")
         elif k in ("weights", "sizes", "colors", "safe_area", "font"):
             if not isinstance(v, dict):
                 errs.append(f"{p}: must be an object")
@@ -742,15 +791,18 @@ def caps():
         elements={t: dict(fields=list(COMMON + s["fields"]), required=["id", "type", "at", "until", *s["req"]], vector=bool(s.get("vector")), items=s.get("items"),
                           template=f"gfx_{t}") for t, s in ELEMENTS.items()},
         modes=list(MODES), verbs=dict(**{"in": list(VERBS_IN), "out": list(VERBS_OUT)}, emphasize=list(EMPHASIS), move="anchor", transform=["scale", "rotate", "opacity", "value", "values"]),
+        looks=list(LOOKS), look_defaults={n: dict(tokens=v["tokens"], plate_types=sorted(v["plate"]), metrics=v["metrics"]) for n, v in LOOKS.items()},
         eases=list(EASES), reveals=list(REVEALS), layouts=list(LAYOUTS), roles=list(ROLES),
         anchors=dict(grid={k: dict(x=v[0], y=v[1], pivot=[v[2], v[3]]) for k, v in GRID.items()}, cast_parts=list(ANCHOR_PARTS), prop="<set id>.<part name>",
                      offscreen=list(OFFSCREEN), fields=dict(grid=["grid", "x", "y", "pivot"], cast=["cast", "part", "dx", "dy", "pivot", "offscreen"], prop=["prop", "at", "dx", "dy", "pivot", "offscreen"]), prop_at=list(PART_AT)),
         style=flat, templates={t: dict(element=v["meta"].get("element"), version=v["meta"].get("version"), params=v["meta"].get("params", {})) for t, v in tpl.items()},
-        diagram=dict(tones=list(TONES), tone_outline_weight=dict(TONE_WEIGHT), tone_colors={t: tone_style(TOKENS["colors"], t) for t in TONES}, plate_fit=list(PLATE_FITS), plate_fit_default="content",
+        diagram=dict(tones=list(TONES), tone_outline_weight=dict(TONE_WEIGHT), tone_colors={t: tone_style(TOKENS["colors"], t) for t in TONES},
+                     tone_colors_by_look={n: {t: tone_style(merge_tokens({"look": n})["colors"], t, n) for t in TONES} for n in LOOKS}, plate_fit=list(PLATE_FITS), plate_fit_default="content",
                      max_nodes=16, node_fields=["id", "text", "tone", "x", "y"], edge_fields=["from", "to", "text", "tone"], step_fields=["at", "dur", "ease", "node", "edge", "tone", "remove"],
                      step_verbs=dict(recolor="{node|edge, tone}", remove="{node|edge, remove: true}"), after_remove="hold: the other boxes keep their place and the plate keeps its size",
                      emphasize_hold_default=True, min_text_px_at_1080=DIAGRAM_MIN_PX, min_text_px_phone=DIAGRAM_MIN_PHONE_PX, phone_width=PHONE_WIDTH, base_text_share_of_label=DIAGRAM_BASE_SCALE, shrink_before_wrap=DIAGRAM_SHRINK_FIRST,
-                     gap_in_text_sizes=dict(x=NODE_GAP[0], y=NODE_GAP[1]), plate_padding_in_text_sizes=PLATE_PAD, estimate=dict(classes=[dict(chars=c, em=w) for c, w in EST_CLASSES], unknown_em=EST_UNKNOWN),
+                     gap_in_text_sizes=dict(x=NODE_GAP[0], y=NODE_GAP[1]), plate_padding_in_text_sizes=PLATE_PAD, estimate=dict(classes=[dict(chars=c, em=w) for c, w in EST_CLASSES], unknown_em=EST_UNKNOWN,
+                                                                                                                              by_font={f: [dict(chars=c, em=w) for c, w in t] for f, t in EST_BY_FONT.items()}),
                      fit="boxes are uniform; a row wraps to balanced rows after shrinking to shrink_before_wrap; text never below min_text_px_phone px on a phone_width px preview (32 px at 1080 wide, 57 px at 1920 wide); "
                          "`validate` errors with the count that fits; ring and explicit shrink text until no two boxes touch, else the overlapping pair is named"),
         cues=list(C.CUE_SYNTAXES))
@@ -885,9 +937,20 @@ def best_ink(bg, colors):
     return max((colors["ink"], colors["paper"]), key=lambda c: contrast(c, bg))
 
 
-def tone_style(colors, tone):
+def tone_style(colors, tone, look="clean"):
     """{fill, ink, border, weight} of a diagram tone from the style colours: neutral = paper with ink (the look before tones), accent/good/bad = the colour as fill with the
-    better of ink and paper as text and a darker outline, muted = a tint of the muted colour with muted text (ink when muted is too pale). `weight` multiplies the outline width."""
+    better of ink and paper as text and a darker outline, muted = a tint of the muted colour with muted text (ink when muted is too pale). `weight` multiplies the outline width.
+    Sticker look: every outline is the ink colour, the weights come from the look's metrics, muted is the paper greyed with the muted colour."""
+    if look != "clean":
+        m = LOOKS[look]["metrics"]
+        w = m["tone_weight"][tone]
+        if tone == "neutral":
+            return dict(fill=colors["paper"], ink=colors["ink"], border=colors["ink"], weight=w)
+        if tone == "muted":
+            fill = mix(colors["paper"], colors["muted"], 0.35)
+            return dict(fill=fill, ink=colors["ink"], border=mix(colors["ink"], colors["muted"], 0.4), weight=w)
+        fill = colors[tone]
+        return dict(fill=fill, ink=best_ink(fill, colors), border=colors["ink"], weight=w)
     if tone == "neutral":
         return dict(fill=colors["paper"], ink=colors["ink"], border=colors["ink"], weight=TONE_WEIGHT[tone])
     if tone == "muted":
@@ -898,9 +961,46 @@ def tone_style(colors, tone):
     return dict(fill=fill, ink=best_ink(fill, colors), border=mix(fill, colors["ink"], 0.45), weight=TONE_WEIGHT[tone])
 
 
-def est_width(text):
-    """width of `text` at 1 px, estimated without a browser from EST_CLASSES: within about 10 % of Chrome's, on the wide side (the layout measures and is authoritative)"""
-    return sum(next((w for cs, w in EST_CLASSES if c in cs), 0.7 if 0xC0 <= ord(c) <= 0x24F else EST_UNKNOWN) for c in text)
+def est_width(text, table=None):
+    """width of `text` at 1 px, estimated without a browser from EST_CLASSES (or `table`): within about 10 % of Chrome's, on the wide side (the layout measures and is authoritative)"""
+    return sum(next((w for cs, w in table or EST_CLASSES if c in cs), 0.7 if 0xC0 <= ord(c) <= 0x24F else EST_UNKNOWN) for c in text)
+
+
+def est_for(tk):
+    """est_width with the table of the style's font: a font with a recorded table (EST_BY_FONT) uses it, any other the default sans-serif table"""
+    fam = tk["font"]["family"].split(",")[0].strip()
+    table = EST_BY_FONT.get(fam)
+    return lambda text: est_width(text, table)
+
+
+def accent_boxes(g):
+    """{box index: largest scale share it can reach} of the boxes of diagram item `g` that can grow: the accent tone (set, or reached by a step) and a colour emphasis grow to the look's accent
+    scale, a pulse by its amount. Boxes not listed stay at scale 1."""
+    ids = {nd.get("id"): i for i, nd in enumerate(g.get("nodes") or ())}
+    acc = {i for i, nd in enumerate(g.get("nodes") or ()) if nd.get("tone") == "accent"}
+    acc |= {ids[e["node"]] for e in g.get("steps") or () if isinstance(e, dict) and e.get("tone") == "accent" and e.get("node") in ids}
+    pulse = {}
+    for e in g.get("emphasize") or ():
+        if isinstance(e, dict) and isinstance(e.get("item"), int):
+            if e.get("effect") == "color":
+                acc.add(e["item"])
+            elif e.get("effect") == "pulse":
+                pulse[e["item"]] = max(pulse.get(e["item"], 0.0), e.get("amount", 0.12))
+    return acc, pulse
+
+
+def sticker_foot(tk, k, g):
+    """f(nw, nh, i) -> (w, h) box i of diagram `g` occupies: its rectangle turned (the look's tilt, the accent tilt for a box that can be accent), grown (accent scale, pulse) and with the
+    hard shadow (px at the output size; k = frame short side / 1080)"""
+    m = LOOKS[tk["look"]]["metrics"]
+    acc, pulse = accent_boxes(g)
+    (shx, shy) = m["shadow"]
+
+    def foot(nw, nh, i):
+        th = math.radians(abs(m["accent_tilt"]) if i in acc else abs(m["tilt"]))
+        sc = (m["accent_scale"] if i in acc else 1.0) * (1 + pulse.get(i, 0.0))
+        return (nw * math.cos(th) + nh * math.sin(th)) * sc + shx * k, (nw * math.sin(th) + nh * math.cos(th)) * sc + shy * k
+    return foot
 
 
 def _lines_w(width, text):
@@ -934,21 +1034,44 @@ def _overlap(ctr, nw, nh, gap):
     return None
 
 
-def diagram_fit(width, texts, lay, avail_w, avail_h, base, min_px, lh=1.15, edge_texts=(), pos=None, fit="content"):
+def diagram_fit(width, texts, lay, avail_w, avail_h, base, min_px, lh=1.15, edge_texts=(), pos=None, fit="content", foot=None, pad_k=PLATE_PAD, gap_k=1.0):
     """Lay the boxes of a diagram out inside a plate of at most avail_w x avail_h px. `width(s)` is the width of s at 1 px. Rows, columns and grids: the text starts at `base` and
     shrinks to DIAGRAM_SHRINK_FIRST of it, then a row wraps to more rows (balanced), then the text shrinks down to `min_px`; it never goes below. Ring and explicit (`pos`: [(x, y)] in %)
     shrink the text until no two boxes touch. -> dict(ok, size, nw, nh, fits, ctr, w, h, cols, rows, pair, per_row, per_col). Not ok: nothing fits at `min_px` (`pair`: the first two
-    overlapping boxes of a ring or explicit layout; `per_row`, `per_col`: how many boxes one row and one column hold at `min_px`)."""
+    overlapping boxes of a ring or explicit layout; `per_row`, `per_col`: how many boxes one row and one column hold at `min_px`).
+    `foot(nw, nh, i) -> (w, h)`: what box i occupies on the picture when it is more than its rectangle (a tilted, grown sticker with a hard shadow); spacing, rows, overlap and the plate use it. `pad_k`: padding around the boxes in text sizes; `gap_k`: share of NODE_GAP kept between footprints."""
     n = len(texts)
+    feet = lambda nw, nh: [foot(nw, nh, i) for i in range(n)] if foot else [(nw, nh)] * n
+    fp = lambda nw, nh: (max(f[0] for f in feet(nw, nh)), max(f[1] for f in feet(nw, nh)))  # the largest footprint: what ring and explicit layouts and the failure figures use
+
+    def extent(fs, cols, rows, gx, gy):
+        """(width, height) of a grid of boxes with their own footprints: each column as wide as its widest box, each row as high as its highest"""
+        cw = [max(fs[i][0] for i in range(c, n, cols)) for c in range(cols)]
+        rh = [max(fs[i][1] for i in range(r * cols, min(n, (r + 1) * cols))) for r in range(rows)]
+        return cw, rh, sum(cw) + (cols - 1) * gx, sum(rh) + (rows - 1) * gy
     edge_w = lambda s: max([_lines_w(width, t) * 0.7 * s for t in edge_texts], default=0) + 2.2 * s  # the label and a visible stretch of arrow on both sides
 
     def pack(s, nw, nh, fits, ctr, w, h, cols, rows):
         return dict(ok=True, size=s, nw=nw, nh=nh, fits=fits, ctr=ctr, w=w, h=h, cols=cols, rows=rows)
 
     def spread(s, nw, nh, fits, cols, rows, gx, gy):
-        pad, full = PLATE_PAD * s, fit == "full"
-        cw, ch = cols * nw + (cols - 1) * gx, rows * nh + (rows - 1) * gy
-        cell_w, cell_h = (avail_w / cols, avail_h / rows) if full else (nw + gx, nh + gy)
+        pad, full = pad_k * s, fit == "full"
+        if foot:
+            cwl, rhl, tw, th = extent(feet(nw, nh), cols, rows, gx, gy)
+            ctr = []
+            for i in range(n):
+                r, c = divmod(i, cols)
+                cell_w, cell_h = (avail_w / cols, avail_h / rows) if full else (cwl[c], rhl[r])
+                ox = 0 if full else pad + sum(cwl[:c]) + c * gx
+                oy = 0 if full else pad + sum(rhl[:r]) + r * gy
+                if full:
+                    ox, oy = c * cell_w, r * cell_h
+                off = (cols - min(cols, n - r * cols)) * ((tw + gx) / cols) / 2  # a short last row is centred
+                ctr.append((ox + off + cell_w / 2, oy + cell_h / 2))
+            return pack(s, nw, nh, fits, ctr, avail_w if full else tw + 2 * pad, avail_h if full else th + 2 * pad, cols, rows)
+        fw, fh = fp(nw, nh)
+        cw, ch = cols * fw + (cols - 1) * gx, rows * fh + (rows - 1) * gy
+        cell_w, cell_h = (avail_w / cols, avail_h / rows) if full else (fw + gx, fh + gy)
         ox, oy = (0, 0) if full else (pad, pad)
         ctr = []
         for i in range(n):
@@ -960,20 +1083,21 @@ def diagram_fit(width, texts, lay, avail_w, avail_h, base, min_px, lh=1.15, edge
     if lay in ("ring", "explicit"):
         pair = None
         for s in _sizes(base, min_px):
-            iw, ih = avail_w - 2 * PLATE_PAD * s, avail_h - 2 * PLATE_PAD * s
+            iw, ih = avail_w - 2 * pad_k * s, avail_h - 2 * pad_k * s
             nw, nh, fits, wrapped = _node_box(width, texts, s, iw * 0.3, lh)
+            fw, fh = fp(nw, nh)
             if lay == "ring":
-                ctr = [(iw / 2 + (iw - nw) / 2 * math.cos(-math.pi / 2 + 2 * math.pi * i / n) * 0.98, ih / 2 + (ih - nh) / 2 * math.sin(-math.pi / 2 + 2 * math.pi * i / n) * 0.98) if n > 1 else (iw / 2, ih / 2)
+                ctr = [(iw / 2 + (iw - fw) / 2 * math.cos(-math.pi / 2 + 2 * math.pi * i / n) * 0.98, ih / 2 + (ih - fh) / 2 * math.sin(-math.pi / 2 + 2 * math.pi * i / n) * 0.98) if n > 1 else (iw / 2, ih / 2)
                        for i in range(n)]
             else:
-                ctr = [(x / 100 * (iw - nw) + nw / 2, y / 100 * (ih - nh) + nh / 2) for x, y in pos]
-            pair = _overlap(ctr, nw, nh, 0.15 * s)
+                ctr = [(x / 100 * (iw - fw) + fw / 2, y / 100 * (ih - fh) + fh / 2) for x, y in pos]
+            pair = _overlap(ctr, fw, fh, 0.15 * s)
             if pair is None and (not wrapped or s <= min_px + 1e-6):
-                pad = PLATE_PAD * s
+                pad = pad_k * s
                 if fit == "full":  # the positions as laid out, inside the whole plate
                     return pack(s, nw, nh, fits, [(x + pad, y + pad) for x, y in ctr], avail_w, avail_h, None, None)
-                xs0, xs1 = min(x - nw / 2 for x, _ in ctr), max(x + nw / 2 for x, _ in ctr)
-                ys0, ys1 = min(y - nh / 2 for _, y in ctr), max(y + nh / 2 for _, y in ctr)
+                xs0, xs1 = min(x - fw / 2 for x, _ in ctr), max(x + fw / 2 for x, _ in ctr)
+                ys0, ys1 = min(y - fh / 2 for _, y in ctr), max(y + fh / 2 for _, y in ctr)
                 return pack(s, nw, nh, fits, [(x - xs0 + pad, y - ys0 + pad) for x, y in ctr], xs1 - xs0 + 2 * pad, ys1 - ys0 + 2 * pad, None, None)
         return dict(ok=False, size=min_px, pair=pair, per_row=None, per_col=None)
 
@@ -995,17 +1119,24 @@ def diagram_fit(width, texts, lay, avail_w, avail_h, base, min_px, lh=1.15, edge
             for cols in options:
                 rows = math.ceil(n / cols)
                 for s in sizes:
-                    gx, gy = max(NODE_GAP[0] * s, edge_w(s)) if cols > 1 and edge_texts else NODE_GAP[0] * s, NODE_GAP[1] * s
-                    iw, ih = avail_w - 2 * PLATE_PAD * s, avail_h - 2 * PLATE_PAD * s
-                    nw, nh, fits, wrapped = _node_box(width, texts, s, (iw - (cols - 1) * gx) / cols, lh)
-                    if (wrapped and not (allow_wrap and s <= min_px + 1e-6)) or cols * nw + (cols - 1) * gx > iw + 1e-6 or rows * nh + (rows - 1) * gy > ih + 1e-6:
+                    gx, gy = max(NODE_GAP[0] * s * gap_k, edge_w(s)) if cols > 1 and edge_texts else NODE_GAP[0] * s * gap_k, NODE_GAP[1] * s * gap_k
+                    iw, ih = avail_w - 2 * pad_k * s, avail_h - 2 * pad_k * s
+                    cap = (iw - (cols - 1) * gx) / cols
+                    nw, nh, fits, wrapped = _node_box(width, texts, s, cap - (fp(cap, 1.8 * s)[0] - cap if allow_wrap else 0.0), lh)
+                    if foot:
+                        _, _, tw, th = extent(feet(nw, nh), cols, rows, gx, gy)
+                        too_big = tw > iw + 1e-6 or th > ih + 1e-6
+                    else:
+                        too_big = cols * nw + (cols - 1) * gx > iw + 1e-6 or rows * nh + (rows - 1) * gy > ih + 1e-6
+                    if (wrapped and not (allow_wrap and s <= min_px + 1e-6)) or too_big:
                         continue
                     return spread(s, nw, nh, fits, cols, rows, gx, gy)
     s = min_px
-    gx, gy = NODE_GAP[0] * s, NODE_GAP[1] * s
-    iw, ih = avail_w - 2 * PLATE_PAD * s, avail_h - 2 * PLATE_PAD * s
+    gx, gy = NODE_GAP[0] * s * gap_k, NODE_GAP[1] * s * gap_k
+    iw, ih = avail_w - 2 * pad_k * s, avail_h - 2 * pad_k * s
     nw, nh, _, _ = _node_box(width, texts, s, iw, lh)
-    return dict(ok=False, size=min_px, pair=None, per_row=max(0, int((iw + gx) // (nw + gx))), per_col=max(0, int((ih + gy) // (nh + gy))), need_h=nh + 2 * PLATE_PAD * s, avail_h=avail_h)
+    nw, nh = fp(nw, nh)
+    return dict(ok=False, size=min_px, pair=None, per_row=max(0, int((iw + gx) // (nw + gx))), per_col=max(0, int((ih + gy) // (nh + gy))), need_h=nh + 2 * pad_k * s, avail_h=avail_h)
 
 
 def diagram_message(g, r):
@@ -1037,7 +1168,8 @@ def diagram_geometry(raw_item, W, H, tk, width):
     lay = raw_item.get("layout", "row")
     min_px = DIAGRAM_MIN_PHONE_PX * W / PHONE_WIDTH  # the floor follows the frame width, so it is legible on a phone in 16:9 too
     return dict(width=width, texts=[nd["text"] for nd in nodes], lay=lay, avail_w=w, avail_h=h, base=max(tk["sizes"]["label"] * k * DIAGRAM_BASE_SCALE, min_px), min_px=min_px,
-                edge_texts=[e["text"] for e in raw_item.get("edges") or () if e.get("text")], pos=[(nd.get("x", 50), nd.get("y", 50)) for nd in nodes], fit=raw_item.get("plate_fit", "content"))
+                edge_texts=[e["text"] for e in raw_item.get("edges") or () if e.get("text")], pos=[(nd.get("x", 50), nd.get("y", 50)) for nd in nodes], fit=raw_item.get("plate_fit", "content"),
+                **(dict(foot=sticker_foot(tk, k, raw_item), pad_k=LOOKS[tk["look"]]["metrics"]["diagram_pad"], gap_k=1.0 if raw_item.get("edges") else LOOKS[tk["look"]]["metrics"]["gap_k"]) if tk["look"] != "clean" else {}))
 
 
 def diagram_errors(g, p, raw, st):
@@ -1048,7 +1180,7 @@ def diagram_errors(g, p, raw, st):
     W, H = C.FORMATS[fmt]
     ok = lambda tree, item: tree if isinstance(tree, dict) and not validate_tokens(tree, "x", item) else None  # bad tokens are reported elsewhere
     tk = merge_tokens(ok(st, False), ok(g.get("style"), True))
-    kw = diagram_geometry(g, W, H, tk, est_width)
+    kw = diagram_geometry(g, W, H, tk, est_for(tk))
     r = diagram_fit(**kw)
     if r["ok"]:
         return []
