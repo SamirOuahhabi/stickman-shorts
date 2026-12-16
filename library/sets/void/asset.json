@@ -1,0 +1,69 @@
+{
+  "id": "void",
+  "kind": "set",
+  "version": 1,
+  "label": "Void: an abstract seamless stage (floor curving into the back wall) for explainers, with a row, a ring and a top view",
+  "tags": [
+    "abstract",
+    "backdrop",
+    "explainer"
+  ],
+  "params": {
+    "color": {
+      "type": "color",
+      "default": "#6f86b8",
+      "doc": "backdrop colour (the back wall; the floor blends into it along the curve)"
+    },
+    "floor_color": {
+      "type": "color",
+      "default": "#c9d3e6",
+      "doc": "floor colour"
+    },
+    "floor_lines": {
+      "type": "enum",
+      "default": "none",
+      "values": [
+        "none",
+        "line",
+        "grid"
+      ],
+      "doc": "floor marking: none, one line across the stage, or a 1 m grid"
+    },
+    "size": {
+      "type": "float",
+      "default": 16.0,
+      "min": 8.0,
+      "max": 30.0,
+      "doc": "distance from front to back wall in metres (the curve radius is a quarter of it, at most 3 m)"
+    }
+  },
+  "marks": {
+    "center": "middle of the stage, facing the camera (0)",
+    "left": "left of centre (x = -1), turned a little toward the middle",
+    "right": "right of centre (x = 1), turned a little toward the middle",
+    "p1": "row mark 1 of 6, x = -2.5, facing the camera (0)",
+    "p2": "row mark 2 of 6, x = -1.5, facing the camera (0)",
+    "p3": "row mark 3 of 6, x = -0.5, facing the camera (0)",
+    "p4": "row mark 4 of 6, x = +0.5, facing the camera (0)",
+    "p5": "row mark 5 of 6, x = +1.5, facing the camera (0)",
+    "p6": "row mark 6 of 6, x = +2.5, facing the camera (0)",
+    "r1": "ring mark 1 of 8 (radius 2 m, r1 in front of centre, turning clockwise seen from above), facing the middle",
+    "r2": "ring mark 2 of 8 (radius 2 m, r1 in front of centre, turning clockwise seen from above), facing the middle",
+    "r3": "ring mark 3 of 8 (radius 2 m, r1 in front of centre, turning clockwise seen from above), facing the middle",
+    "r4": "ring mark 4 of 8 (radius 2 m, r1 in front of centre, turning clockwise seen from above), facing the middle",
+    "r5": "ring mark 5 of 8 (radius 2 m, r1 in front of centre, turning clockwise seen from above), facing the middle",
+    "r6": "ring mark 6 of 8 (radius 2 m, r1 in front of centre, turning clockwise seen from above), facing the middle",
+    "r7": "ring mark 7 of 8 (radius 2 m, r1 in front of centre, turning clockwise seen from above), facing the middle",
+    "r8": "ring mark 8 of 8 (radius 2 m, r1 in front of centre, turning clockwise seen from above), facing the middle"
+  },
+  "cams": {
+    "establish": "same as wide",
+    "wide": "the whole row p1..p6 and the ring, full figures",
+    "mid": "three people, knees up",
+    "close": "one or two people, chest up",
+    "high": "moderate high angle from the front",
+    "left": "three-quarter view from the front left",
+    "right": "three-quarter view from the front right",
+    "top": "straight down from 12 m (up in the image is +Y, away from the camera side): diagrams made of characters on the ring or row"
+  }
+}

@@ -408,7 +408,7 @@ Field rules:
 
 ## 10. v3: the asset library (sets, props, effects) and story blocking
 
-Goal: episodes are not limited to one street with a few people. Each episode can use any number of **sets** (places: a street, a teleporter hall, an airport gate, a plane cabin, a forum, a server room…), cast members move between them (cut to a new place, walk to a mark, sit), and **effects** show what the narration says (a teleport scan, a dissolve). Sets, props and effects live in a **library** that grows with every episode: an asset made for one video is reusable by any later video, and the engine never needs editing to add one.
+Goal: episodes are not limited to one street with a few people. Each episode can use any number of **sets** (places: a street, a teleporter hall, an airport gate, a plane cabin, a room (home, office, classroom, shop, waiting room), an abstract void, a forum, a server room…), cast members move between them (cut to a new place, walk to a mark, sit), and **effects** show what the narration says (a teleport scan, a dissolve). Sets, props and effects live in a **library** that grows with every episode: an asset made for one video is reusable by any later video, and the engine never needs editing to add one.
 
 Compatibility: everything is optional and additive. An episode with no `world.sets`, no `blocking` and no `set` on shots renders exactly as v2 (same scene.json, same pixels, within EEVEE noise).
 

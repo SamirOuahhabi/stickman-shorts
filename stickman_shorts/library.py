@@ -95,6 +95,27 @@ def validate_meta(meta, kind, dirname):
             errs.append(f"{key} must map names to one-line descriptions")
         elif v and (kind == "effect" or key == "cams" and kind != "set"):
             errs.append(f"{key} are not allowed on {kind}s")
+    when = meta.get("when", {})
+    if not isinstance(when, dict) or set(when) - {"marks", "cams"}:
+        errs.append("when must be an object with only marks and/or cams")
+    else:
+        specs = meta.get("params") if isinstance(meta.get("params"), dict) else {}
+        for key, conds in when.items():
+            for n, c in (conds.items() if isinstance(conds, dict) else [(None, None)]):
+                if n not in (meta.get(key) or {}) or not isinstance(c, dict) or not all(
+                        isinstance(specs.get(k), dict) and "type" in specs[k] and isinstance(vs, list) and vs
+                        and all(not value_error(specs[k], v) for v in vs) for k, vs in c.items()):
+                    errs.append(f"when.{key}.{n}: needs a declared {key[:-1]} and {{param: [valid values]}} for declared params")
+    needs = meta.get("needs", {})
+    specs = meta.get("params") if isinstance(meta.get("params"), dict) else {}
+    if not (isinstance(needs, dict) and all(
+            isinstance(specs.get(c), dict) and specs[c].get("type") == "enum" and isinstance(by, dict)
+            and all(v in specs[c]["values"] and isinstance(m, dict) and all(
+                isinstance(specs.get(p), dict) and (
+                    specs[p].get("type") in ("int", "float") and is_num(lo) or specs[p].get("type") == "enum" and isinstance(lo, list) and lo
+                    and all(x in specs[p]["values"] for x in lo)) for p, lo in m.items())
+                for v, m in by.items()) for c, by in needs.items())):
+        errs.append("needs must map an enum param to {value: {numeric param: minimum, or enum param: [allowed values]}}")
     if kind == "set" and "establish" not in (meta.get("cams") or {}):
         errs.append("a set must declare a cam named 'establish'")
     if "street" in meta and not (kind == "set" and isinstance(meta["street"], bool)):
@@ -146,7 +167,32 @@ def resolve_params(meta, given):
             errs.append(f"{meta['id']}.{k}: {v!r}: {why}")
             v = spec["default"]
         out[k] = v
+    for c, by in (meta.get("needs") or {}).items():  # "needs": {enum param: {value: {numeric param: minimum, or enum param: [allowed values]}}}
+        for p, lo in (by.get(out.get(c)) or {}).items():
+            if not errs and isinstance(lo, list) and out[p] not in lo:
+                errs.append(f"{meta['id']}.{p}: {out[p]!r}: not possible for {c} = {out[c]} (use one of: {', '.join(lo)})")
+            elif not errs and not isinstance(lo, list) and out[p] < lo:
+                errs.append(f"{meta['id']}.{p}: {out[p]!r}: out of range for {c} = {out[c]} (needs at least {lo})")
     return out, errs
+
+
+def listed(info, key, params=None):
+    """marks or cams ("marks"|"cams") of a library asset `info` (a scan entry, or {}) that exist for the set params `params`
+    (as given: defaults fill in). An optional asset.json block `"when": {"marks"|"cams": {name: {param: [values]}}}` hides
+    an entry unless every listed param has one of the listed values (for example `"sofa_1": {"dressing": ["home"]}`)."""
+    meta = info.get("meta") or {}
+    items = meta.get(key, {})
+    cond = (meta.get("when") or {}).get(key, {})
+    if not cond:
+        return items
+    have = resolve_params(meta, params if isinstance(params, dict) else {})[0]
+    return {n: d for n, d in items.items() if all(have.get(k) in vs for k, vs in cond.get(n, {}).items())}
+
+
+def hidden_note(info, key, name):
+    """why `name` is not listed for some params, e.g. 'only with dressing = home'; '' when it is unconditional"""
+    c = ((info.get("meta") or {}).get("when") or {}).get(key, {}).get(name, {})
+    return "; ".join(f"only with {k} = {' or '.join(map(str, vs))}" for k, vs in c.items())
 
 
 def import_check(info):

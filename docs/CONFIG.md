@@ -593,7 +593,7 @@ stickman set <episode> world.time=golden cast.jake.look.hat=beanie
 
 ## v3: sets and blocking
 
-Optional and additive: an episode with none of the fields below renders as before. Assets and their marks/cams are listed in [LIBRARY.md](LIBRARY.md) (`stickman library show <id>`).
+Optional and additive: an episode with none of the fields below renders as before. Assets and their marks/cams are listed in [LIBRARY.md](LIBRARY.md) (`stickman library show <id>`). Sets today: `street`, `teleporter_hall`, `airport_gate`, `plane_cabin`, `room` (closed interior, dressings `empty`, `home`, `office`, `classroom`, `shop`, `waiting`; cams include `rows`, `shelves`, `display`; `depth` from 4.5, classroom from 6), `void`. Set cams are fixed per set and cannot depend on the aspect: the `room` `wide` is tuned for 9:16, so in 16:9 set a shot `lens` (or use a furniture cam).
 
 ```json
 {

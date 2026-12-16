@@ -20,6 +20,8 @@ Ids are slugs (`[a-z0-9][a-z0-9_]{0,47}`), unique across kinds. Private assets c
 | `teleporter_hall` | set | sci-fi terminal, one booth at the back, glass wall with a city landmark behind | `booth_inside`, `booth_front`, `booth_exit`, `booth_side`, `entry_a`, `entry_b` | `establish`, `booth`, `side` | `backdrop` (enum, default `none`), `label`, `accent`, `sign` |
 | `airport_gate` | set | window wall with a parked airliner, rows of seats, a departure board | `window`, `seat_1`, `seat_2`, `board` | `establish`, `board`, `window` | `board_title`, `board_rows` (`\|`-separated), `highlight`, `passengers`, `livery`, `gate` |
 | `plane_cabin` | set | open cutaway airliner interior, 2+2 seats, windows on the +X wall | `seat_aisle`, `seat_window` | `establish`, `window` | `rows`, `passengers` |
+| `room` | set | parametric closed interior: size, colours, window, door, dressing `empty`, `home`, `office`, `classroom`, `shop`, `waiting` | `center`, `left`, `right`, `door`, `window`, `board`, per-dressing seats (see below) | `wide`, `left`, `right`, `door`, `window`, `high`, `sofa`, `desk_1`, `desk_2`, `board`, `rows`, `shelves`, `counter`, `seats`, `display` (+ `establish`) | `width`, `depth`, `height`, `wall_color`, `floor_color`, `trim_color`, `accent`, `window`, `door`, `door_open`, `dressing`, `label` |
+| `void` | set | abstract seamless stage: floor curving into the back wall | `center`, `left`, `right`, `p1`..`p6`, `r1`..`r8` | `wide`, `mid`, `close`, `high`, `left`, `right`, `top` (+ `establish`) | `color`, `floor_color`, `floor_lines`, `size` |
 | `landmark_hospital`, `_civic`, `_tower`, `_school`, `_shop`, `_bank`, `_factory` | prop | the seven street landmarks | none | none | `label`, `color`, `w`, `d`, `h` (civic also `columns`, `symbol`) |
 | `teleport_booth` | prop | capsule with an open front, glowing rings, plinth | `inside`, `front` | none | `accent`, `body` |
 | `airliner` | prop | chunky passenger jet, ~30 m, nose towards -Y | none | none | `livery`, `stripe` |
@@ -28,6 +30,38 @@ Ids are slugs (`[a-z0-9][a-z0-9_]{0,47}`), unique across kinds. Private assets c
 | `teleport_scan` | effect | glowing ring sweeps down the figure; stays visible | | | `color` |
 | `teleport_out` | effect | scan, then a bright column shoots up; the figure ends hidden (`hides`) | | | `color` |
 | `teleport_in` | effect | a bright column thins away revealing the figure; ends visible (`reveals`) | | | `color` |
+
+## `room` and `void`
+
+`room`: a closed interior: floor x -W/2..W/2 from y = D out to y = -14, back wall at y = D, side walls at x = +-W/2 and a ceiling at z = H, all running on to y = -14. Cams stand inside at eye height (1.5 m) on the open side (y < 0), so no pixel shows world sky or outside ground (a geometry test checks the frustum of every cam, size and aspect; the exceptions are a window pane or an open door). The ceiling casts no shadow, so the shared sun still lights the room. Params: `width` 5..10 (6), `depth` 4.5..9 (5), `height` 2.5..4 (2.8), `wall_color`, `floor_color`, `trim_color`, `accent` (sofa, rug, chairs, waiting seats, counter front), `window` and `door` (`none|left|back|right`, default none), `door_open`, `dressing`, `label` (shop sign text, default `OPEN`; waiting-room number display, default `12`). Windows and doors open onto a pale flat daylight card: sets receive neither the time of day nor any light of their own, so the view out does not change with `world.time`. A classroom takes a window or door on the right wall only: `left` or `back` is a validation error (the board takes the left wall, the teacher's desk the back wall).
+
+Nothing ever stands in anything. Furniture goes in first; the window and door are then slid along their walls to a free stretch (and made narrower, down to 0.8 m, when the room is tight); then the loose decor (lamp, plant) and the marks `center`, `left`, `right` and the queue, each on the nearest free floor spot; `door` and `window` stand just inside their openings. The test suite checks this on the recorded geometry for every dressing, a grid of sizes and every door and window wall: a standing character (0.3 m radius, 1.8 m tall) or a seated one on any listed mark touches no furniture, wall, door or frame, and no two listed marks are closer than 0.5 m. A dressing that cannot be laid out at the smallest sizes declares a larger minimum in asset.json `needs` (below): the classroom needs `depth` 6.
+
+Cams are fixed per set and cannot depend on the aspect. `wide` (lens 16, up to 46 for deep rooms) is tuned for 9:16: it is pitched down so the crown line sits in the top fifth of the frame and the floor group in the middle. A 9:16 frame is narrow and tall; in 16:9 the same cam shows the room wide and the figures are smaller, so give the shot a `lens` or pick a furniture cam. Which marks and cams exist depends on the dressing and on `window`/`door`. asset.json declares this in an optional `when` block: `"when": {"marks": {"sofa_1": {"dressing": ["home"]}}, "cams": {"door": {"door": ["left", "back", "right"]}}}`. Keys are `marks` and `cams`; each name must be declared in `marks`/`cams`; each condition maps a declared param to the list of values for which the name exists (all params of a name must match; params not set take their default). A name without an entry always exists. `library.listed(info, "marks"|"cams", params)` gives the names that exist for a set's params and `library.hidden_note(info, key, name)` the reason a hidden one is missing; `validate_meta` rejects a malformed block. The build still returns every name (a hidden mark sits at `center`). A second optional block, `"needs": {"dressing": {"classroom": {"depth": 6}}}`, maps an enum param to `{value: {numeric param: minimum}}`: with that value the numeric param must be at least the minimum (`resolve_params` reports `room.depth: 5.0: out of range for dressing = classroom (needs at least 6.0)`; `validate_meta` checks the shape). Standing marks: `center`, `left`, `right` (kept out of the line between a furniture group and its cam), `door`, `window`, `board`. Parts for effects and cams (exported by the build; not yet declared in asset.json): `door`, `window_1`, `board`, `sofa`, `desk_1`, `desk_2`, `screen_1`, `screen_2`, `counter`, `shelves`, `display`, `seats`, `rows` where the dressing has them; the void exports `backdrop` and `floor`. Seats are 0.46 m high, the sit marks sit on the hip point, and the figure's legs may dangle.
+
+| dressing | contents | marks | cams |
+|---|---|---|---|
+| `empty` | bare room | `center`, `left`, `right`, `door`, `window` | `wide`, `left`, `right`, `door`, `window`, `high` |
+| `home` | sofa, low table, rug, lamp, picture | `sofa_1`..`sofa_3` (seated, facing the camera) | `sofa` |
+| `office` | two desks turned 35 degrees toward the open side, whiteboard, plant | `desk_1.seat`, `desk_2.seat`, `desk_1.visit`, `desk_2.visit`, `board` | `desk_1`, `desk_2`, `board` |
+| `classroom` | 2 rows of 3 desks, turned three-quarter toward a board on the left wall, teacher's desk at the back right | `row1.seat_1`..`row2.seat_3`, `teacher.seat`, `board` | `rows`, `board`; `wide` looks from the right; `depth` at least 6; `door` and `window` only `none` or `right` |
+| `shop` | counter along Y with a till, shelves, sign | `counter.staff`, `counter.customer` (facing each other, three-quarter), `queue_1`..`queue_4` (a line leaving the customer toward the left) | `counter`, `shelves` (a wall shot: the queue is not in it) |
+| `waiting` | row of 4 seats, reception desk, wall clock, number display | `seat_1`..`seat_4`, `counter.staff` (standing), `counter.customer`, `queue_1`..`queue_4` (along the desk side, clear of the seats) | `seats`, `counter`, `display` (`seats` and `display` are wall shots from the front left: the customer and the queue stand between them and the wall, so they are not shown) |
+
+```json
+"world": { "sets": { "office": { "use": "room", "params": { "dressing": "office", "window": "left", "door": "back" } } } },
+"blocking": [ { "at": "line:1", "place": { "ann": "office.door" } },
+              { "at": "line:2", "walk": { "ann": "office.desk_1.visit" }, "dur": 1.6 },
+              { "at": "line:3", "place": { "bob": "office.desk_1.seat" }, "pose": { "bob": "sit" } } ]
+```
+
+`void`: the floor runs to the curve, rises through a radius of `size`/4 (at most 3 m) and becomes the back wall, which is far wider than any cam sees. Params: `color` (wall), `floor_color` (the curve blends the two), `floor_lines` (`none` default, `line` across the stage, `grid` of 1 m), `size` 8..30 (16, front-to-back wall distance). Floor, curve and wall are one surface with a smooth colour ramp, no seam. Marks: `center`, `left`, `right`, the row `p1`..`p6` (1 m apart along X), the ring `r1`..`r8` (radius 2 m, `r1` in front of the middle, clockwise seen from above, all facing the middle). Cams: `wide` (the row), `mid`, `close`, `high`, `left`, `right`, `top` (straight down from 12 m, +Y up in the image).
+
+```json
+"world": { "sets": { "stage": { "use": "void", "params": { "color": "#6f86b8", "floor_lines": "grid" } } } },
+"blocking": [ { "at": "line:1", "place": { "ann": "stage.r1", "bob": "stage.r5" } } ],
+"shots": [ { "at": 0, "type": "set", "set": "stage", "cam": "top" } ]
+```
 
 ## Workflow
 

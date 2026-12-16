@@ -1,0 +1,381 @@
+{
+  "id": "room",
+  "kind": "set",
+  "version": 1,
+  "label": "Room: a parametric closed interior (floor, walls, ceiling; size, colours, window, door) with dressing presets empty, home, office, classroom, shop and waiting",
+  "tags": [
+    "interior",
+    "room",
+    "home",
+    "office",
+    "classroom",
+    "shop",
+    "waiting"
+  ],
+  "params": {
+    "width": {
+      "type": "float",
+      "default": 6.0,
+      "min": 5.0,
+      "max": 10.0,
+      "doc": "room width in metres (x)"
+    },
+    "depth": {
+      "type": "float",
+      "default": 5.0,
+      "min": 4.5,
+      "max": 9.0,
+      "doc": "room depth in metres (y, front to back wall)"
+    },
+    "height": {
+      "type": "float",
+      "default": 2.8,
+      "min": 2.5,
+      "max": 4.0,
+      "doc": "wall height in metres"
+    },
+    "wall_color": {
+      "type": "color",
+      "default": "#e9dcc3",
+      "doc": "wall colour"
+    },
+    "floor_color": {
+      "type": "color",
+      "default": "#a6805a",
+      "doc": "floor colour (boards are drawn 10 % darker)"
+    },
+    "trim_color": {
+      "type": "color",
+      "default": "#fbfaf6",
+      "doc": "skirting, crown line, door and window frames"
+    },
+    "accent": {
+      "type": "color",
+      "default": "#4a7fb5",
+      "doc": "sofa, rug, office and classroom chairs, waiting seats, counter front"
+    },
+    "window": {
+      "type": "enum",
+      "default": "none",
+      "values": [
+        "none",
+        "left",
+        "back",
+        "right"
+      ],
+      "doc": "window wall (a pale daylight view; sets receive no time of day)"
+    },
+    "door": {
+      "type": "enum",
+      "default": "none",
+      "values": [
+        "none",
+        "left",
+        "back",
+        "right"
+      ],
+      "doc": "door wall"
+    },
+    "door_open": {
+      "type": "bool",
+      "default": false,
+      "doc": "draw the door swung open (into the room)"
+    },
+    "dressing": {
+      "type": "enum",
+      "default": "empty",
+      "values": [
+        "empty",
+        "home",
+        "office",
+        "classroom",
+        "shop",
+        "waiting"
+      ],
+      "doc": "furniture preset"
+    },
+    "label": {
+      "type": "str",
+      "default": "",
+      "doc": "text on the shop sign or the waiting-room number display (default OPEN / 12)"
+    }
+  },
+  "marks": {
+    "center": "clear floor, facing the camera (0); never in front of a furniture cam's line",
+    "left": "standing, left side, turned a little toward the middle",
+    "right": "standing, right side, turned a little toward the middle",
+    "door": "just inside the door, facing into the room (needs door not none)",
+    "window": "at the window wall facing out through it (needs window not none)",
+    "board": "standing at the board: office (whiteboard, back wall, facing the camera) or classroom (teacher at the left-wall board, turned toward the class and camera)",
+    "sofa_1": "home: left sofa seat, seated, facing the camera (0)",
+    "sofa_2": "home: middle sofa seat, seated, facing the camera (0)",
+    "sofa_3": "home: right sofa seat, seated, facing the camera (0)",
+    "desk_1.seat": "office: seated at the left desk, turned 35 degrees toward the middle and camera",
+    "desk_1.visit": "office: standing behind-left of desk_1, facing the person seated there",
+    "desk_2.seat": "office: seated at the right desk, turned 35 degrees toward the middle and camera",
+    "desk_2.visit": "office: standing behind-right of desk_2, facing the person seated there",
+    "row1.seat_1": "classroom: front row (next to the board), nearest the camera, seated, facing the board (three-quarter toward the camera)",
+    "row1.seat_2": "classroom: front row, middle, seated, facing the board",
+    "row1.seat_3": "classroom: front row, far end, seated, facing the board",
+    "row2.seat_1": "classroom: second row, nearest the camera, seated, facing the board",
+    "row2.seat_2": "classroom: second row, middle, seated, facing the board",
+    "row2.seat_3": "classroom: second row, far end, seated, facing the board",
+    "teacher.seat": "classroom: seated at the teacher's desk at the back right, facing the camera (0)",
+    "counter.staff": "shop and waiting: standing behind the counter, turned 65 degrees toward the customer side and the camera",
+    "counter.customer": "shop and waiting: standing at the counter, turned 65 degrees toward the staff side and the camera",
+    "queue_1": "shop and waiting: first in the line leaving the counter toward the left, turned toward the counter and camera",
+    "queue_2": "shop and waiting: second in the line",
+    "queue_3": "shop and waiting: third in the line",
+    "queue_4": "shop and waiting: fourth in the line",
+    "seat_1": "waiting: seated, left seat of the row on the back wall, facing the camera (0)",
+    "seat_2": "waiting: seated, second seat, facing the camera (0)",
+    "seat_3": "waiting: seated, third seat, facing the camera (0)",
+    "seat_4": "waiting: seated, right seat, facing the camera (0)"
+  },
+  "cams": {
+    "establish": "same as wide",
+    "wide": "the whole back wall at eye height, level, from just inside the open side: floor to ceiling filled, figures about 35 % of the frame",
+    "left": "three-quarter view from the front left, eye height",
+    "right": "three-quarter view from the front right, eye height",
+    "door": "looks at the door from the opposite side of the room (needs a door)",
+    "window": "looks at the window from the opposite side (needs a window)",
+    "high": "just under the ceiling, looking down about 15 degrees at the room",
+    "sofa": "home: the sofa group from the front left",
+    "desk_1": "office: the left desk and its sitter from the front",
+    "desk_2": "office: the right desk and its sitter from the front",
+    "board": "office: the whiteboard; classroom: the board and the teacher",
+    "rows": "classroom: the two rows of desks, faces three-quarter",
+    "shelves": "shop: the shelves and sign",
+    "counter": "shop and waiting: staff and customer across the counter",
+    "seats": "waiting: the seat row from the front left",
+    "display": "waiting: the wall clock and number display"
+  },
+  "when": {
+    "marks": {
+      "sofa_1": {
+        "dressing": [
+          "home"
+        ]
+      },
+      "sofa_2": {
+        "dressing": [
+          "home"
+        ]
+      },
+      "sofa_3": {
+        "dressing": [
+          "home"
+        ]
+      },
+      "desk_1.seat": {
+        "dressing": [
+          "office"
+        ]
+      },
+      "desk_1.visit": {
+        "dressing": [
+          "office"
+        ]
+      },
+      "desk_2.seat": {
+        "dressing": [
+          "office"
+        ]
+      },
+      "desk_2.visit": {
+        "dressing": [
+          "office"
+        ]
+      },
+      "board": {
+        "dressing": [
+          "office",
+          "classroom"
+        ]
+      },
+      "row1.seat_1": {
+        "dressing": [
+          "classroom"
+        ]
+      },
+      "row1.seat_2": {
+        "dressing": [
+          "classroom"
+        ]
+      },
+      "row1.seat_3": {
+        "dressing": [
+          "classroom"
+        ]
+      },
+      "row2.seat_1": {
+        "dressing": [
+          "classroom"
+        ]
+      },
+      "row2.seat_2": {
+        "dressing": [
+          "classroom"
+        ]
+      },
+      "row2.seat_3": {
+        "dressing": [
+          "classroom"
+        ]
+      },
+      "teacher.seat": {
+        "dressing": [
+          "classroom"
+        ]
+      },
+      "counter.staff": {
+        "dressing": [
+          "shop",
+          "waiting"
+        ]
+      },
+      "counter.customer": {
+        "dressing": [
+          "shop",
+          "waiting"
+        ]
+      },
+      "queue_1": {
+        "dressing": [
+          "shop",
+          "waiting"
+        ]
+      },
+      "queue_2": {
+        "dressing": [
+          "shop",
+          "waiting"
+        ]
+      },
+      "queue_3": {
+        "dressing": [
+          "shop",
+          "waiting"
+        ]
+      },
+      "queue_4": {
+        "dressing": [
+          "shop",
+          "waiting"
+        ]
+      },
+      "seat_1": {
+        "dressing": [
+          "waiting"
+        ]
+      },
+      "seat_2": {
+        "dressing": [
+          "waiting"
+        ]
+      },
+      "seat_3": {
+        "dressing": [
+          "waiting"
+        ]
+      },
+      "seat_4": {
+        "dressing": [
+          "waiting"
+        ]
+      },
+      "door": {
+        "door": [
+          "left",
+          "back",
+          "right"
+        ]
+      },
+      "window": {
+        "window": [
+          "left",
+          "back",
+          "right"
+        ]
+      }
+    },
+    "cams": {
+      "sofa": {
+        "dressing": [
+          "home"
+        ]
+      },
+      "desk_1": {
+        "dressing": [
+          "office"
+        ]
+      },
+      "desk_2": {
+        "dressing": [
+          "office"
+        ]
+      },
+      "board": {
+        "dressing": [
+          "office",
+          "classroom"
+        ]
+      },
+      "rows": {
+        "dressing": [
+          "classroom"
+        ]
+      },
+      "shelves": {
+        "dressing": [
+          "shop"
+        ]
+      },
+      "counter": {
+        "dressing": [
+          "shop",
+          "waiting"
+        ]
+      },
+      "seats": {
+        "dressing": [
+          "waiting"
+        ]
+      },
+      "display": {
+        "dressing": [
+          "waiting"
+        ]
+      },
+      "door": {
+        "door": [
+          "left",
+          "back",
+          "right"
+        ]
+      },
+      "window": {
+        "window": [
+          "left",
+          "back",
+          "right"
+        ]
+      }
+    }
+  },
+  "needs": {
+    "dressing": {
+      "classroom": {
+        "depth": 6.0,
+        "door": [
+          "none",
+          "right"
+        ],
+        "window": [
+          "none",
+          "right"
+        ]
+      }
+    }
+  }
+}
