@@ -158,7 +158,8 @@ class WalkTests(Base):
 
     def test_walk_dur(self):
         w = lambda **k: [dict(at=1, walk=dict(ann="street.home"), **k)]
-        self.tr_err(w(), "dur")
+        self.assertEqual(track(w())[1], [])  # optional: the engine picks the time from the distance
+        self.assertNotIn("end", track(w())[0].entries[0])
         self.tr_err(w(dur=0), "dur")
         self.tr_err(w(dur=-1), "dur")
         self.tr_err(w(dur="2"), "dur")

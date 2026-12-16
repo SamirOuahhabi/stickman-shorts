@@ -10,6 +10,7 @@ from pathlib import Path
 from . import camera, library, manifest
 from .config import PRESETS, REPO
 
+AUTO_WALK_S = 30.0  # a walk without dur ends when the engine has measured it: for the key it counts as running this long
 MARGIN_S = 2.0  # seconds of neighbouring timed entries hashed on each side of a segment (anticipation, settle, easing, the +-10 frame talk window)
 GLOBAL = ("version", "seed", "world", "cast", "sets", "style", "crowd")  # fields that shape every frame (not "narrator": the engine never builds it)
 RENDER = ("width", "height", "fps", "samples", "dof")  # scene["render"] minus frame count, directories and "quality" (the engine never reads it)
@@ -45,7 +46,7 @@ def state_at(scene, f, track=None, crowd_at=None):
             for kind in ("place", "walk"):
                 ref = (b.get(kind) or {}).get(cid)
                 if ref:  # a null place hides them where they stand
-                    prev, mark, walking = mark, ".".join(ref), kind == "walk" and f < b["end"]
+                    prev, mark, walking = mark, ".".join(ref), kind == "walk" and f < b.get("end", f + 1)
         g = [x for x in scene.get("gestures", []) if x["who"] == cid and x["start"] <= f <= x["end"]]
         home = mark == "street.home"
         cast[cid] = dict(set=track.set_at(cid, f) if track else "street", visible=bool(track.visible_at(cid, f)) if track else True,
@@ -104,7 +105,7 @@ def segment_key(scene, seg, extra):
     cuts = sorted({f for e in scene.get("blocking", []) if "place" in e or "pose" in e for f in (e["frame"] - 1, e["frame"]) if any(x <= f <= y for x, y in freezes)})
     timed = dict(
         shots=[{k: v for k, v in s.items() if k not in camera.MUX_ONLY} for s in scene["shots"] if hit(s["start"], s["end"])],  # transitions and fades are mux-only
-        blocking=[e for e in scene.get("blocking", []) if near(e["frame"], e.get("end", e["frame"]))],
+        blocking=[e for e in scene.get("blocking", []) if near(e["frame"], e.get("end", e["frame"] + (AUTO_WALK_S * fps if "walk" in e else 0)))],
         crowd_actions=acts, freeze_cuts=cuts,
         **{k: [e for e in scene.get(k, []) if inw(e["start"], e.get("end", e["start"]))] for k in ("gestures", "faces")},
         # the sun, sky and ambient are keyed at the transitions only and Blender interpolates up to the next key, so the first key after the window counts too
@@ -126,6 +127,7 @@ def engine_inputs(cfg):
     font = Path(font.group(1)) if font else None
     return dict(engine=manifest.tree_sha256(sorted((REPO / "blender").glob("*.py")), REPO / "blender"),
                 library_py=manifest.sha256(REPO / "stickman_shorts" / "library.py"),  # the index library_rt imports into Blender
+                walk_py=manifest.sha256(REPO / "stickman_shorts" / "walk.py"),  # the gait the engine animates and the limits it is checked against
                 presets=manifest.tree_sha256(sorted(PRESETS.glob("*.json")), PRESETS),  # the engine reads characters.json and worlds.json
                 font=manifest.sha256(font) if font and font.exists() else None,
                 assets={i: manifest.dir_sha256(idx[i]["dir"]) for i in manifest.asset_ids(cfg) if i in idx},

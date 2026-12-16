@@ -30,7 +30,7 @@ from mathutils import Euler, Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import library_rt  # noqa: E402
-from stickman_shorts import camera  # noqa: E402  (pure python: the framing tables; library_rt put the repo on the path)
+from stickman_shorts import camera, walk as gait  # noqa: E402  (pure python: the framing tables and the walking gait; library_rt put the repo on the path)
 
 
 def warn(msg):
@@ -904,7 +904,7 @@ def setup_world(world):
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SIT_HIP = 0.535  # hip joint height when seated: feet flat on the floor, seat top at ~0.47 m
 CLASSIC = SimpleNamespace(name="classic", hip_h=HIP_H, head_z=HEAD_Z, head_rx=HEAD_R, head_rz=HEAD_R, uarm=UARM, reach=HAND_REACH, sit_hip=SIT_HIP,
-                          ka=1.0, kd=1.0, lk=1.0, bob=(0.02, 0.03), top=1.95, sit_drop=0.0, sole=0.0,
+                          ka=1.0, kd=1.0, lk=1.0, bob=(0.02, 0.03), top=1.95, sit_drop=0.0, sole=0.0, thigh=THIGH, shin=SHIN,
                           ots_edge=None, cu_clear=False)  # the per-design numbers the engine reads from j["d"]
 
 
@@ -1220,7 +1220,11 @@ def animate(chars, frames, N, FPS, seed, scene, cast=None):
                 for k, v0 in FACE_NEW.items():
                     fx[k] += w * (fe.get(k, v0) - fx[k])
             if trk or poses:  # SPEC 10: blocking drives where the cast stands, walks and sits
-                if cast_pose(poses, f) == "sit":  # seated: thighs forward, shins down; sway may sink the hips but never lift them off the seat
+                sw = 1.0 if cast_pose(poses, f) == "sit" else 0.0  # how seated: a rise or a sit next to a walk takes a moment, any other pose change is a cut
+                for f0, f1, to in (cast.get("trans") or {}).get(cid, []):
+                    if f0 <= f < f1:
+                        sw = ease((f - f0) / (f1 - f0)) if to == "sit" else 1 - ease((f - f0) / (f1 - f0))
+                if sw >= 1.0:  # seated: thighs forward, shins down; sway may sink the hips but never lift them off the seat
                     hip_z = d.sit_hip + min(0.0, hip_z - d.hip_h)
                     th_r, kn_r = sit_legs(d)
                     for side in ("R", "L"):
@@ -1228,7 +1232,7 @@ def animate(chars, frames, N, FPS, seed, scene, cast=None):
                         if "ft" in j[side]:
                             kf(j[side]["ft"], "rotation_euler", f, (0, 0, 0))
                 else:
-                    hip_z, ra, rf, la, lf = walk_cycle(j, f, FPS, trk.speed(f, FPS) if trk else 0.0, hip_z, spine, ra, rf, la, lf)
+                    hip_z, ra, rf, la, lf = walk_cycle(j, f, FPS, trk, hip_z, spine, ra, rf, la, lf, sw)
             if trk:
                 put = kf_const if f in cast["before_cut"] else kf
                 pos = trk.pos(f)
@@ -1301,13 +1305,26 @@ class Member:
         self.turns.append((f0, f1, self.yaw(f0), unwrap(self.yaw(f0), target)))
         self.turns.sort(key=lambda s: s[0])
 
-    def speed(self, f, FPS):
-        """m/s while walking, else 0"""
-        for f0, f1, a, b in self.moves:
-            if f0 < f < f1:
-                u = (f - f0) / (f1 - f0)
-                return (b - a).length / ((f1 - f0) / FPS) * 6 * u * (1 - u)
-        return 0.0
+    def walking(self, f, FPS):
+        """the walk under way at frame f (the last move started, as pos does), or None when the feet are at rest:
+        (unit direction of travel, steps, step length m, metres walked so far, speed m/s, the way the feet are lined up in degrees); the legs follow the
+        distance walked, not the clock. The feet turn to the way of travel over 16 frames and to the final facing over the last 14, slower than the
+        body does, so a planted foot pivots by under 2 cm a frame in a quarter turn"""
+        seg = None
+        for k in self.moves:
+            if k[0] > f:
+                break
+            seg = k
+        if seg is None or not seg[0] < f < seg[1] or seg[1] - seg[0] < 3 or (seg[3] - seg[2]).length < gait.MIN_DIST:
+            return None
+        f0, f1, a, b = seg
+        dist, u = (b - a).length, (f - f0) / (f1 - f0)
+        n, step = gait.gait(self.j["d"].name, self.look["height"], dist, dist / ((f1 - f0) / FPS))
+        y0 = self.yaw(f0)
+        yd = unwrap(y0, yaw_to(a, b))
+        t1, t2 = min(16, (f1 - f0) // 2), min(14, (f1 - f0) // 2)
+        lined = y0 + (yd - y0) * ease((f - f0) / t1) + (unwrap(yd, self.yaw(f1)) - yd) * ease((f - f1 + t2) / t2)
+        return (b - a) / dist, n, step, dist * ease(u), dist / ((f1 - f0) / FPS) * 6 * u * (1 - u), lined
 
 
 def cast_pose(poses, f):
@@ -1315,11 +1332,38 @@ def cast_pose(poses, f):
     return ([p for t, p in poses if t <= f] or ["stand"])[-1]
 
 
+WALKS = []  # one entry per walk (entry index, distance, time, speed, limits), for the speed warnings and build/walks.json
+
+
 def plan_cast(chars, blocking, marks, FPS):
-    """scene.json blocking -> {ms: {cast id: Member}, poses: {id: [(frame, pose)]}, before_cut: frames whose key must hold (the frame before a place)};
-    only cast members named by a place/walk/pose get entries. Marks are world (pos, facing_deg); street.home is the member's own spot."""
-    ct = dict(ms={}, poses={}, before_cut=set())
-    for b in sorted(blocking, key=lambda b: b["frame"]):
+    """scene.json blocking -> {ms: {cast id: Member}, poses: {id: [(frame, pose)]}, before_cut: frames whose key must hold (the frame before a place),
+    trans: {id: [(start, end, 'sit'|'stand')]} the rises and sits next to a walk};
+    only cast members named by a place/walk/pose get entries. Marks are world (pos, facing_deg); street.home is the member's own spot.
+    A walk without `end` takes distance / natural speed. A seated character told to stand and walk rises first (the walk's own time, or before it),
+    and a `sit` after a walk waits for the walk to end; both are animated, other pose changes are cuts."""
+    ct = dict(ms={}, poses={}, before_cut=set(), trans={})
+    rise = round(gait.RISE * FPS)
+    ents = sorted(blocking, key=lambda b: b["frame"])
+    ev = {}  # cast id -> its place/walk/pose events in time order (on one frame: a stand, then the walk, then a sit)
+    for b in ents:
+        for kind in ("place", "walk", "pose"):
+            for cid, x in (b.get(kind) or {}).items():
+                ev.setdefault(cid, []).append((b["frame"], {"place": 0, "walk": 2}.get(kind) if kind != "pose" else (1 if x == "stand" else 3), kind, b))
+    rise_from, sit_after, moved_at, moved = {}, {}, {}, set()  # (id, entry) -> frame of the stand before the walk / the sit after it; id -> frames of its moves
+    for cid, l in ev.items():
+        l.sort(key=lambda e: e[:2])
+        cur = "stand"
+        moved_at[cid] = [e[0] for e in l if e[2] != "pose"]
+        for i, (fe, _, kind, b) in enumerate(l):
+            if kind == "pose":
+                to = b["pose"][cid]
+                if to == "stand" and cur == "sit" and i + 1 < len(l) and l[i + 1][2] == "walk":
+                    rise_from[cid, id(l[i + 1][3])] = fe
+                elif to == "sit" and cur == "stand" and i and l[i - 1][2] == "walk":
+                    sit_after[cid, id(l[i - 1][3])] = (b, fe)
+                cur = to
+    later = {}  # (id, pose entry) -> the frame its sit is delayed to
+    for b in ents:
         f = b["frame"]
         for kind in ("place", "walk"):
             for cid, ref in (b.get(kind) or {}).items():
@@ -1344,20 +1388,61 @@ def plan_cast(chars, blocking, marks, FPS):
                     m.turn(f, f, face)
                     ct["before_cut"].add(f - 1)
                     continue
-                e = b["end"]
-                m.moves.append((f, e, p0, dst))
+                dist, e = (dst - p0).length, b.get("end")
+                design, hgt = c["d"].name, c["look"]["height"]
+                path = f"blocking[{b['i']}].walk.{cid}" if "i" in b else f"blocking.walk.{cid}"
+                fm = f  # the frame the body starts to move: after the rise of a seated character
+                if (cid, id(b)) in rise_from:
+                    fp = rise_from[cid, id(b)]
+                    r = rise if e is None else min(rise, round(0.4 * (e - fp)))
+                    if r >= 2:
+                        ct["trans"].setdefault(cid, []).append((fp, fp + r, "stand"))
+                        moved.add((cid, fp))
+                        fm = max(f, fp + r)
+                if e is None:
+                    nat = max(round(dist / gait.natural(design, hgt) * FPS), 6) if dist >= gait.MIN_DIST else round(0.5 * FPS)
+                    e = fm + nat
+                    nxt = min((x for x in moved_at[cid] if x > f), default=None)
+                    if nxt is not None and nxt < e:  # the next move of this character comes first: the walk is squeezed to arrive by then
+                        e = max(nxt, fm + 6)
+                        cam_warn(f"{path}: no dur, and the next place or walk of {cid} is {(nxt - f) / FPS:.1f}s later but {dist:.1f} m take {(nat + fm - f) / FPS:.1f}s at the natural pace "
+                             f"-> the walk is squeezed to {(e - f) / FPS:.1f}s; set dur, or move the next cue")
+                m.moves.append((fm, e, p0, dst))
+                m.moves.sort(key=lambda k: k[0])
                 g = f
-                if (dst - p0).length > 0.05:
-                    if (dst - p0).length / ((e - f) / FPS) > 1.8:
-                        warn(f"blocking: {cid} walks {(dst - p0).length:.1f} m in {(e - f) / FPS:.1f}s (> 1.8 m/s) -> raise dur to {(dst - p0).length / 1.8:.1f}s or more")
+                if dist > 0.05:
                     m.turn(f, f + 8, yaw_to(p0, dst))
                     g = f + 8
                 g = min(max(g, e - round(0.3 * FPS)), e - 1)  # the mark's facing is applied over the last 0.3 s, even for a walk of no distance
                 m.turn(g, e, face)
+                if dist >= gait.MIN_DIST:
+                    secs = (e - fm) / FPS
+                    w = dict(path=path, cid=cid, to=".".join(ref), dist=round(dist, 2), secs=round(secs, 2), speed=round(dist / secs, 2), limit=round(gait.limit(design, hgt), 2),
+                             natural=round(gait.natural(design, hgt), 2), design=design, auto=b.get("end") is None)
+                    WALKS.append(w)
+                    if dist / secs > gait.limit(design, hgt) + 1e-6:
+                        w["warning"] = gait.slow_msg(path, dist, secs, design, hgt, (fm - f) / FPS)
+                        cam_warn(w["warning"])
+                if (cid, id(b)) in sit_after:  # a sit that follows this walk waits for it, then takes its moment
+                    bs, fs = sit_after[cid, id(b)]
+                    ct["trans"].setdefault(cid, []).append((max(fs, e), max(fs, e) + rise, "sit"))
+                    later[cid, id(bs)] = max(fs, e)
+    for b in ents:
+        f = b["frame"]
         for cid, pz in (b.get("pose") or {}).items():
-            ct["poses"].setdefault(cid, []).append((f, pz))
-            ct["before_cut"].add(f - 1)
+            ct["poses"].setdefault(cid, []).append((later.get((cid, id(b)), f), pz))
+            if (cid, id(b)) not in later and (cid, f) not in moved:  # a rise or a sit next to a walk is not a cut
+                ct["before_cut"].add(f - 1)
+    for l in ct["poses"].values():
+        l.sort(key=lambda t: t[0])
     return ct
+
+
+def gait_frames(ct, crowd, N):
+    """frames inside a walk, a rise or a sit: keyed one by one, so the planted feet are not bent by the interpolation between every second key"""
+    out = {f for m in list(ct["ms"].values()) + list(crowd.values()) for f0, f1, a, b in m.moves if f1 - f0 >= 3 and (b - a).length >= gait.MIN_DIST for f in range(f0, f1 + 2)}
+    out.update(f for l in ct["trans"].values() for f0, f1, _ in l for f in range(f0, f1 + 2))
+    return {f for f in out if 0 <= f < N}
 
 
 def plan_crowd(built, actions, chars):
@@ -1409,35 +1494,108 @@ def plan_crowd(built, actions, chars):
     return ms
 
 
-def walk_cycle(j, f, FPS, sp, hip_z, spine, ra, rf, la, lf):
-    """walk cycle at speed `sp` m/s (0 = standing, legs back at rest): legs from the hips, knees bend, opposite arm swing, bob.
+STANCE = 0.55  # a planted foot stays down while the hips travel this many steps either side of where it landed
+
+
+def foot_at(sig, n, par):
+    """a foot of a walk of n equal steps with the hips `sig` steps along it -> (its place along the walk in steps, lift 0..1). par 1 plants on the
+    odd steps and steps off first, par 0 on the even ones; both start together, and the foot that did not plant last closes up on it"""
+    plants = [0] + [k for k in range(1, n + 1) if k % 2 == par] + ([n] if n % 2 != par else [])
+    for i in range(len(plants) - 1):
+        p, q = plants[i], plants[i + 1]
+        lift = 0.0 if i == 0 and par else p + STANCE
+        land = n if q == n and n % 2 != par else q - STANCE
+        if sig < lift:
+            return p, 0.0
+        if sig < land:
+            t = (sig - lift) / (land - lift)
+            return p + (q - p) * t * t * (3 - 2 * t), 4 * t * (1 - t)
+    return plants[-1], 0.0
+
+
+def leg_rest(j):
+    """{side: ankle from the hip joint at the rest angles} (cached on j)"""
+    if "legrest" not in j:
+        d = j["d"]
+        j["legrest"] = {s: Euler((-0.06 * j[s]["sx"], 0.05 * j[s]["sx"], 0)).to_matrix() @ (Vector((0, 0, -d.thigh)) + Matrix.Rotation(0.04, 3, "X") @ Vector((0, 0, -d.shin)))
+                        for s in ("R", "L")}
+    return j["legrest"]
+
+
+def leg_ik(t, T, S):
+    """thigh euler (x, y) and knee angle that put the ankle at `t` from the hip joint, for legs of length T and S whose knee bends about X"""
+    if t.length > (T + S) * 0.9995:  # out of reach: the foot is dragged (the speed warning tells the author)
+        t = t * ((T + S) * 0.9995 / t.length)
+    kx = math.acos(max(-1.0, min(1.0, (t.length_squared - T * T - S * S) / (2 * T * S))))
+    rx = math.atan2(-math.hypot(t.x, t.z), t.y) - math.atan2(-T - S * math.cos(kx), S * math.sin(kx))
+    return (rx + math.pi) % (2 * math.pi) - math.pi, math.atan2(-t.x, -t.z), kx
+
+
+def walk_cycle(j, f, FPS, m, hip_z, spine, ra, rf, la, lf, sw=0.0):
+    """the legs and the walk's share of the body at frame f. `m` is the Member that moves it (None, or no walk under way: standing, legs at rest).
+    A walk is driven by the distance walked: every foot lands on its mark on the floor and stays there until it lifts (two-bone IK), the hips sink
+    as far as the stride needs, arms and lean follow the legs. `sw` blends toward the seated legs (standing up, sitting down).
     Keys the legs, bends `spine` (a list) in place, returns the new hip_z, ra, rf, la, lf."""
-    amp = clamp(sp / 0.9) ** 0.7
-    phi = 2 * math.pi * 0.95 * (f / FPS)  # 1.9 steps/s
-    A = 0.3 + 0.1 * clamp(sp / 2.2)
     d = j["d"]
-    if d.lk != 1.0:  # shorter legs swing wider for the same stride
-        A = math.asin(min(0.9, math.sin(A) * d.lk))
-    hip_z += amp * (d.bob[0] * math.cos(2 * phi) - d.bob[1])
-    spine[0] += 0.08 * amp
-    spine[2] += 0.04 * amp * math.sin(phi)
-    drop = []  # bean: how far below the hips each foot's sole hangs
+    g = m.walking(f, FPS) if m else None
+    rest = leg_rest(j)
+    gl, legs, swing = 0.0, {}, dict(R=0.0, L=0.0)
+    if g:
+        dirv, n, step, s, v, lined = g
+        h = m.look["height"]
+        yaw, lined = math.radians(m.yaw(f)), math.radians(lined)
+        sig, step_l = s / step, step / h
+        clr = min(0.09, 0.12 * step_l)
+        gl = clamp(v / gait.natural(d.name, h)) ** 0.7
+        spine[0] += 0.08 * gl
+        spine[2] += 0.04 * gl * math.sin(math.pi * sig)
+        feet, top = {}, d.hip_h
+        for side, par in (("R", 1), ("L", 0)):
+            x, lift = foot_at(sig, n, par)
+            thj = j[side]["th"].location
+            hx, hy = thj.x + rest[side].x, thj.y + rest[side].y  # the ankle from the hips at rest, rotated with the way the feet are lined up
+            k = (x * step - s) / h
+            wx, wy = dirv.x * k + hx * math.cos(lined) - hy * math.sin(lined), dirv.y * k + hx * math.sin(lined) + hy * math.cos(lined)  # from the hips, in the world, at the character's scale
+            t = Vector((math.cos(yaw) * wx + math.sin(yaw) * wy - thj.x, -math.sin(yaw) * wx + math.cos(yaw) * wy - thj.y, 0.0))
+            fd = d.hip_h + thj.z + rest[side].z  # the ankle's height above the floor at rest
+            top = min(top, fd + clr * lift - thj.z + math.sqrt(max(rest[side].length_squared - t.x * t.x - t.y * t.y, 0.0)))  # the hips no higher than this foot allows
+            feet[side] = (t, fd + clr * lift - thj.z)
+            swing[side] = 0.45 * gl * clamp(-t.y + rest[side].y, -STANCE * step_l, STANCE * step_l) / (STANCE * step_l)  # arm back when its own-side leg is forward
+        hip_out = top + min(hip_z - d.hip_h, 0.0)
+        for side in ("R", "L"):
+            t, zf = feet[side]
+            t.z = zf - hip_out
+            rx, ry, kx = leg_ik(t, d.thigh, d.shin)
+            r0 = (-0.06 * j[side]["sx"], 0.05 * j[side]["sx"])
+            ft = (Matrix.Rotation(-(rx + kx), 3, "X") @ Matrix.Rotation(-(ry - r0[1]), 3, "Y")).to_euler() if "ft" in j[side] else None  # the sole stays level
+            legs[side] = ((rx, ry, 0), kx, tuple(ft) if ft else None)
+        hip_z = hip_out
+    else:
+        drop = []  # bean: how far below the hips each foot's sole hangs
+        for side in ("R", "L"):
+            th_rest = (-0.06 * j[side]["sx"], 0.05 * j[side]["sx"], 0)
+            tx, kx = th_rest[0], 0.04
+            legs[side] = (th_rest, kx, (-(tx + kx), 0, 0) if "ft" in j[side] else None)
+            if "ft" in j[side]:
+                drop.append(d.thigh * math.cos(tx) + d.shin * math.cos(tx + kx) + d.ankle + d.sole)
+        if drop:  # the lower foot stays on the ground: the hips follow the legs
+            hip_z += max(drop) - d.hip_h
+    if sw > 0:
+        th_r, kn_r = sit_legs(d)
+        hip_z += (d.sit_hip + min(0.0, hip_z - d.hip_h) - hip_z) * sw
     for side in ("R", "L"):
-        ph_ = phi if side == "R" else phi + math.pi
-        th_rest = (-0.06 * j[side]["sx"], 0.05 * j[side]["sx"], 0)
-        kf(j[side]["th"], "rotation_euler", f, (th_rest[0] - amp * A * math.sin(ph_), th_rest[1], 0))
-        kf(j[side]["kn"], "rotation_euler", f, (0.04 + amp * 0.55 * max(0.0, math.cos(ph_)), 0, 0))
-        if "ft" in j[side]:  # the ankle keeps the sole level
-            tx, kx = th_rest[0] - amp * A * math.sin(ph_), 0.04 + amp * 0.55 * max(0.0, math.cos(ph_))
-            kf(j[side]["ft"], "rotation_euler", f, (-(tx + kx), 0, 0))
-            drop.append(d.thigh * math.cos(tx) + d.shin * math.cos(tx + kx) + d.ankle + d.sole)
-        swing = amp * 0.45 * math.sin(ph_)  # arm opposite its own-side leg: back when that leg is forward
+        th, kx, ft = legs[side]
+        if sw > 0:
+            th, kx = lerp3(th, th_r, sw), lerp3((kx, 0, 0), kn_r, sw)[0]
+            ft = lerp3(ft, (0, 0, 0), sw) if ft else None
+        kf(j[side]["th"], "rotation_euler", f, th)
+        kf(j[side]["kn"], "rotation_euler", f, (kx, 0, 0))
+        if ft:
+            kf(j[side]["ft"], "rotation_euler", f, ft)
         if side == "R":
-            ra = (ra[0] + swing, ra[1], 0.0); rf = (rf[0] - 0.25 * amp, 0.0, 0.0)
+            ra = (ra[0] + swing[side], ra[1], ra[2] if sw else 0.0); rf = (rf[0] - 0.25 * gl, rf[1] if sw else 0.0, rf[2] if sw else 0.0)
         else:
-            la = (la[0] + swing, la[1], 0.0); lf = (lf[0] - 0.25 * amp, 0.0, 0.0)
-    if drop:  # the lower foot stays on the ground: the hips follow the legs, at any speed (the classic walk keeps its fixed bob)
-        hip_z += max(drop) - d.hip_h
+            la = (la[0] + swing[side], la[1], la[2] if sw else 0.0); lf = (lf[0] - 0.25 * gl, lf[1] if sw else 0.0, lf[2] if sw else 0.0)
     return hip_z, ra, rf, la, lf
 
 
@@ -1523,7 +1681,7 @@ def animate_crowd(ms, frames, N, FPS, seed, split_turns=False):
                 s_ = 0.0 if abs(pos.x) > OFFSCREEN_X else h
                 kf(j["root"], "scale", f, (s_, s_, s_))
             if moves:
-                hip_z, ra, rf, la, lf = walk_cycle(j, f, FPS, m.speed(f, FPS), hip_z, spine, ra, rf, la, lf)
+                hip_z, ra, rf, la, lf = walk_cycle(j, f, FPS, m, hip_z, spine, ra, rf, la, lf)
             kf(j["hips"], "location", f, (0, 0, hip_z))
             kf(j["spine"], "rotation_euler", f, tuple(spine))
             kf(j["head"], "rotation_euler", f, tuple(head))
@@ -2924,8 +3082,13 @@ def run():
         shots = [dict(id="lineup", start=0, end=0)]
     else:
         ct = plan_cast(chars, scene.get("blocking", []), marks, FPS)
+        walks_dest = os.path.join(os.path.dirname(R["stills_dir"]), "walks.json")  # what `validate` repeats of the speed warnings (it has no marks to measure)
+        os.makedirs(os.path.dirname(walks_dest), exist_ok=True)
+        with open(f"{walks_dest}.{os.getpid()}", "w") as fh:  # one file per process, renamed into place: parallel render workers write the same content
+            json.dump(dict(walks=WALKS), fh, indent=1)
+        os.replace(f"{walks_dest}.{os.getpid()}", walks_dest)
         cuts = {f + d for b in scene.get("blocking", []) if "place" in b or "pose" in b for f in [b["frame"]] for d in (-1, 0)}  # keys either side of an instant change
-        frames = sorted(set(range(0, N, 2)) | {N - 1} | {f for f in cuts if 0 <= f < N})
+        frames = sorted(set(range(0, N, 2)) | {N - 1} | {f for f in cuts if 0 <= f < N} | gait_frames(ct, crowd, N))
         animate(chars, frames, N, FPS, seed, scene, ct)
         animate_crowd(crowd, frames, N, FPS, seed, bool(scene.get("segments")))
         if WORLD_KEYS:

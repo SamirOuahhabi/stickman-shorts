@@ -1303,9 +1303,11 @@ def blocking_track(blocking, cast_ids, sets, index, lines, fps, strict=True, pre
         timed = "walk" in e or "effect" in e
         if "walk" in e and "effect" in e:
             add(p, "walk and effect each take their own dur: use two entries")
-        if timed and not (_num(e.get("dur")) and e["dur"] > 0):
-            add(f"{p}.dur", "required number > 0 (seconds) with walk or effect")
-        elif timed:
+        if "dur" in e and timed and not (_num(e["dur"]) and e["dur"] > 0):
+            add(f"{p}.dur", "must be a number > 0 (seconds)")
+        elif "effect" in e and "dur" not in e:
+            add(f"{p}.dur", "required number > 0 (seconds) with effect")
+        elif timed and "dur" in e:  # a walk without dur takes distance / natural speed: the engine knows the distance, so it sets the end
             ent["end"] = f + max(round(e["dur"] * fps), 1)
         elif "dur" in e:
             add(f"{p}.dur", "only valid with walk or effect")
@@ -1369,7 +1371,7 @@ def blocking_track(blocking, cast_ids, sets, index, lines, fps, strict=True, pre
                 tr.keys[cid].append((end, False))
         for kind in ("place", "walk", "pose"):
             if ent[kind]:
-                tr.entries.append(dict(frame=f, **{kind: {c: (list(v) if isinstance(v, tuple) else v) for c, v in ent[kind].items()}}, **({"end": ent["end"]} if kind == "walk" else {})))
+                tr.entries.append(dict(frame=f, **{kind: {c: (list(v) if isinstance(v, tuple) else v) for c, v in ent[kind].items()}}, **({"i": ent["i"], **({"end": ent["end"]} if "end" in ent else {})} if kind == "walk" else {})))
         if "effect" in ent:
             tr.entries.append(dict(frame=f, effect=ent["effect"], on=ent["on"], end=ent["end"], params=ent["params"]))
     return tr, errs
