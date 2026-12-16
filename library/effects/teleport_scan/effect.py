@@ -24,12 +24,13 @@ def marker(ctx, root, name, builder, color):
 def apply(ctx, target, start, end, params):
     root = root_of(target)
     b = base_scale(root)
+    top = float(root.get("char_top") or 1.95)  # the figure's height at scale 1 (set by the engine for the bean design)
     ring = marker(ctx, root, "scan_ring", ctx.torus(0.5, 0.03, 40, 8, axis="Z"), params["color"])
     start, end = round(start), round(end)
     n = max(end - start, 1)
     for f in range(start, end + 1):
         t = (f - start) / n
-        ctx.kf(ring, "location", f, (0, 0, (1.95 - 1.95 * t) * b))
+        ctx.kf(ring, "location", f, (0, 0, (top - top * t) * b))
         ctx.kf(ring, "scale", f, (b, b, b))
     ctx.kf(ring, "scale", end + 1, (0, 0, 0))  # gone after the span
     ctx.kf(ring, "scale", start - 1, (0, 0, 0))  # and hidden before it

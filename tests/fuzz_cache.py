@@ -293,6 +293,34 @@ def edit_face(raw, durs, r):
     return f"face {c}"
 
 
+def edit_character(raw, durs, r):
+    """style.character: the design, the extras' colour muting, and a cast member's hair or skin colour (bean only)"""
+    c = r.choice(["design", "mute", "hair"])
+    ch = raw.setdefault("style", {}).setdefault("character", {})
+    if c == "design":
+        ch["design"] = r.choice(["classic", "bean"])
+    elif c == "mute":
+        ch["extras_mute"] = r.choice([0.0, 0.3, 0.8])
+    else:
+        raw["cast"][r.choice(cast_ids(raw))].setdefault("look", {})[r.choice(["hair_color", "skin_color"])] = r.choice(["#3b2a22", "#c9a23c", "#8d5a3b", None])
+    return f"character {c}"
+
+
+def edit_face_bean(raw, durs, r):
+    """the bean-only face keys in a beat (on the bean design the face moves; on classic the keys are ignored), sometimes with the design switched on"""
+    if r.random() < 0.5:
+        raw.setdefault("style", {}).setdefault("character", {})["design"] = "bean"
+    keys = dict(gaze_x=r.choice([-1, 0.5]), gaze_y=r.choice([-0.5, 0.8]), brow_l=r.choice([-0.6, 0.9]), tilt_r=r.choice([-0.7, 0.7]), lid=r.choice([0.2, 0.6]),
+                lid_r=r.choice([0.0, 1.0]), shut_l=r.choice([0.0, 1.0]), happy=r.choice([0.0, 1.0]), mouth_open=r.choice([0.3, 1.0]), mouth_round=r.choice([0.0, 0.8]), mouth_smile=r.choice([-0.8, 0.8]), mouth_skew=r.choice([-0.7, 0.7]))
+    face = {k: keys[k] for k in r.sample(sorted(keys), r.randint(1, 4))}
+    fs = [b for b in raw["beats"] if "face" in b]
+    if fs and r.random() < 0.5:
+        r.choice(fs)["face"] = face
+        return "face keys change"
+    raw["beats"].append(dict(line=r.randint(1, 6), who=r.choice(cast_ids(raw)), face=face, span=[0.1, 0.7]))
+    return "face keys add"
+
+
 def edit_narrator_beat(raw, durs, r):
     nl = [i + 1 for i, ln in enumerate(raw["lines"]) if ln["who"] == "narrator"]
     if not nl:
@@ -446,7 +474,7 @@ NEUTRAL = {"edit_cards", "edit_captions", "edit_line_text"}  # mux-only: no key 
 EDITS = [edit_line_length, edit_line_text, edit_speaker, edit_shot_add, edit_shot_remove, edit_shot_retime, edit_shot_params, edit_style_shots, edit_blocking,
          edit_blocking_add, edit_blocking_remove, edit_place_null, edit_pose, edit_effect, edit_mid_walk, edit_gesture, edit_face, edit_narrator_beat,
          edit_crowd_beat, edit_props, edit_world_beat, edit_world_global, edit_set_params, edit_crowd_global, edit_preset, edit_look_x, edit_style,
-         edit_acting, edit_seed, edit_segments, edit_cards, edit_captions]
+         edit_acting, edit_seed, edit_segments, edit_cards, edit_captions, edit_character, edit_face_bean]
 
 
 # ---------------------------------------------------------------- the check

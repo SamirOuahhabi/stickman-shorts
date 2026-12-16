@@ -5,7 +5,7 @@ A render engine for animated 3D toon stickman videos, packaged as a Claude Code 
 The engine executes what the file says. It has defaults for everything it decides by itself (shot planning, caption layout, acting), and each of them is a named parameter in the optional `style` block. What to write and how it should feel is up to whoever supplies the file.
 
 What a file can contain:
-- **On-screen cast**: 1 to 3 characters who talk, gesture and react.
+- **On-screen cast**: 1 to 6 characters who talk, gesture and react, in one of two designs (`style.character.design`: `classic` or `bean`).
 - **Narration, extras, cards, world changes** (v2): an off-screen narrator, a crowd of up to 30 extras that acts on cue (cheer, gather, scatter, ...), light changes from afternoon to dusk, and on-screen cards (stamp, banner, corner tag, counting number).
 - **Places and blocking** (v3): sets from the asset library, characters placed, walking, sitting and effects at cues.
 
@@ -40,7 +40,7 @@ Everything lives in one `episode.json` ([full reference](docs/CONFIG.md)). Edit 
 
 | what | options |
 |---|---|
-| Characters (1 to 3; 0 to 3 with a narrator) | `red-coat-bun` Red coat, cream trim, hair bun; `olive-bomber-cap` Olive bomber jacket, cream cap; `teal-hoodie` Teal hoodie, charcoal pants; `mustard-jacket-beanie` Mustard jacket, cream beanie; `navy-coat-scarf` Navy coat, sand scarf; `plum-hoodie-ponytail` Plum hoodie, ponytail; `white-tee-headband` White tee, red headband, green shorts; `charcoal-suit-glasses` Charcoal jacket, glasses; `coral-tee-beret` Coral tee, cream beret, skirt; `trench-glasses` Tan trench coat, glasses (10 presets in all) |
+| Characters (1 to 6; 0 to 6 with a narrator) | `red-coat-bun` Red coat, cream trim, hair bun; `olive-bomber-cap` Olive bomber jacket, cream cap; `teal-hoodie` Teal hoodie, charcoal pants; `mustard-jacket-beanie` Mustard jacket, cream beanie; `navy-coat-scarf` Navy coat, sand scarf; `plum-hoodie-ponytail` Plum hoodie, ponytail; `white-tee-headband` White tee, red headband, green shorts; `charcoal-suit-glasses` Charcoal jacket, glasses; `coral-tee-beret` Coral tee, cream beret, skirt; `trench-glasses` Tan trench coat, glasses (10 presets in all) |
 | Look overrides | top (`hoodie` `coat` `jacket` `tee`), bottom (`pants` `shorts` `skirt`), hat (`none` `cap` `beanie` `headband` `beret`), hair (`none` `bun` `ponytail`), scarf, glasses, colours, build, height, face size |
 | Format | `vertical` 1080x1920, `horizontal` 1920x1080, `square` 1080x1080 |
 | Time of day | `afternoon`, `golden`, `dusk`, `overcast` |
@@ -50,7 +50,7 @@ Everything lives in one `episode.json` ([full reference](docs/CONFIG.md)). Edit 
 | World beats (v2) | `{"world": {"time": "dusk"}}` crossfades the light and sky over a span of a line; street lamps glow at dusk |
 | Cards (v2) | `cards`: `stamp`, `banner`, `corner`, `counter`. Mux-only: editing cards never needs a re-render |
 | Beats: gestures | `raise_arm`, `point`, `shrug`, `hand_on_heart`, `cross_arms`, `wave`, `laugh`, `nod` |
-| Beats: faces and props | `face` (`brow`, `eyes`, `smile`); a landmark that grows or shrinks over a span of a line |
+| Beats: faces and props | `face` (`brow`, `eyes`, `smile`, plus gaze, per-side brows, lids and mouth shape on the `bean` design); a landmark that grows or shrinks over a span of a line |
 | Style (`style` block) | shot planner rules, caption font and margins, title card, card anchors, thumbnail frame, idle acting amounts, blink interval, ducking; defaults reproduce the built-in behaviour |
 | Shots | automatic (`wide`, `two`, `ots`, `cu`, `react`, `landmark`, `landmark_wide`, `outro`, and for v2 `crowd` and `overhead`, the model-town view) or your own list |
 | Caption styles | `pop`, `clean`, `karaoke` |

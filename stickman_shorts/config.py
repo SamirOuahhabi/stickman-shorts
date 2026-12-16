@@ -38,7 +38,9 @@ DEFAULT_LOOK = dict(top="hoodie", top_color="#d9503f", accent=None, bottom="pant
                     build=1.0, height=1.0, face_scale=1.45)
 LOOK_ENUMS = dict(top=("hoodie", "coat", "jacket", "tee"), bottom=("pants", "shorts", "skirt"),
                   hat=("none", "cap", "beanie", "headband", "beret"), hair=("none", "bun", "ponytail"))
-LOOK_COLORS = ("top_color", "accent", "bottom_color", "shoes", "hat_color")
+SKIN_TONES = ("#fbe9d2", "#f1d0ac", "#d9a879", "#b97c52", "#8d5a3b", "#5e3b28")  # the bean extras' skin colours (plan draws one per extra, from its own seeded stream)
+OPTIONAL_LOOK = ("hair_color", "skin_color")  # bean only, no default (not in DEFAULT_LOOK: a classic scene.json must not gain keys); null = the design's own
+LOOK_COLORS = ("top_color", "accent", "bottom_color", "shoes", "hat_color", *OPTIONAL_LOOK)
 LOOK_RANGES = dict(build=(0.85, 1.2), height=(0.9, 1.1), face_scale=(1.0, 1.8))
 DEFAULTS = dict(
     fps=24, seed=3, format="vertical", shots="auto",
@@ -58,14 +60,19 @@ STYLE_DEFAULTS = dict(
     thumb=dict(at=None),
     acting=dict(talk_arms=1.0, talk_body=1.0, listen_nod=1.0, blink_interval=[2.4, 5.0]),
     audio=dict(duck_threshold=0.03, duck_ratio=8, true_peak=-1.0),
+    character=dict(design="classic", extras_mute=0.5),
 )
+CHARACTER_DESIGNS = ("classic", "bean")
 BROLL_TYPES = ("crowd", "wide", "overhead", "two")
-STYLE_ENUMS = {("shots", "opener"): ("wide", "overhead", "two"), ("shots", "speaker_first"): ("ots", "cu"), ("captions", "title_case"): ("upper", "as-is")}
+STYLE_ENUMS = {("shots", "opener"): ("wide", "overhead", "two"), ("shots", "speaker_first"): ("ots", "cu"), ("captions", "title_case"): ("upper", "as-is"),
+               ("character", "design"): CHARACTER_DESIGNS}
 # (min, max or None, min is exclusive) of every numeric style parameter
 STYLE_RANGES = {("shots", "preroll"): (0, 2, False), ("shots", "react_cap"): (0, None, True), ("captions", "title_dur"): (0, None, False),
                 ("acting", "talk_arms"): (0, None, False), ("acting", "talk_body"): (0, None, False), ("acting", "listen_nod"): (0, None, False),
-                ("audio", "duck_threshold"): (0, 1, True), ("audio", "duck_ratio"): (1, 20, False), ("audio", "true_peak"): (-9, 0, False)}
-CAST_COLORS = ("#ffffff", "#ffe27a", "#9fe8ff")
+                ("audio", "duck_threshold"): (0, 1, True), ("audio", "duck_ratio"): (1, 20, False), ("audio", "true_peak"): (-9, 0, False),
+                ("character", "extras_mute"): (0, 1, False)}
+CAST_COLORS = ("#ffffff", "#ffe27a", "#9fe8ff", "#ffb3c7", "#b9f2a1", "#ffc48a")
+MAX_CAST = 6
 TOP_KEYS = ("title", "slug", "format", "fps", "seed", "world", "narrator", "cast", "lines", "beats", "cards", "shots", "shot_rules",
             "captions", "audio", "grade", "render", "blocking", "style", "segments", "engine", "assets", "output")
 SCHEMAS = (1, 2)  # schema 1 = no `engine` block; schema 2 = SPEC section 11
@@ -78,6 +85,9 @@ PROFILE_FIELDS = dict(width="int", height="int", fps="int", samples="int", dof="
 SHOT_NEEDS_ON = ("ots", "cu", "react")
 SHOT_NEEDS_TARGET = ("landmark", "landmark_wide")
 FACE_RANGES = dict(brow=(-1, 1), eyes=(0.6, 1.4), smile=(-1, 1))
+# face keys only the bean design has (the classic face ignores them: `validate` warns). l / r = the character's own left / right.
+BEAN_FACE_RANGES = dict(gaze_x=(-1, 1), gaze_y=(-1, 1), brow_l=(-1, 1), brow_r=(-1, 1), tilt_l=(-1, 1), tilt_r=(-1, 1), lid=(0, 1), lid_l=(0, 1), lid_r=(0, 1),
+                        mouth_open=(0, 1), mouth_round=(0, 1), mouth_smile=(-1, 1), mouth_skew=(-1, 1), shut=(0, 1), shut_l=(0, 1), shut_r=(0, 1), happy=(0, 1))
 BLOCK_KINDS = ("place", "walk", "pose", "effect")
 FOCUS_KINDS = ("town", "crowd", "landmark.left", "landmark.right")  # plus a cast id and set:<set id>[.<cam>]
 CUE_SYNTAXES = ("12.5", "line:3", "line:3+40%", "line:3+1.5s")  # seconds | before line 3 (style.shots.preroll) | % into the line | seconds into the line
@@ -218,6 +228,12 @@ def validate_style(st):
             elif (g, k) == ("acting", "blink_interval"):
                 if not (v is None or isinstance(v, list) and len(v) == 2 and all(_num(x) for x in v) and 0 < v[0] <= v[1]):
                     add(f"{g}.{k}", "must be [min, max] seconds between blinks (0 < min <= max), or null for no blinking")
+            elif (g, k) == ("character", "design"):
+                enum(g, k, STYLE_ENUMS[g, k])
+            elif (g, k) == ("character", "extras_mute"):
+                lo, hi, _ = STYLE_RANGES[g, k]
+                if not (_num(v) and lo <= v <= hi):
+                    add(f"{g}.{k}", f"must be a number from {lo} to {hi} (0 = the extras keep their colours)")
             elif (g, k) == ("audio", "duck_threshold"):
                 num(g, k, *STYLE_RANGES[g, k])
             elif (g, k) == ("audio", "duck_ratio"):
@@ -344,7 +360,22 @@ def _profile_errs(raw, profs):
 def warnings(raw):
     """Non-fatal findings for `stickman validate` ('field.path: message' strings): things that work but weaken the contract."""
     out = []
-    if not isinstance(raw, dict) or schema_of(raw) != 2:
+    if not isinstance(raw, dict):
+        return out
+    st = raw.get("style") if isinstance(raw.get("style"), dict) else {}
+    ch = st.get("character")
+    if (ch.get("design", "classic") if isinstance(ch, dict) else "classic") == "classic":
+        for i, b in enumerate(raw.get("beats") if isinstance(raw.get("beats"), list) else []):
+            for k in (b.get("face") if isinstance(b, dict) and isinstance(b.get("face"), dict) else {}):
+                if k in BEAN_FACE_RANGES:
+                    out.append(f"beats[{i}].face.{k}: ignored by the classic design -> set style.character.design to bean to use it (stickman set <dir> style.character.design=bean)")
+        casts = raw.get("cast") if isinstance(raw.get("cast"), dict) else {}
+        for cid, c in casts.items():
+            lk = c.get("look") if isinstance(c, dict) and isinstance(c.get("look"), dict) else {}
+            for k in OPTIONAL_LOOK:
+                if lk.get(k) is not None:
+                    out.append(f"cast.{cid}.look.{k}: ignored by the classic design -> set style.character.design to bean to use it (stickman set <dir> style.character.design=bean)")
+    if schema_of(raw) != 2:
         return out
     pins = raw.get("assets") if isinstance(raw.get("assets"), dict) else {}
     w = raw.get("world") if isinstance(raw.get("world"), dict) else {}
@@ -556,8 +587,8 @@ def validate(raw):
     cast = raw.get("cast", {} if has_nar else None)
     ids = []
     lo = 0 if has_nar else 1
-    if not isinstance(cast, dict) or not lo <= len(cast) <= 3:
-        add("cast", f"required object with {lo} to 3 characters" + ("" if has_nar else " (0 is allowed when a narrator is set)"))
+    if not isinstance(cast, dict) or not lo <= len(cast) <= MAX_CAST:
+        add("cast", f"required object with {lo} to {MAX_CAST} characters" + ("" if has_nar else " (0 is allowed when a narrator is set)"))
     else:
         ids = list(cast)
         for cid in cast:
@@ -583,12 +614,12 @@ def validate(raw):
                 add(f"{p}.look", "must be an object")
                 look = {}
             for k, v in look.items():
-                if k not in DEFAULT_LOOK:
-                    add(f"{p}.look.{k}", f"unknown field (valid: {', '.join(DEFAULT_LOOK)})")
+                if k not in DEFAULT_LOOK and k not in OPTIONAL_LOOK:
+                    add(f"{p}.look.{k}", f"unknown field (valid: {', '.join([*DEFAULT_LOOK, *OPTIONAL_LOOK])})")
                 elif k in LOOK_ENUMS and v not in LOOK_ENUMS[k]:
                     add(f"{p}.look.{k}", f"must be one of {', '.join(LOOK_ENUMS[k])}")
-                elif (k in LOOK_COLORS or k == "scarf") and not (isinstance(v, str) and HEX.match(v)) and not (k in ("scarf", "accent") and v is None):
-                    add(f"{p}.look.{k}", "must be #rrggbb" + (" or null" if k in ("scarf", "accent") else ""))
+                elif (k in LOOK_COLORS or k == "scarf") and not (isinstance(v, str) and HEX.match(v)) and not (k in ("scarf", "accent", *OPTIONAL_LOOK) and v is None):
+                    add(f"{p}.look.{k}", "must be #rrggbb" + (" or null" if k in ("scarf", "accent", *OPTIONAL_LOOK) else ""))
                 elif k == "glasses" and not isinstance(v, bool):
                     add(f"{p}.look.{k}", "must be true or false")
                 elif k in LOOK_RANGES and not (_num(v) and LOOK_RANGES[k][0] <= v <= LOOK_RANGES[k][1]):
@@ -700,9 +731,9 @@ def validate(raw):
             add(f"{p}.gesture", f"must be one of {', '.join(GESTURES)}")
         if acts[0] == "face":
             f = b["face"]
-            rng = FACE_RANGES
+            rng = {**FACE_RANGES, **BEAN_FACE_RANGES}
             if not isinstance(f, dict) or not f:
-                add(f"{p}.face", "must be an object with brow, eyes and/or smile")
+                add(f"{p}.face", "must be an object with brow, eyes, smile and/or the bean keys (" + ", ".join(BEAN_FACE_RANGES) + ")")
             else:
                 for k, v in f.items():
                     if k not in rng or not (_num(v) and rng[k][0] <= v <= rng[k][1]):
@@ -1094,7 +1125,7 @@ def resolve(root, raw=None):
     c["schema"], c["assets"] = schema, raw.get("assets", {})
     c["style"] = _deep_merge(_deep_merge(STYLE_DEFAULTS, SCHEMA2_STYLE if schema == 2 else {}), raw.get("style", {}))
     cast_raw = raw.get("cast", {})
-    c["captions"]["colors"] = {cid: (raw.get("captions", {}).get("colors", {}).get(cid) or CAST_COLORS[i % 3])
+    c["captions"]["colors"] = {cid: (raw.get("captions", {}).get("colors", {}).get(cid) or CAST_COLORS[i % len(CAST_COLORS)])
                                for i, cid in enumerate(cast_raw)}
     nar = raw.get("narrator")
     c["narrator"] = dict(name=nar.get("name", "Narrator"), voice=nar.get("voice")) if nar is not None else None
