@@ -1,0 +1,735 @@
+{
+  "title": "How a queue works",
+  "slug": "queue",
+  "format": "vertical",
+  "fps": 24,
+  "cast": {
+    "ann": {
+      "name": "Ann",
+      "preset": "teal-hoodie"
+    },
+    "bob": {
+      "name": "Bob",
+      "preset": "olive-bomber-cap"
+    }
+  },
+  "lines": [
+    {
+      "who": "ann",
+      "text": "A queue serves people in the order they arrive."
+    },
+    {
+      "who": "bob",
+      "text": "The first person in line is served first."
+    },
+    {
+      "who": "ann",
+      "text": "New arrivals join at the back."
+    },
+    {
+      "who": "bob",
+      "text": "That rule is called first in, first out."
+    },
+    {
+      "who": "ann",
+      "text": "Each step is predictable, and the wait is fair."
+    }
+  ],
+  "blocking": [
+    {
+      "at": 0,
+      "place": {
+        "ann": "street.left",
+        "bob": "street.centre"
+      }
+    },
+    {
+      "at": "line:3",
+      "walk": {
+        "ann": "street.right"
+      },
+      "dur": 3
+    }
+  ],
+  "segments": [
+    {
+      "id": "s1",
+      "at": 0
+    },
+    {
+      "id": "s2",
+      "at": "line:3"
+    }
+  ],
+  "style": {
+    "graphics": {
+      "colors": {
+        "accent": "#c2410c",
+        "board": "#0f172a"
+      },
+      "sizes": {
+        "title": 80
+      },
+      "shadow": true
+    }
+  },
+  "graphics": [
+    {
+      "id": "title",
+      "type": "title",
+      "text": "How a queue works",
+      "sub": "first in, first out",
+      "at": 0.3,
+      "until": "line:1+1.8s",
+      "anchor": {
+        "grid": "upper_third"
+      },
+      "in": {
+        "verb": "scale",
+        "dur": 0.5,
+        "ease": "out_back"
+      },
+      "out": {
+        "verb": "fade",
+        "dur": 0.4
+      },
+      "emphasize": [
+        {
+          "at": 1.2,
+          "effect": "underline",
+          "dur": 0.6,
+          "hold": true
+        }
+      ]
+    },
+    {
+      "id": "chapter",
+      "type": "chapter",
+      "number": "01",
+      "text": "The line",
+      "sub": "who is served next",
+      "at": "line:2",
+      "until": "line:2+2s",
+      "anchor": {
+        "grid": "top"
+      },
+      "in": {
+        "verb": "draw_on",
+        "dur": 0.6
+      },
+      "out": {
+        "verb": "cut"
+      }
+    },
+    {
+      "id": "name",
+      "type": "label",
+      "text": "Ann",
+      "at": "line:2+0.2s",
+      "until": "line:3+2s",
+      "anchor": {
+        "cast": "ann",
+        "part": "head",
+        "dy": -3
+      },
+      "in": {
+        "verb": "type_on",
+        "dur": 0.4
+      },
+      "out": {
+        "verb": "fade",
+        "dur": 0.3
+      },
+      "emphasize": [
+        {
+          "at": "line:2+1s",
+          "effect": "pulse",
+          "dur": 0.5
+        }
+      ]
+    },
+    {
+      "id": "lower",
+      "type": "lower_third",
+      "text": "Bob, next in line",
+      "sub": "waiting his turn",
+      "at": "line:2+0.3s",
+      "until": "line:3",
+      "anchor": {
+        "grid": "left",
+        "y": 12
+      },
+      "in": {
+        "verb": "fade",
+        "dur": 0.4
+      },
+      "out": {
+        "verb": "fade",
+        "dur": 0.3
+      },
+      "move": [
+        {
+          "at": "line:2+1.2s",
+          "to": {
+            "grid": "left",
+            "y": 26
+          },
+          "dur": 0.4,
+          "ease": "in_out_quad"
+        }
+      ]
+    },
+    {
+      "id": "front",
+      "type": "callout",
+      "text": "Front of the line",
+      "target": {
+        "cast": "bob",
+        "part": "head"
+      },
+      "at": "line:2+0.1s",
+      "until": "line:3",
+      "anchor": {
+        "grid": "right",
+        "y": -20
+      },
+      "in": {
+        "verb": "fade",
+        "dur": 0.4
+      },
+      "out": {
+        "verb": "fade",
+        "dur": 0.3
+      },
+      "emphasize": [
+        {
+          "at": "line:2+1.2s",
+          "effect": "color",
+          "dur": 0.6
+        }
+      ]
+    },
+    {
+      "id": "point",
+      "type": "arrow",
+      "from": {
+        "grid": "center",
+        "y": 12
+      },
+      "to": {
+        "cast": "ann",
+        "part": "hand_right"
+      },
+      "at": "line:3",
+      "until": "line:3+2s",
+      "in": {
+        "verb": "draw_on",
+        "dur": 0.5
+      },
+      "out": {
+        "verb": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "rule",
+      "type": "line",
+      "from": {
+        "grid": "top_left",
+        "y": 6
+      },
+      "to": {
+        "grid": "top_right",
+        "y": 6
+      },
+      "at": "line:3+0.5s",
+      "until": "line:3+2s",
+      "in": {
+        "verb": "draw_on",
+        "dur": 0.6
+      },
+      "out": {
+        "verb": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "frame",
+      "type": "box",
+      "text": "the queue",
+      "size": {
+        "w": 70,
+        "h": 10
+      },
+      "at": "line:3+0.3s",
+      "until": "line:4",
+      "anchor": {
+        "grid": "center",
+        "y": -12
+      },
+      "in": {
+        "verb": "draw_on",
+        "dur": 0.6
+      },
+      "out": {
+        "verb": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "ring",
+      "type": "circle",
+      "size": {
+        "w": 30
+      },
+      "at": "line:3+0.3s",
+      "until": "line:4",
+      "anchor": {
+        "cast": "ann",
+        "part": "head"
+      },
+      "in": {
+        "verb": "scale",
+        "dur": 0.4
+      },
+      "out": {
+        "verb": "scale",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "brace",
+      "type": "bracket",
+      "from": {
+        "grid": "top_left",
+        "y": 30
+      },
+      "to": {
+        "grid": "top_left",
+        "y": 50
+      },
+      "text": "back",
+      "side": "left",
+      "at": "line:3+0.4s",
+      "until": "line:4",
+      "in": {
+        "verb": "draw_on",
+        "dur": 0.5
+      },
+      "out": {
+        "verb": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "rule_text",
+      "type": "highlight",
+      "text": "first in, first out",
+      "at": "line:4",
+      "until": "line:4+2.2s",
+      "anchor": {
+        "grid": "center",
+        "y": -20
+      },
+      "in": {
+        "verb": "draw_on",
+        "dur": 0.7
+      },
+      "out": {
+        "verb": "fade",
+        "dur": 0.3
+      },
+      "emphasize": [
+        {
+          "at": "line:4+1s",
+          "effect": "underline",
+          "dur": 0.5
+        }
+      ]
+    },
+    {
+      "id": "ticket",
+      "type": "image",
+      "src": "queue.png",
+      "licence": "CC0 (generated for this test)",
+      "alt": "gradient",
+      "size": {
+        "w": 30
+      },
+      "at": "line:4+0.2s",
+      "until": "line:4+2s",
+      "anchor": {
+        "grid": "top_right",
+        "y": 4
+      },
+      "in": {
+        "verb": "fade",
+        "dur": 0.4
+      },
+      "out": {
+        "verb": "fade",
+        "dur": 0.3
+      },
+      "transform": [
+        {
+          "at": "line:4+1s",
+          "dur": 0.4,
+          "scale": 1.15,
+          "rotate": 4
+        }
+      ]
+    },
+    {
+      "id": "served",
+      "type": "counter",
+      "text": "people served",
+      "count": {
+        "from": 0,
+        "to": 1250,
+        "dur": 1.5,
+        "format": {
+          "thousands": ",",
+          "suffix": ""
+        }
+      },
+      "at": "line:4+0.3s",
+      "until": "line:5+1s",
+      "anchor": {
+        "grid": "right",
+        "y": 6
+      },
+      "in": {
+        "verb": "fade",
+        "dur": 0.3
+      },
+      "out": {
+        "verb": "fade",
+        "dur": 0.3
+      },
+      "steps": [
+        {
+          "at": "line:4+2s",
+          "dur": 0.5,
+          "value": 1500
+        }
+      ]
+    },
+    {
+      "id": "bars",
+      "type": "bar_chart",
+      "data": [
+        {
+          "label": "Mon",
+          "value": 12
+        },
+        {
+          "label": "Tue",
+          "value": 18
+        },
+        {
+          "label": "Wed",
+          "value": 9
+        },
+        {
+          "label": "Thu",
+          "value": 21
+        }
+      ],
+      "format": {
+        "decimals": 0,
+        "suffix": " min"
+      },
+      "size": {
+        "w": 84,
+        "h": 24
+      },
+      "at": "line:5",
+      "until": "line:5+1.7s",
+      "anchor": {
+        "grid": "top",
+        "y": 14
+      },
+      "steps": [
+        {
+          "at": "line:5+0.2s",
+          "dur": 0.25
+        },
+        {
+          "at": "line:5+0.4s",
+          "dur": 0.25
+        },
+        {
+          "at": "line:5+0.6s",
+          "dur": 0.25
+        },
+        {
+          "at": "line:5+0.8s",
+          "dur": 0.25
+        }
+      ],
+      "out": {
+        "verb": "fade",
+        "dur": 0.3
+      },
+      "emphasize": [
+        {
+          "at": "line:5+1.3s",
+          "effect": "color",
+          "item": 3,
+          "dur": 0.3,
+          "hold": true
+        }
+      ]
+    },
+    {
+      "id": "trend",
+      "type": "line_chart",
+      "data": [
+        {
+          "label": "9",
+          "value": 3
+        },
+        {
+          "label": "10",
+          "value": 7
+        },
+        {
+          "label": "11",
+          "value": 5
+        },
+        {
+          "label": "12",
+          "value": 11
+        },
+        {
+          "label": "13",
+          "value": 8
+        }
+      ],
+      "size": {
+        "w": 84,
+        "h": 22
+      },
+      "at": "line:5+0.2s",
+      "until": "line:5+1.7s",
+      "anchor": {
+        "grid": "top",
+        "y": 38
+      },
+      "in": {
+        "verb": "draw_on",
+        "dur": 1.2
+      },
+      "out": {
+        "verb": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "flow",
+      "type": "diagram",
+      "nodes": [
+        {
+          "id": "a",
+          "text": "Arrive"
+        },
+        {
+          "id": "b",
+          "text": "Wait"
+        },
+        {
+          "id": "c",
+          "text": "Served"
+        }
+      ],
+      "edges": [
+        {
+          "from": "a",
+          "to": "b"
+        },
+        {
+          "from": "b",
+          "to": "c",
+          "text": "in order"
+        }
+      ],
+      "layout": "row",
+      "size": {
+        "w": 90,
+        "h": 12
+      },
+      "at": "line:5+0.1s",
+      "until": "line:5+1.7s",
+      "anchor": {
+        "grid": "top"
+      },
+      "steps": [
+        {
+          "at": "line:5+0.2s",
+          "dur": 0.25
+        },
+        {
+          "at": "line:5+0.5s",
+          "dur": 0.25
+        },
+        {
+          "at": "line:5+0.8s",
+          "dur": 0.25
+        }
+      ],
+      "out": {
+        "verb": "fade",
+        "dur": 0.3
+      },
+      "emphasize": [
+        {
+          "at": "line:5+1.3s",
+          "effect": "pulse",
+          "item": 2,
+          "dur": 0.3
+        }
+      ]
+    },
+    {
+      "id": "cycle",
+      "type": "diagram",
+      "nodes": [
+        {
+          "id": "a",
+          "text": "Join"
+        },
+        {
+          "id": "b",
+          "text": "Wait"
+        },
+        {
+          "id": "c",
+          "text": "Serve"
+        },
+        {
+          "id": "d",
+          "text": "Leave"
+        }
+      ],
+      "edges": [
+        {
+          "from": "a",
+          "to": "b"
+        },
+        {
+          "from": "b",
+          "to": "c"
+        },
+        {
+          "from": "c",
+          "to": "d"
+        },
+        {
+          "from": "d",
+          "to": "a"
+        }
+      ],
+      "layout": "ring",
+      "size": {
+        "w": 70,
+        "h": 16
+      },
+      "at": "line:4+0.2s",
+      "until": "line:4+2s",
+      "anchor": {
+        "grid": "center",
+        "y": 10
+      },
+      "reveal": "sequence",
+      "in": {
+        "verb": "fade",
+        "dur": 1.2
+      },
+      "out": {
+        "verb": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "history",
+      "type": "timeline",
+      "events": [
+        {
+          "label": "Join",
+          "pos": 0
+        },
+        {
+          "label": "Wait",
+          "pos": 6,
+          "text": "6 min"
+        },
+        {
+          "label": "Served",
+          "pos": 10
+        }
+      ],
+      "size": {
+        "w": 88,
+        "h": 18
+      },
+      "at": "line:5+1.8s",
+      "until": "line:5+3s",
+      "anchor": {
+        "grid": "top",
+        "y": 38
+      },
+      "steps": [
+        {
+          "at": "line:5+1.9s",
+          "dur": 0.2
+        },
+        {
+          "at": "line:5+2.1s",
+          "dur": 0.2
+        },
+        {
+          "at": "line:5+2.3s",
+          "dur": 0.2
+        }
+      ],
+      "out": {
+        "verb": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "recap",
+      "type": "title",
+      "text": "Recap",
+      "sub": "the first one in is the first one out",
+      "mode": "board",
+      "at": "line:5+2.8s",
+      "until": "line:5+4.2s",
+      "anchor": {
+        "grid": "center"
+      },
+      "in": {
+        "verb": "fade",
+        "dur": 0.25
+      },
+      "out": {
+        "verb": "fade",
+        "dur": 0.25
+      },
+      "style": {
+        "colors": {
+          "ink": "#ffffff",
+          "paper": "#0f172a",
+          "accent": "#fbbf24",
+          "muted": "#cbd5e1"
+        }
+      }
+    }
+  ],
+  "captions": {
+    "title": false
+  },
+  "audio": {
+    "tail": 3.0
+  }
+}

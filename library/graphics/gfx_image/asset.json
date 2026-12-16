@@ -1,0 +1,10 @@
+{
+  "id": "gfx_image",
+  "kind": "graphic",
+  "element": "image",
+  "version": 1,
+  "label": "Image: a picture file from the episode folder or the library, fitted into its box",
+  "tags": ["image"],
+  "licence": "MIT (part of stickman-shorts)",
+  "params": {}
+}

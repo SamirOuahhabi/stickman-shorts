@@ -1,0 +1,10 @@
+{
+  "id": "gfx_timeline",
+  "kind": "graphic",
+  "element": "timeline",
+  "version": 1,
+  "label": "Timeline: events as dots along a horizontal axis with labels alternating above and below, revealed in steps",
+  "tags": ["timeline", "plate"],
+  "licence": "MIT (part of stickman-shorts)",
+  "params": {}
+}

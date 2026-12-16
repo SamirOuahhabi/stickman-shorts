@@ -1,0 +1,265 @@
+{
+  "title": "How a queue works (sample)",
+  "slug": "queue_sample",
+  "format": "vertical",
+  "fps": 24,
+  "cast": {
+    "ann": {
+      "name": "Ann",
+      "preset": "teal-hoodie"
+    },
+    "bob": {
+      "name": "Bob",
+      "preset": "olive-bomber-cap"
+    }
+  },
+  "lines": [
+    {
+      "who": "ann",
+      "text": "A queue serves people in the order they arrive."
+    },
+    {
+      "who": "bob",
+      "text": "The first person in line is served first."
+    },
+    {
+      "who": "ann",
+      "text": "New arrivals join at the back."
+    },
+    {
+      "who": "bob",
+      "text": "That rule is called first in, first out."
+    },
+    {
+      "who": "ann",
+      "text": "Each step is predictable, and the wait is fair."
+    }
+  ],
+  "blocking": [
+    {
+      "at": 0,
+      "place": {
+        "ann": "street.left",
+        "bob": "street.centre"
+      }
+    },
+    {
+      "at": "line:3",
+      "walk": {
+        "ann": "street.right"
+      },
+      "dur": 3
+    }
+  ],
+  "segments": [
+    {
+      "id": "s1",
+      "at": 0
+    },
+    {
+      "id": "s2",
+      "at": "line:3"
+    }
+  ],
+  "style": {
+    "graphics": {
+      "colors": {
+        "accent": "#c2410c",
+        "board": "#0f172a"
+      },
+      "sizes": {
+        "title": 80
+      },
+      "shadow": true
+    }
+  },
+  "graphics": [
+    {
+      "id": "title",
+      "type": "title",
+      "text": "How a queue works",
+      "sub": "first in, first out",
+      "at": 0.3,
+      "until": "line:1+1.5s",
+      "anchor": {
+        "grid": "upper_third"
+      },
+      "in": {
+        "verb": "scale",
+        "dur": 0.5,
+        "ease": "out_back"
+      },
+      "out": {
+        "verb": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "name",
+      "type": "label",
+      "text": "Ann",
+      "at": "line:2+0.2s",
+      "until": "line:3+1s",
+      "anchor": {
+        "cast": "ann",
+        "part": "head",
+        "dy": -7
+      },
+      "in": {
+        "verb": "type_on",
+        "dur": 0.4
+      },
+      "out": {
+        "verb": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "waits",
+      "type": "bar_chart",
+      "data": [
+        {
+          "label": "Mon",
+          "value": 12
+        },
+        {
+          "label": "Tue",
+          "value": 18
+        },
+        {
+          "label": "Wed",
+          "value": 9
+        },
+        {
+          "label": "Thu",
+          "value": 21
+        }
+      ],
+      "format": {
+        "suffix": " min"
+      },
+      "size": {
+        "w": 84,
+        "h": 20
+      },
+      "at": "line:3+0.6s",
+      "until": "line:4+1.2s",
+      "anchor": {
+        "grid": "bottom"
+      },
+      "steps": [
+        {
+          "at": "line:3+0.9s"
+        },
+        {
+          "at": "line:3+1.3s"
+        },
+        {
+          "at": "line:3+1.7s"
+        },
+        {
+          "at": "line:3+2.1s"
+        }
+      ],
+      "in": {
+        "verb": "fade",
+        "dur": 0.3
+      },
+      "out": {
+        "verb": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "flow",
+      "type": "diagram",
+      "nodes": [
+        {
+          "id": "a",
+          "text": "Arrive"
+        },
+        {
+          "id": "b",
+          "text": "Wait"
+        },
+        {
+          "id": "c",
+          "text": "Served"
+        }
+      ],
+      "edges": [
+        {
+          "from": "a",
+          "to": "b"
+        },
+        {
+          "from": "b",
+          "to": "c"
+        }
+      ],
+      "layout": "row",
+      "size": {
+        "w": 88,
+        "h": 16
+      },
+      "at": "line:4+1.4s",
+      "until": "line:5+2s",
+      "anchor": {
+        "grid": "bottom"
+      },
+      "steps": [
+        {
+          "at": "line:4+1.7s"
+        },
+        {
+          "at": "line:5"
+        },
+        {
+          "at": "line:5+0.5s"
+        }
+      ],
+      "in": {
+        "verb": "fade",
+        "dur": 0.3
+      },
+      "out": {
+        "verb": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "recap",
+      "type": "title",
+      "text": "Recap",
+      "sub": "the first one in is the first one out",
+      "mode": "board",
+      "at": "line:5+2.4s",
+      "until": "line:5+4.2s",
+      "anchor": {
+        "grid": "center"
+      },
+      "in": {
+        "verb": "fade",
+        "dur": 0.25
+      },
+      "out": {
+        "verb": "fade",
+        "dur": 0.3
+      },
+      "style": {
+        "colors": {
+          "ink": "#ffffff",
+          "paper": "#0f172a",
+          "accent": "#fbbf24",
+          "muted": "#cbd5e1"
+        }
+      }
+    }
+  ],
+  "captions": {
+    "title": false
+  },
+  "audio": {
+    "tail": 3.0
+  }
+}

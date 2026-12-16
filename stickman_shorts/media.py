@@ -120,7 +120,8 @@ def strip(cfg, a, b, every=None):
     return cfg["paths"]["build"] / name
 
 
-def mux(cfg, tl, draft=False, keys=None, report=True, frames="frames"):
+def mux(cfg, tl, draft=False, keys=None, report=True, frames="frames", layer=None, captions_on_top=True):
+    """`layer`: the graphics layer's concat list (path relative to build/, SPEC 13.7); it is overlaid after the grade and under the captions (above them when not `captions_on_top`)"""
     p = cfg["paths"]
     gap = missing_frames(cfg, tl["frames"])
     if gap:
@@ -138,14 +139,19 @@ def mux(cfg, tl, draft=False, keys=None, report=True, frames="frames"):
         vf.append(f"eq={grade['eq']}")
     if grade["grain"]:
         vf.append(f"noise=alls={grade['grain']}:allf=t")
-    vf.append("ass=captions.ass")  # relative: ffmpeg runs inside build/, so no path escaping is needed
+    ass = "ass=captions.ass"  # relative: ffmpeg runs inside build/, so no path escaping is needed
+    if not layer:
+        vf.append(ass)
     dur = tl["frames"] / tl["fps"]
     measured = audio.measure_loudness(cfg, dur)
-    ains, chains = audio.mix_args(cfg, dur, base=1, measured=measured)
+    ains, chains = audio.mix_args(cfg, dur, base=2 if layer else 1, measured=measured)
+    if layer:  # the graphics layer is input 1: the picture chain moves into the filter graph (grade, layer, captions)
+        from .gfx_render import video_graph
+        chains = [*chains, video_graph(vf, ass, captions_on_top)]
     p["out"].mkdir(parents=True, exist_ok=True)
     mp4 = p["out"] / f"{cfg['slug']}_draft.mp4" if draft else p["mp4"]
-    ffmpeg(["-framerate", str(tl["fps"]), "-start_number", "0", "-i", f"{frames}/f_%04d.png", *ains,
-            "-filter_complex", ";".join(chains), "-vf", ",".join(vf), "-map", "0:v", "-map", "[aout]",
+    ffmpeg(["-framerate", str(tl["fps"]), "-start_number", "0", "-i", f"{frames}/f_%04d.png", *(["-f", "concat", "-safe", "0", "-i", layer] if layer else []), *ains,
+            "-filter_complex", ";".join(chains), *([] if layer else ["-vf", ",".join(vf)]), "-map", "[vout]" if layer else "0:v", "-map", "[aout]",
             "-c:v", "libx264", "-crf", "21", "-preset", "slow", "-tune", "animation", "-pix_fmt", "yuv420p",
             "-movflags", "+faststart", "-c:a", "aac", "-b:a", "192k", "-t", f"{dur:.3f}", str(mp4)], cwd=p["build"])
     r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=duration", "-of", "csv=p=0", str(mp4)],

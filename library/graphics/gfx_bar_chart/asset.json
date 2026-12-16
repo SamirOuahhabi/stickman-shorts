@@ -1,0 +1,10 @@
+{
+  "id": "gfx_bar_chart",
+  "kind": "graphic",
+  "element": "bar_chart",
+  "version": 1,
+  "label": "Bar chart: bars on a baseline with category labels and value labels, built one by one or together",
+  "tags": ["chart", "plate"],
+  "licence": "MIT (part of stickman-shorts)",
+  "params": {}
+}

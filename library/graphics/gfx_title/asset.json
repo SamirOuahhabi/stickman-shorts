@@ -1,0 +1,14 @@
+{
+  "id": "gfx_title",
+  "kind": "graphic",
+  "element": "title",
+  "version": 1,
+  "label": "Title: a headline with an optional sub line, on a plate",
+  "tags": ["text", "plate"],
+  "licence": "MIT (part of stickman-shorts)",
+  "params": {
+    "pad": { "type": "float", "default": 0.5, "min": 0, "max": 2, "doc": "plate padding, as a share of the title size" },
+    "align": { "type": "enum", "values": ["center", "left"], "default": "center", "doc": "text alignment inside the plate" },
+    "uppercase": { "type": "bool", "default": false, "doc": "set the headline in capitals" }
+  }
+}

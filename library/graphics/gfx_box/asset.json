@@ -1,0 +1,12 @@
+{
+  "id": "gfx_box",
+  "kind": "graphic",
+  "element": "box",
+  "version": 1,
+  "label": "Box: a rounded outline around a region, with optional text inside, outline drawn on",
+  "tags": ["vector", "text"],
+  "licence": "MIT (part of stickman-shorts)",
+  "params": {
+    "fill": { "type": "float", "default": 0, "min": 0, "max": 1, "doc": "share of the paper colour filling the box (0 = outline only)" }
+  }
+}

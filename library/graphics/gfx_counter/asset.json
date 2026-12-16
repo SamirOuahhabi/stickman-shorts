@@ -1,0 +1,12 @@
+{
+  "id": "gfx_counter",
+  "kind": "graphic",
+  "element": "counter",
+  "version": 1,
+  "label": "Counter: a number that counts between values with a format, and an optional caption, on a plate",
+  "tags": ["number", "plate"],
+  "licence": "MIT (part of stickman-shorts)",
+  "params": {
+    "pad": { "type": "float", "default": 0.5, "min": 0, "max": 2, "doc": "plate padding, as a share of the number size" }
+  }
+}

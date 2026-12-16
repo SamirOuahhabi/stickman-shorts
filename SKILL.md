@@ -101,6 +101,16 @@ Blocking pitfalls (mechanics):
 - A `walk` stays inside one set (use `place` to change sets) and needs `dur` of at least distance / 1.8 m/s; the engine prints `WARN: blocking: ...` at render time otherwise.
 - Cast members start at `street.home`; `place` them (or `null` to hide them) before the first set shot that should not show the street.
 
+## 6b. Graphics (optional block)
+
+Field rules: `docs/CONFIG.md` (graphics). Template authoring: `docs/LIBRARY.md`. Needs Chrome or Chromium (`STICKMAN_CHROME=/path` or `style.graphics.browser` if it is not on PATH); Linux and macOS.
+
+- Top-level `graphics` list: `id`, `type`, `at`, `until`, `anchor` (grid cell or `{cast, part}` / `{prop}`), `mode` (`overlay`, `board`), `in`/`out` verbs (`cut`, `fade`, `scale`, `draw_on`, `type_on`), `steps`, `emphasize`, `move`, `transform`, `style`. Types: `stickman caps --json` (`graphics`).
+- `style.graphics`: tokens (font, colors, sizes, stroke, radius, shadow, plate, ease, durations, safe_area, offscreen, captions_on_top).
+- `stickman graphics <dir> [--draft]`: layer, `build/graphics_states.json`, `build/graphics_report.json`, contact sheets `build/graphics_sheet.png` and `build/graphics_sheet_phone.png`. Look at the sheets and the report.
+- Item fields also: `plate` (`true`, `false`, `"auto"`); style tokens `plate_contrast`, `shadow`; highlight param `strength`. The report has `contrast`, `item_overlaps`, `caption_overlap`, `text_inside_safe_area`, `strokes_inside_safe_area`; render prints a warning for contrast below 3.0.
+- `stickman render` and `mux` build the layer; a graphics-only edit re-renders no 3D frame.
+
 ## 7. When something breaks
 
 - Read the CLI's last lines: every error ends with the fix command.

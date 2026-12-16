@@ -68,7 +68,7 @@ STYLE_RANGES = {("shots", "preroll"): (0, 2, False), ("shots", "react_cap"): (0,
                 ("audio", "duck_threshold"): (0, 1, True), ("audio", "duck_ratio"): (1, 20, False), ("audio", "true_peak"): (-9, 0, False)}
 CAST_COLORS = ("#ffffff", "#ffe27a", "#9fe8ff")
 TOP_KEYS = ("title", "slug", "format", "fps", "seed", "world", "narrator", "cast", "lines", "beats", "cards", "shots", "shot_rules",
-            "captions", "audio", "grade", "render", "blocking", "style", "segments", "engine", "assets", "output")
+            "captions", "audio", "grade", "render", "blocking", "style", "segments", "engine", "assets", "output", "graphics")
 SCHEMAS = (1, 2)  # schema 1 = no `engine` block; schema 2 = SPEC section 11
 SCHEMA2_KEYS = ("engine", "assets", "output")
 ENGINE_KEYS = ("schema", "requires", "seed")
@@ -161,6 +161,8 @@ def validate_style(st):
     errs = []
     add = lambda path, msg: errs.append(f"style.{path}: {msg}")
     for g, v in st.items():
+        if g == "graphics":  # the graphics tokens are checked by graphics.validate
+            continue
         if g not in STYLE_DEFAULTS:
             errs.append(f"style.{g}: unknown field (valid: {', '.join(STYLE_DEFAULTS)})")
         elif not isinstance(v, dict):
@@ -369,6 +371,9 @@ def _profile_errs(raw, profs):
 def warnings(raw):
     """Non-fatal findings for `stickman validate` ('field.path: message' strings): things that work but weaken the contract."""
     out = []
+    if isinstance(raw, dict) and raw.get("graphics"):
+        from . import graphics
+        out += graphics.browser_warning(raw)
     if not isinstance(raw, dict) or schema_of(raw) != 2:
         return out
     pins = raw.get("assets") if isinstance(raw.get("assets"), dict) else {}
@@ -881,6 +886,9 @@ def validate(raw):
             sh = raw["style"].get("shots") if isinstance(raw.get("style"), dict) else None
             pre = sh.get("preroll") if isinstance(sh, dict) else None
             errs += blocking_track(blk, ids, sets, idx, fake, 24, strict=not numeric, preroll=pre if _num(pre) else STYLE_DEFAULTS["shots"]["preroll"])[1]
+    if "graphics" in raw or isinstance(raw.get("style"), dict) and "graphics" in raw["style"]:  # SPEC 13: the graphics layer
+        from . import graphics
+        errs += graphics.validate(raw)
     return errs
 
 
@@ -1338,6 +1346,9 @@ def resolve(root, raw=None):
     root = Path(root).resolve()
     raw = load_raw(root) if raw is None else raw
     errs = validate(raw) or sound_file_errors(raw, root)
+    if not errs and (raw.get("graphics") or isinstance(raw.get("style"), dict) and "graphics" in raw["style"]):
+        from . import graphics
+        errs = graphics.file_errors(raw, root)  # the files the graphics name must exist (needs the folder)
     if errs:
         raise CliError("episode.json is invalid:\n  " + "\n  ".join(errs) +
                        f"\n-> fix with: stickman set {q(str(root))} <path>=<value>  (or edit {q(str(root / 'episode.json'))})")
@@ -1372,6 +1383,7 @@ def resolve(root, raw=None):
     idx = library.scan()[0] if ws else {}
     c["sets"] = [dict(id=sid, use=s["use"], params=library.resolve_params(idx[s["use"]]["meta"], s.get("params"))[0]) for sid, s in ws.items()]
     c["blocking"] = raw.get("blocking", [])
+    c["graphics"] = raw.get("graphics") or []
     cr = w.get("crowd", {})
     c["crowd"] = dict(count=cr.get("count", 0), spread=cr.get("spread", "street"), looks=cr.get("looks", "mixed"),
                       seed=cr.get("seed", c["seed"] + 1))

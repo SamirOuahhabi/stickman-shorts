@@ -1,0 +1,14 @@
+{
+  "id": "gfx_label",
+  "kind": "graphic",
+  "element": "label",
+  "version": 1,
+  "label": "Label: one short line of text on a plate",
+  "tags": ["text", "plate"],
+  "licence": "MIT (part of stickman-shorts)",
+  "params": {
+    "pad": { "type": "float", "default": 0.5, "min": 0, "max": 2, "doc": "plate padding, as a share of the text size" },
+    "align": { "type": "enum", "values": ["center", "left"], "default": "center", "doc": "text alignment when the label wraps" },
+    "uppercase": { "type": "bool", "default": false, "doc": "set the text in capitals" }
+  }
+}

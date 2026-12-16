@@ -29,8 +29,9 @@ def concat_list(segs, fps, names):
     return "\n".join(lines + [f"file '{names[-1]}'"]) + "\n"
 
 
-def assemble(cfg, tl, segs, names, out, ids=False):
-    """stills (names, relative to build/) -> mp4 with the full audio mix, captions and cards exactly as mux builds them"""
+def assemble(cfg, tl, segs, names, out, ids=False, layer=None, captions_on_top=True):
+    """stills (names, relative to build/) -> mp4 with the full audio mix, captions and cards exactly as mux builds them. `layer`: the graphics layer's
+    concat list (relative to build/, at the animatic size), overlaid on the held stills so the graphics animate over them (SPEC 13.7)"""
     p, prof = cfg["paths"], cfg["profiles"]["animatic"]
     (p["build"] / "animatic.txt").write_text(concat_list(segs, tl["fps"], names), encoding="utf-8")
     ass = p["ass"].read_text(encoding="utf-8")
@@ -40,10 +41,13 @@ def assemble(cfg, tl, segs, names, out, ids=False):
         ass = head.rstrip("\n") + "\n" + sty + "\n\n[Events]\n" + rest.rstrip("\n") + "\n" + "\n".join(ev) + "\n"
     (p["build"] / "animatic.ass").write_text(ass, encoding="utf-8")
     dur = tl["frames"] / tl["fps"]
-    ains, chains = audio.mix_args(cfg, dur, base=1, measured=audio.measure_loudness(cfg, dur))
+    ains, chains = audio.mix_args(cfg, dur, base=2 if layer else 1, measured=audio.measure_loudness(cfg, dur))
+    if layer:
+        from .gfx_render import video_graph
+        chains = [*chains, video_graph([f"fps={prof['fps']}"], "ass=animatic.ass", captions_on_top)]
     p["out"].mkdir(parents=True, exist_ok=True)
-    ffmpeg(["-f", "concat", "-safe", "0", "-i", "animatic.txt", *ains, "-filter_complex", ";".join(chains),
-            "-vf", f"fps={prof['fps']},ass=animatic.ass", "-map", "0:v", "-map", "[aout]",
+    ffmpeg(["-f", "concat", "-safe", "0", "-i", "animatic.txt", *(["-f", "concat", "-safe", "0", "-i", layer] if layer else []), *ains, "-filter_complex", ";".join(chains),
+            *([] if layer else ["-vf", f"fps={prof['fps']},ass=animatic.ass"]), "-map", "[vout]" if layer else "0:v", "-map", "[aout]",
             "-c:v", "libx264", "-crf", "24", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
             "-c:a", "aac", "-b:a", "160k", "-t", f"{dur:.3f}", str(out)], cwd=p["build"])
     return out

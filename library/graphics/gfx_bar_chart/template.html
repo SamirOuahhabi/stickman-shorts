@@ -1,0 +1,12 @@
+<style>
+.gfx-bar-chart .axis { stroke: var(--ink); stroke-width: calc(var(--stroke) * 0.5); stroke-linecap: round; }
+.gfx-bar-chart .bar { position: absolute; background: var(--accent); border-radius: calc(var(--radius) * 0.4) calc(var(--radius) * 0.4) 0 0; transform-origin: 50% 100%; }
+.gfx-bar-chart .val { color: var(--ink); }
+.gfx-bar-chart .lab { color: var(--ink); }
+</style>
+<div class="gfx-bar-chart plate">
+  <svg class="v"><line class="axis" data-part="axis"></line></svg>
+  <div class="bar" data-proto="bar"></div>
+  <div class="t lab" data-proto="lab"></div>
+  <div class="t val" data-proto="val"></div>
+</div>

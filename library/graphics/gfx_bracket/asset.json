@@ -1,0 +1,10 @@
+{
+  "id": "gfx_bracket",
+  "kind": "graphic",
+  "element": "bracket",
+  "version": 1,
+  "label": "Bracket: a curly brace between two anchors with optional text beyond its tip, drawn on",
+  "tags": ["vector", "text"],
+  "licence": "MIT (part of stickman-shorts)",
+  "params": {}
+}

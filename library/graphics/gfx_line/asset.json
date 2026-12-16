@@ -1,0 +1,10 @@
+{
+  "id": "gfx_line",
+  "kind": "graphic",
+  "element": "line",
+  "version": 1,
+  "label": "Line: a stroked line between two anchors, drawn on",
+  "tags": ["vector"],
+  "licence": "MIT (part of stickman-shorts)",
+  "params": {}
+}

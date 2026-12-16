@@ -1,0 +1,14 @@
+{
+  "id": "gfx_lower_third",
+  "kind": "graphic",
+  "element": "lower_third",
+  "version": 1,
+  "label": "Lower third: a name or caption line with a sub line and an accent bar, on a plate",
+  "tags": ["text", "plate"],
+  "licence": "MIT (part of stickman-shorts)",
+  "params": {
+    "pad": { "type": "float", "default": 0.5, "min": 0, "max": 2, "doc": "plate padding, as a share of the text size" },
+    "align": { "type": "enum", "values": ["center", "left"], "default": "left", "doc": "text alignment inside the plate" },
+    "uppercase": { "type": "bool", "default": false, "doc": "set the main line in capitals" }
+  }
+}
