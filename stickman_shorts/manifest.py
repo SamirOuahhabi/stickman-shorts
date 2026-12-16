@@ -126,7 +126,7 @@ def build(cfg, scene, stage, frames="all"):
 def write(cfg, scene, stage, frames="all"):
     p = cfg["paths"]["build"] / "render_manifest.json"
     m = build(cfg, scene, stage, frames)
-    if cfg.get("graphics"):  # SPEC 13.9: only when the episode has graphics, so other manifests are unchanged
+    if cfg.get("graphics"):  # SPEC 13.5: only when the episode has graphics, so other manifests are unchanged
         from . import gfx_render
         m["graphics"] = gfx_render.manifest_block(cfg, scene)
     p.write_text(json.dumps(m, indent=2) + "\n", encoding="utf-8")

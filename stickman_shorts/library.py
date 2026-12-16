@@ -178,7 +178,7 @@ def resolve_params(meta, given):
 
 def listed(info, key, params=None):
     """marks, cams or parts ("marks"|"cams"|"parts") of a library asset `info` (a scan entry, or {}) that exist for the set params `params`
-    (as given: defaults fill in). An optional asset.json block `"when": {"marks"|"cams": {name: {param: [values]}}}` hides
+    (as given: defaults fill in). An optional asset.json block `"when": {"marks"|"cams"|"parts": {name: {param: [values]}}}` hides
     an entry unless every listed param has one of the listed values (for example `"sofa_1": {"dressing": ["home"]}`)."""
     meta = info.get("meta") or {}
     items = meta.get(key, {})

@@ -42,7 +42,7 @@ GRID = {  # cell -> (fx, fy, px, py): the cell point as a fraction of the safe a
     "top": (0.5, 0, 0.5, 0), "bottom": (0.5, 1, 0.5, 1), "left": (0, 0.5, 0, 0.5), "right": (1, 0.5, 1, 0.5), "center": (0.5, 0.5, 0.5, 0.5),
     "upper_third": (0.5, 1 / 6, 0.5, 0.5), "lower_third": (0.5, 5 / 6, 0.5, 0.5),
     "top_left": (0, 0, 0, 0), "top_right": (1, 0, 1, 0), "bottom_left": (0, 1, 0, 1), "bottom_right": (1, 1, 1, 1)}
-ANCHOR_PARTS = ("head", "hand_left", "hand_right")
+ANCHOR_PARTS = ("head", "head_top", "hand_left", "hand_right")
 DEFAULT_PIVOT_3D = (0.5, 1.0)  # a label sits above its 3D anchor
 EASES = ("linear", "in_quad", "out_quad", "in_out_quad", "in_cubic", "out_cubic", "in_out_cubic", "out_back")
 ROLES = ("title", "label", "body", "number")
@@ -244,6 +244,12 @@ def validate_anchor(add, path, a, cast_ids, sets, allow_pivot=True):
         add(f"{path}.prop", "must be \"<set id>.<part name>\" (a part the set's build.py returns; the street is set `street`)")
     elif "prop" in a and a["prop"].split(".")[0] not in sets:
         add(f"{path}.prop", f"unknown set {a['prop'].split('.')[0]!r} (valid: {', '.join(sets)})")
+    elif "prop" in a and isinstance(sets, dict) and sets[a["prop"].split(".")[0]] is not None:  # the set lists its parts: the name must be one it has for its params
+        from . import camera
+        sid, name = a["prop"].split(".")
+        info, have = sets[sid]
+        if not camera.part_listed(have, name):
+            add(f"{path}.prop", f"set {sid} has no part {name!r} (parts: {', '.join(have) or 'none'})" + C.hidden(info, "parts", name))
     for k in ("x", "y", "dx", "dy"):
         if k in a and not (C._num(a[k]) and -200 <= a[k] <= 200):
             add(f"{path}.{k}", "must be a percentage from -200 to 200 (of the frame width for x and dx, of the height for y and dy)")
@@ -272,7 +278,12 @@ def validate(raw):
     if not isinstance(gl, list) or not gl:
         return errs + ["graphics: must be a non-empty list of graphic items -> e.g. [{\"id\": \"t1\", \"type\": \"title\", \"text\": \"Hello\", \"at\": 0, \"until\": 3}]"]
     cast_ids = list(raw["cast"]) if isinstance(raw.get("cast"), dict) else []
-    sets = ["street"] + (list(raw["world"]["sets"]) if isinstance(raw.get("world"), dict) and isinstance(raw["world"].get("sets"), dict) else [])
+    ws = raw["world"]["sets"] if isinstance(raw.get("world"), dict) and isinstance(raw["world"].get("sets"), dict) else {}
+    idx = library.scan()[0]
+    sets = {}  # set id -> (library entry, the parts it has for its params), or None when the asset lists no parts (any name passes, the build decides)
+    for sid, use, prm in [("street", "street", None)] + [(k, v.get("use"), v.get("params")) for k, v in ws.items() if isinstance(v, dict)] + [(k, None, None) for k, v in ws.items() if not isinstance(v, dict)]:
+        info = idx.get(use) if isinstance(use, str) else None
+        sets[sid] = (info, library.listed(info, "parts", prm)) if info and "parts" in info["meta"] else None
     lib = scan_templates()
     seen = set()
     for i, g in enumerate(gl):

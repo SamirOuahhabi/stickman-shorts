@@ -2357,9 +2357,11 @@ def shot_report(scene, scn, sh, chars, ct, sets):
     spk = None
     if who in chars:
         root = chars[who]["j"]["root"]
-        hc, hr = chars[who]["j"]["head"].matrix_world.translation, REST[who]["head_r"] * root.matrix_world.to_scale().x
-        visible = root.matrix_world.to_scale().x > 1e-3
-        hb = project_box(scn, cam, [hc + right * x * hr + up * y * hr for x in (-1, 1) for y in (-1, 1)])[0] if visible else None
+        jw, sc_ = chars[who]["j"], root.matrix_world.to_scale().x
+        # a design with a skull joint (bean) has its head joint at the neck: the head volume is centred on the skull and sized by the design
+        hc, hx, hz = (jw["skull"].matrix_world.translation, jw["d"].head_rx * sc_, jw["d"].head_rz * sc_) if "skull" in jw else (jw["head"].matrix_world.translation,) + (REST[who]["head_r"] * sc_,) * 2
+        visible = sc_ > 1e-3
+        hb = project_box(scn, cam, [hc + right * x * hx + up * y * hz for x in (-1, 1) for y in (-1, 1)])[0] if visible else None
         own = {o.name for o in subtree(root)}
         spk = dict(id=who, face_box=hb, face_in_frame=bool(hb and hb[0] >= 0 and hb[1] >= 0 and hb[2] <= 1 and hb[3] <= 1),
                    face_unoccluded=bool(visible and not ray_blocked(scn, bpy.context.evaluated_depsgraph_get(), cam.matrix_world.translation, hc, own)))
@@ -2458,7 +2460,7 @@ def resolve_report(scene, scn, chars, ct, sets, shots, every=6):
 def export_anchors(scn, chars, built_sets, shots, N):
     """Only when STICKMAN_ANCHORS names a spec {out, stamp, anchors: {key: {cast, part} | {prop}}}: write, for every frame, the projected screen position of each anchor
     {key: [[x, y, visible] | null per frame]} (x, y in 0..1 from the top left of the frame; visible 0 when off screen; x and y null when behind the camera; the whole row is
-    null for a hidden character). Positions come from the built scene objects: a character's head joint, the farthest mesh below an elbow joint (the hand), a set part."""
+    null for a hidden character). Positions come from the built scene objects: the middle of a character's head (`head_top`: its crown), the farthest mesh below an elbow joint (the hand), a set part."""
     path = os.environ.get("STICKMAN_ANCHORS")
     if not path:
         return
@@ -2468,16 +2470,19 @@ def export_anchors(scn, chars, built_sets, shots, N):
     for key, a in spec["anchors"].items():
         if "cast" in a and a["cast"] in chars:
             j = chars[a["cast"]]["j"]
-            if a["part"] == "head":
-                ob = j["head"]
+            off = Vector((0, 0, 0))
+            if a["part"] in ("head", "head_top"):
+                ob = j.get("skull", j["head"])  # the middle of the head volume (a bean's head joint is at the neck)
+                if a["part"] == "head_top":  # the crown: a label pinned here clears the face on any design (a bean head is far larger than a classic one)
+                    off = Vector((0, 0, j["d"].head_rz))
             else:
                 kids = [c for c in j["L" if a["part"] == "hand_left" else "R"]["el"].children if c.type == "MESH"]
                 ob = max(kids, key=lambda c: c.location.length) if kids else None
-            getters[key] = (ob, j["root"])
+            getters[key] = (ob, j["root"], off)
         elif "prop" in a:
             sid, _, name = a["prop"].partition(".")
             ob = (built_sets.get(sid) or {}).get("parts", {}).get(name)
-            getters[key] = (ob, None) if ob is not None else None
+            getters[key] = (ob, None, Vector((0, 0, 0))) if ob is not None else None
         else:
             getters[key] = None
     for key, g in list(getters.items()):
@@ -2492,11 +2497,11 @@ def export_anchors(scn, chars, built_sets, shots, N):
         for key, g in getters.items():
             if g is None:
                 continue
-            ob, root = g
+            ob, root, off = g
             if root is not None and root.matrix_world.to_scale().x < 1e-3:
                 rows[key].append(None)
                 continue
-            uv = world_to_camera_view(scn, cam, ob.matrix_world.translation)
+            uv = world_to_camera_view(scn, cam, ob.matrix_world.translation + (off * root.matrix_world.to_scale().z if root is not None else off))
             if uv.z <= 0.01:
                 rows[key].append([None, None, 0])
                 continue

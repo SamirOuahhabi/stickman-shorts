@@ -615,7 +615,7 @@ def cmd_mux(a):
     with render_lock(cfg):  # build/frames_tr is rebuilt on every mux: one mux (or render) per episode at a time
         tr = transitions.bake(cfg, scene)  # the frames with the file's transitions and fades blended in, when it has any
         layer, caps_top = build_graphics(cfg, scene)
-        mp4 = media.mux(cfg, tl, draft=a.draft, keys=current_keys(cfg, scene), report=not a.no_report, frames="frames_tr" if tr else "frames",
+        mp4 = media.mux(cfg, tl, draft=a.draft, keys=current_keys(cfg, scene), report=not getattr(a, "no_report", False), frames="frames_tr" if tr else "frames",
                         **(dict(layer=layer, captions_on_top=caps_top) if layer else {}))
     manifest.write(cfg, scene, "mux")
     out(f"mux: {mp4} ({mp4.stat().st_size / 1e6:.1f} MB)")

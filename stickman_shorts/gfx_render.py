@@ -580,7 +580,7 @@ def contact_sheet(gfx, ffmpeg, dest, phone_dest):
     return dest, phone_dest
 
 
-# ---------------------------------------------------------------- report (SPEC 13.8): measurements, no verdicts
+# ---------------------------------------------------------------- report (SPEC 13.5): measurements, no verdicts
 def text_sizes(it):
     """every text size in px an item lays out (at output resolution)"""
     L, t = it.L, it.type

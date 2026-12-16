@@ -123,6 +123,25 @@ class ValidationTests(unittest.TestCase):
         self.has(self.with_items(item(anchor={"grid": "middle"})), "graphics[0].anchor.grid")
         self.has(self.with_items(item(anchor={"cast": "ann", "part": "head", "offscreen": "fade"})), "offscreen")
         self.assertEqual(errs(self.with_items(item(anchor={"cast": "ann", "part": "head", "offscreen": "hide", "dy": -4}))), [])
+        self.assertEqual(errs(self.with_items(item(anchor={"cast": "ann", "part": "head_top"}))), [])
+
+    def test_a_set_part_anchor_must_exist_for_the_sets_params(self):
+        room = lambda dressing: {"world": {"sets": {"den": {"use": "room", "params": {"dressing": dressing}}}}}
+        self.assertEqual(errs(self.with_items(item(anchor={"prop": "den.sofa"}), **room("home"))), [])
+        self.has(self.with_items(item(anchor={"prop": "den.sofa"}), **room("office")), "exists only with dressing = home")
+        self.has(self.with_items(item(anchor={"prop": "den.nope"}), **room("home")), "set den has no part 'nope'")
+
+    def test_all_runs_mux_without_the_mux_only_flag(self):
+        from stickman_shorts import cli
+        a = cli.build_parser().parse_args(["all", "x"])
+        mp4 = mock.Mock()
+        mp4.stat.return_value.st_size = 1
+        with mock.patch.multiple(cli, ensure_prep=mock.DEFAULT, ensure_plan=mock.DEFAULT, render_lock=mock.MagicMock(), build_graphics=mock.Mock(return_value=(None, True)),
+                                 current_keys=mock.DEFAULT, out=mock.DEFAULT), \
+                mock.patch.object(cli.config, "resolve"), mock.patch.object(cli.gfx_render, "require_browser"), mock.patch.object(cli.transitions, "bake", return_value=None), \
+                mock.patch.object(cli.manifest, "write"), mock.patch.object(cli.media, "mux", return_value=mp4) as mux:
+            cli.cmd_mux(a)
+        self.assertTrue(mux.call_args.kwargs["report"])
 
     def test_style_tokens(self):
         for tokens, text in (({"colors": {"ink": "red"}}, "style.graphics.colors.ink"), ({"sizes": {"huge": 3}}, "style.graphics.sizes.huge"),
