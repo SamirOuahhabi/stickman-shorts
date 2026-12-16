@@ -21,7 +21,7 @@ except ImportError:  # not on Windows: no render lock there
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import __version__, animatic, audio, caps, config, library, manifest, media, plan, segments, transitions
+from . import __version__, animatic, audio, caps, captions, config, library, manifest, media, plan, segments, soundtrack, transitions
 from .config import CliError, REPO, preset_file, q
 
 ENGINE = REPO / "blender" / "engine.py"
@@ -234,8 +234,16 @@ def cmd_validate(a):
     """full config validation without audio; --json is the machine-readable form (SPEC 11.3)"""
     try:
         raw = config.load_raw(a.dir)
-        errs = [split_error(e, a.dir) for e in config.validate(raw)]
-        warns = [split_error(w, a.dir) for w in config.warnings(raw)]
+        errs = [split_error(e, a.dir) for e in config.validate(raw) or config.sound_file_errors(raw, a.dir)]
+        if not errs and soundtrack.in_use(config.resolve(a.dir, raw)):  # cue checks that need only the files, and the timeline when it is current
+            cfg = config.resolve(a.dir, raw)
+            p = cfg["paths"]
+            fresh = p["timeline"].exists() and p["timeline"].stat().st_mtime >= max(p["episode"].stat().st_mtime, p["manifest"].stat().st_mtime if p["manifest"].exists() else 0)
+            try:
+                soundtrack.check(cfg, load_tl(cfg) if fresh else None)
+            except CliError as e:
+                errs.append(split_error(str(e), a.dir))
+        warns = [split_error(w, a.dir) for w in config.warnings(raw) + (config.sound_warnings(raw) if isinstance(raw, dict) else [])]
     except CliError as e:
         errs, warns = [dict(path="(file)", message=str(e).partition(" -> ")[0], fix=str(e).partition(" -> ")[2] or "fix episode.json")], []
     if a.json:
@@ -347,7 +355,10 @@ def ensure_prep(cfg, force=False):
                 out(f"warning: line {ln['index']} audio is stale (text or voice changed) -> regenerate, then: stickman fetch {q(str(cfg['root']))} {ln['index']}=<url-or-path>")
         tl = audio.prep(cfg)
         out(f"prep: {tl['frames']} frames at {tl['fps']} fps ({tl['duration']} s), {len(tl['lines'])} lines")
-    return load_tl(cfg)
+    tl = load_tl(cfg)
+    if soundtrack.in_use(cfg):  # a cue that cannot work fails here, not after the render
+        soundtrack.check(cfg, tl)
+    return tl
 
 
 def scene_quality(cfg):
@@ -532,7 +543,8 @@ def cmd_mux(a):
     tl = ensure_prep(cfg)
     scene = ensure_plan(cfg, tl, draft=a.draft)
     with render_lock(cfg):  # build/frames_tr is rebuilt on every mux: one mux (or render) per episode at a time
-        mp4 = transitions.mux(cfg, tl, scene, a.draft, current_keys(cfg, scene))  # media.mux, on the frames with the file's transitions and fades blended in
+        tr = transitions.bake(cfg, scene)  # the frames with the file's transitions and fades blended in, when it has any
+        mp4 = media.mux(cfg, tl, draft=a.draft, keys=current_keys(cfg, scene), report=not a.no_report, frames="frames_tr" if tr else "frames")
     manifest.write(cfg, scene, "mux")
     out(f"mux: {mp4} ({mp4.stat().st_size / 1e6:.1f} MB)")
 
@@ -599,6 +611,19 @@ def cmd_thumb(a):
     scene = ensure_plan(cfg, ensure_prep(cfg))
     path, frame = media.thumb(cfg, scene, a.frame, a.at, keys=current_keys(cfg, scene))
     out(f"thumb: {path} (frame {frame})")
+
+
+def cmd_captions(a):
+    """subtitle files from the caption timing of captions.ass (SPEC 12.4); no flag writes both"""
+    cfg = config.resolve(a.dir)
+    cues = captions.subtitle_cues(cfg, ensure_prep(cfg))
+    for ext, dest, fmt in (("srt", a.srt, captions.srt), ("vtt", a.vtt, captions.vtt)):
+        if dest is None and (a.srt is not None or a.vtt is not None):
+            continue
+        path = Path(dest) if dest else cfg["paths"]["out"] / f"{cfg['slug']}.{ext}"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(fmt(cues), encoding="utf-8")
+        out(f"captions: {path} ({len(cues)} cues)")
 
 
 def cmd_strip(a):
@@ -833,6 +858,7 @@ def build_parser():
     p.add_argument("--workers", type=int, default=1, metavar="N", help="Blender processes to render dirty frames with (default 1)")
     p = add("mux", cmd_mux, "frames + audio -> mp4 (--draft: out/<slug>_draft.mp4 from draft frames)")
     p.add_argument("--draft", action="store_true")
+    p.add_argument("--no-report", action="store_true", help="skip build/audio_report.json (it costs four extra ffmpeg passes over the audio)")
     p = add("thumb", cmd_thumb, "thumbnail with the title (frame: --frame N, or --at <cue>, else style.thumb.at, else the widest mouth in the first close-up)")
     p.add_argument("--frame", type=int)
     p.add_argument("--at", metavar="CUE", type=lambda v: float(v) if re.fullmatch(r"\d+(\.\d+)?", v) else v, help='cue: seconds, "line:N", "line:N+40%%", "line:N+1.5s"')
@@ -844,6 +870,9 @@ def build_parser():
     p.add_argument("--ids", action="store_true", help="burn the current line id and the timecode into a corner")
     p.add_argument("--out", metavar="FILE.mp4")
     add("resolve", cmd_resolve, "write build/resolved.json: camera and per-character screen boxes per shot (no rendering)")
+    p = add("captions", cmd_captions, "write subtitle files (.srt, .vtt) with the caption timing; no flag writes both into out/")
+    p.add_argument("--srt", nargs="?", const="", metavar="FILE", help="write SubRip (default out/<slug>.srt)")
+    p.add_argument("--vtt", nargs="?", const="", metavar="FILE", help="write WebVTT (default out/<slug>.vtt)")
     p = add("strip", cmd_strip, "12-frame motion strip")
     p.add_argument("--from", dest="start", type=int, required=True)
     p.add_argument("--to", type=int, required=True)

@@ -75,7 +75,7 @@ Everything lives in one `episode.json` ([full reference](docs/CONFIG.md)). Edit 
 | `plan <dir>` | timeline to `build/scene.json` and `build/captions.ass`; prints the shot table and warnings |
 | `stills <dir> [--draft]` | one still per shot and a contact sheet `build/sheet.png` |
 | `render <dir> [--draft] [--frames A-B] [--force] [--workers N]` | render PNG frames by segment: unchanged segments are skipped, an interrupted render resumes, `--workers N` uses N Blender processes (see `segments` in [CONFIG](docs/CONFIG.md)) |
-| `mux <dir> [--draft]` | frames and audio to `out/<slug>.mp4` (draft: `out/<slug>_draft.mp4`) |
+| `mux <dir> [--draft] [--no-report]` | frames and audio to `out/<slug>.mp4` (draft: `out/<slug>_draft.mp4`); `--no-report` skips `build/audio_report.json` |
 | `still <dir> --at CUE [--profile P] [--out PNG]` | exactly one frame at a cue |
 | `animatic <dir> [--ids] [--out MP4]` | one still per shot held for its duration, with audio, captions and cards (`out/<slug>_animatic.mp4`); `--ids` burns line id and timecode |
 | `resolve <dir>` | `build/resolved.json`: camera and projected head/body boxes per shot, no rendering |

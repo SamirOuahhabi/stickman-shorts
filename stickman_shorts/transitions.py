@@ -63,26 +63,3 @@ def bake(cfg, scene):
     if gone:
         raise CliError(f"transitions: frames {gone[0]}-{gone[-1]} were not written -> check the transition durations in shots[], or run: stickman doctor", 1)
     return dst
-
-
-def mux(cfg, tl, scene, draft, keys):
-    """`media.mux` on the baked frame sequence when the scene has transitions or fades, else exactly `media.mux`. media.py names its frame input
-    `frames/f_%04d.png`; for this one call that argument is pointed at `frames_tr/` (a one-line `frames_tr` choice inside media.mux would make
-    this wrapper unnecessary)."""
-    if not bake(cfg, scene):
-        return media.mux(cfg, tl, draft=draft, keys=keys)
-    real, hits = media.ffmpeg, []
-
-    def swapped(args, cwd=None):
-        args = [a.replace("frames/f_%04d.png", "frames_tr/f_%04d.png") if isinstance(a, str) else a for a in args]
-        hits.append("frames_tr/f_%04d.png" in args)
-        return real(args, cwd)
-
-    media.ffmpeg = swapped
-    try:
-        mp4 = media.mux(cfg, tl, draft=draft, keys=keys)
-    finally:
-        media.ffmpeg = real
-    if not any(hits):
-        raise CliError("transitions: media.mux no longer reads frames/f_%04d.png, so the baked frames were not used -> update stickman_shorts/transitions.py", 1)
-    return mp4

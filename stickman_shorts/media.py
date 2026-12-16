@@ -3,7 +3,7 @@ import hashlib
 import json
 import subprocess
 
-from . import audio, captions, segments
+from . import audio, captions, segments, soundtrack
 from .config import STYLE_DEFAULTS, CliError, parse_cue, preset_file, q
 
 
@@ -120,7 +120,7 @@ def strip(cfg, a, b, every=None):
     return cfg["paths"]["build"] / name
 
 
-def mux(cfg, tl, draft=False, keys=None):
+def mux(cfg, tl, draft=False, keys=None, report=True, frames="frames"):
     p = cfg["paths"]
     gap = missing_frames(cfg, tl["frames"])
     if gap:
@@ -140,10 +140,11 @@ def mux(cfg, tl, draft=False, keys=None):
         vf.append(f"noise=alls={grade['grain']}:allf=t")
     vf.append("ass=captions.ass")  # relative: ffmpeg runs inside build/, so no path escaping is needed
     dur = tl["frames"] / tl["fps"]
-    ains, chains = audio.mix_args(cfg, dur, base=1, measured=audio.measure_loudness(cfg, dur))
+    measured = audio.measure_loudness(cfg, dur)
+    ains, chains = audio.mix_args(cfg, dur, base=1, measured=measured)
     p["out"].mkdir(parents=True, exist_ok=True)
     mp4 = p["out"] / f"{cfg['slug']}_draft.mp4" if draft else p["mp4"]
-    ffmpeg(["-framerate", str(tl["fps"]), "-start_number", "0", "-i", "frames/f_%04d.png", *ains,
+    ffmpeg(["-framerate", str(tl["fps"]), "-start_number", "0", "-i", f"{frames}/f_%04d.png", *ains,
             "-filter_complex", ";".join(chains), "-vf", ",".join(vf), "-map", "0:v", "-map", "[aout]",
             "-c:v", "libx264", "-crf", "21", "-preset", "slow", "-tune", "animation", "-pix_fmt", "yuv420p",
             "-movflags", "+faststart", "-c:a", "aac", "-b:a", "192k", "-t", f"{dur:.3f}", str(mp4)], cwd=p["build"])
@@ -157,6 +158,11 @@ def mux(cfg, tl, draft=False, keys=None):
         mp4.unlink(missing_ok=True)
         raise CliError(f"video stream is {vdur:.1f} s but the timeline is {dur:.1f} s (frames stopped decoding early); output removed "
                        f"-> run: stickman render {q(str(cfg['root']))} --frames 0-{tl['frames'] - 1}  then: stickman mux {q(str(cfg['root']))}", 1)
+    try:  # (`report`: False = --no-report) the video is done: a report that cannot be measured is a warning, not a failed mux
+        if report:
+            soundtrack.write_report(cfg, tl, dur, measured)
+    except (CliError, OSError, ValueError) as e:
+        print(f"warning: build/audio_report.json not written: {e}", flush=True)
     return mp4
 
 

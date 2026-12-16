@@ -107,3 +107,29 @@ Blocking pitfalls (mechanics):
 - Blender errors: `build/blender.log`. The engine targets Blender 4.2 to 5.x; API differences that already bit are in `docs/LESSONS.md`.
 - A visual problem (rim width, shadow bands, outline hulls, cameras in houses, faces hidden by turns or arms, file size): `docs/LESSONS.md`.
 - Never edit the user's audio files; re-fetch instead.
+
+## 8. Sound cues, word timing, subtitles and the audio report
+
+All of this is mux-only: edit, then `stickman mux <ep>` (no render). Sound files go in the episode folder; paths in the file are relative to it, and `stickman validate <ep>` names a missing one. Field reference: `docs/CONFIG.md` (audio, lines, captions), `stickman caps --json` (`audio`, `captions`, `cues`, `style`).
+
+| To do | Edit |
+|---|---|
+| music for the whole video | `stickman set <ep> audio.music=sound/theme.wav` (single file, ducked by `audio.duck`) |
+| music cues | `stickman set <ep> 'audio.music=[{"file":"sound/theme.wav","at":0,"until":"line:6","offset":12.5,"fade_in":1,"fade_out":2,"loop":true,"gain":-18,"duck":10}]'`; several cues may overlap (a crossfade is two fades) |
+| a sound effect | `stickman set <ep> 'audio.sfx=[{"file":"sound/door.wav","at":"line:3+0.5s","gain":-6,"pan":-0.4}]'` (`pan` -1 left to 1 right, `offset` seconds into the file) |
+| an ambience or room-tone bed | `stickman set <ep> 'audio.beds=[{"ambience":"street","gain":-30},{"file":"sound/room.wav","at":"line:2","until":"line:5"}]'`; `ambience` is `park` or `street`; `segment` replaces `at`/`until` when the episode declares `segments`; set `audio.ambience=none` to use beds alone |
+| a line louder or quieter | `stickman set <ep> 'line:3.gain=-3'` (dB) |
+| silence after a line | `stickman set <ep> 'line:3.pause_after=1.2'` (seconds; changes the timeline, so it needs `render` again) |
+| loudness target and ceiling | `audio.lufs`, `style.audio.true_peak` |
+| word times for a line | `stickman set <ep> 'line:3.alignment=[{"w":"Hello","s":0.4,"e":0.8},...]'`: seconds relative to the line's audio file, from the voice service's alignment output. `stickman prep <ep>` fails when a word ends past the clip |
+| cue on a spoken word | `"line:3@word:5"` (5th aligned word, counting from 1) or `"line:3@word:5+0.2s"`, anywhere a cue is accepted (shots, cards, blocking, segments, thumb, `still --at`, audio cues) |
+| word-by-word highlight | `stickman set <ep> captions.word_highlight=true` (lines with an `alignment`; colour `style.captions.highlight_color`); off, the words inside a chunk appear together |
+| highlight words | `stickman set <ep> 'line:3.emphasis=["never"]'`; colour and size: `style.captions.emphasis_color`, `emphasis_scale` |
+| caption text different from speech | `lines[].display`; with an alignment of another word count the span is shared over the display words by length |
+| subtitle files | `stickman captions <ep> --srt --vtt` writes `out/<slug>.srt` and `out/<slug>.vtt` (no flag = both) |
+
+Reading `build/audio_report.json` (written by every `mux`; measurements, no verdicts):
+- `mix.integrated_lufs`, `mix.true_peak_dbtp`: the final mix (compare with `audio.lufs` and `style.audio.true_peak`). `mix.longest_digital_silence`: `{start_s, end_s, seconds}` of the longest run of at least 10 ms below 0.00002 of full scale (about -94 dBFS, in practice exact zeros), `null` when there is none.
+- `cues[]`: `kind` (`music`, `sfx`, `bed`), `source` (the field path, e.g. `audio.sfx[0]`), `file`, `start_s`, `end_s`, `start_frame`, `end_frame`: where each cue landed on the video.
+- `lines[]`: per dialogue line `dialogue_db`, `others_db` (music, sfx, beds and ambience together) and `masking_db` = `dialogue_db - others_db`; small or negative numbers are the lines the other sounds cover. `null` where there is nothing else playing.
+- Every sound file's sha256 is in `build/render_manifest.json` under `inputs` (`music`, `sfx`, `beds`).

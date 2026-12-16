@@ -9,7 +9,7 @@ import re
 import shutil
 import subprocess
 
-from .config import STYLE_DEFAULTS, CliError, parse_cue, preset_file, q
+from .config import STYLE_DEFAULTS, CliError, norm_word, parse_cue, preset_file, q
 
 
 @functools.lru_cache(maxsize=None)
@@ -43,7 +43,7 @@ def ass_color(hexc):
 
 
 def chunks(text, max_words=4, max_chars=20):
-    words = [w for w in esc(text).replace("...", "…").split() if re.search(r"\w", w)]
+    words = tokens(text)
     out, cur = [], []
     for w in words:
         if cur and (len(cur) >= max_words or len(" ".join(cur + [w])) > max_chars):
@@ -58,9 +58,71 @@ def chunks(text, max_words=4, max_chars=20):
     return [" ".join(c) for c in out]
 
 
-def timed_chunks(line, cap, fps):
-    """[(text, start_s, end_s)] for one timeline line."""
+def tokens(text):
+    """the caption words of a text: what `chunks` and the aligned chunking work on"""
+    return [w for w in esc(text).replace("...", "…").split() if re.search(r"\w", w)]
+
+
+def word_times(line, toks):
+    """[(start_s, end_s)] of every caption word of an aligned line (SPEC 12.2). Same number of words as the alignment: the alignment's own times.
+    Otherwise (display text with other words than the spoken text) the span from the first aligned start to the last aligned end is shared
+    out over the caption words in proportion to their length in characters."""
+    aw = line["words"]
+    if len(toks) == len(aw):
+        return [(w["s"], w["e"]) for w in aw]
+    s0, e0 = aw[0]["s"], aw[-1]["e"]
+    total, out, t = sum(len(w) for w in toks), [], aw[0]["s"]
+    for w in toks:
+        d = (e0 - s0) * len(w) / total
+        out.append((t, t + d))
+        t += d
+    return out
+
+
+def phrase_chunks(toks, max_words, max_chars, break_before):
+    """lists of word indices: like `chunks` (a chunk also ends after , . ! ? …), but when a chunk is full the break moves back to the last word
+    in `break_before` (conjunctions and prepositions) if the words after it still fit in the next chunk and what is left before it is not only such words,
+    so lines break at phrase boundaries."""
+    stop = {norm_word(w) for w in break_before}
+    fits = lambda ws: len(ws) <= max_words and len(" ".join(toks[i] for i in ws)) <= max_chars
+    out, cur = [], []
+    for i, w in enumerate(toks):
+        if cur and not fits(cur + [i]):
+            cut = next((j for j in range(len(cur) - 1, 0, -1) if norm_word(toks[cur[j]]) in stop and any(norm_word(toks[k]) not in stop for k in cur[:j])), None)
+            if cut is not None and fits(cur[cut:] + [i]):
+                out.append(cur[:cut])
+                cur = cur[cut:]
+            else:
+                out.append(cur)
+                cur = []
+        cur.append(i)
+        if w[-1] in ".?!,…":
+            out.append(cur)
+            cur = []
+    if cur:
+        out.append(cur)
+    return out
+
+
+def aligned_chunks(line, cap, break_before, end_s):
+    """[(words, onsets, start_s, end_s)] of an aligned line: the caption words of each chunk (upper case when the style says so), the second each word
+    is spoken, and the chunk's times. `end_s`: the end of the line's audio. A chunk starts when its first word does and ends where the next chunk starts; the last one at the end of the line."""
+    toks = tokens(line.get("display") or line["text"])
+    times, groups = word_times(line, toks), phrase_chunks(toks, cap["max_words"], cap["max_chars"], break_before)
+    out = []
+    for n, g in enumerate(groups):
+        a = times[g[0]][0]
+        b = times[groups[n + 1][0]][0] if n + 1 < len(groups) else max(end_s, times[g[-1]][1])
+        out.append(([toks[i].upper() if cap["uppercase"] else toks[i] for i in g], [times[i][0] for i in g], a, max(b, a + 0.001)))
+    return out
+
+
+def timed_chunks(line, cap, fps, break_before=STYLE_DEFAULTS["captions"]["break_before"]):
+    """[(text, start_s, end_s)] for one timeline line. With an alignment (`words`) a chunk starts when its first word does and ends where the next
+    one starts (the last one at the end of the line); without, timing is proportional to characters as before."""
     s, e = line["start"] / fps, line["end"] / fps
+    if line.get("words"):
+        return [(" ".join(w), a, b) for w, _, a, b in aligned_chunks(line, cap, break_before, e)]
     cs = chunks(line.get("display") or line["text"], cap["max_words"], cap["max_chars"])
     total = sum(len(c) + 3 for c in cs)
     out, t = [], s
@@ -69,6 +131,44 @@ def timed_chunks(line, cap, fps):
         out.append((c.upper() if cap["uppercase"] else c, t, t + d))
         t += d
     return out
+
+
+def emphasise(chunk, words, color, scale, base):
+    """`chunk` with the words in `words` set in `color` (ASS colour) and `scale` percent of the size, then back to the line colour `base`"""
+    pick, big = {norm_word(w) for w in words}, f"\\fscx{scale}\\fscy{scale}" if scale != 100 else ""
+    back = "\\fscx100\\fscy100" if scale != 100 else ""
+    return " ".join(f"{{\\c{color}{big}}}{t}{{\\c{base}{back}}}" if norm_word(t) in pick else t for t in chunk.split(" "))
+
+
+def word_state(words, cur, pick, color, hcolor, ecolor, scale):
+    """one chunk's text with word `cur` in the highlight colour and the words in `pick` (normalised) in the emphasis colour and size, the rest in `color`"""
+    big, back = (f"\\fscx{scale}\\fscy{scale}", "\\fscx100\\fscy100") if scale != 100 else ("", "")
+    out = []
+    for i, w in enumerate(words):
+        em = norm_word(w) in pick
+        c = hcolor if i == cur else ecolor if em else None
+        out.append(f"{{\\c{c or color}{big if em else ''}}}{w}{{\\c{color}{back if em else ''}}}" if c or em else w)
+    return " ".join(out)
+
+
+def subtitle_cues(cfg, tl):
+    """[(start_s, end_s, text)] of every caption chunk, from the same timing as captions.ass; natural case, no styling (for .srt and .vtt)"""
+    cap, sty = dict(cfg["captions"], uppercase=False), style_of(cfg)
+    return [(a, b, c) for ln in tl["lines"] for c, a, b in timed_chunks(ln, cap, tl["fps"], sty["break_before"])]
+
+
+def subtitle_time(sec, sep):
+    ms = round(sec * 1000)
+    return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d}{sep}{ms % 1000:03d}"
+
+
+def srt(cues):
+    return "".join(f"{i}\n{subtitle_time(a, ',')} --> {subtitle_time(b, ',')}\n{c}\n\n" for i, (a, b, c) in enumerate(cues, 1))
+
+
+def vtt(cues):
+    esc_ = lambda t: t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")  # WebVTT reads tags and entities in cue text
+    return "WEBVTT\n\n" + "".join(f"{subtitle_time(a, '.')} --> {subtitle_time(b, '.')}\n{esc_(c)}\n\n" for a, b, c in cues)
 
 
 CHAR_W = 0.58  # average glyph width / font size for the bold sans
@@ -193,18 +293,37 @@ def build(cfg, tl):
         txt = top + (f"\\N{accent}{bot}" if bot else "")
         ev.append(f"Dialogue: 1,{ts(0)},{ts(title_end)},Title,,0,0,0,,{{\\fad(150,300)}}{txt}")
     for ln in tl["lines"]:
-        chs = timed_chunks(ln, cap, fps)
+        chs = timed_chunks(ln, cap, fps, sty["break_before"])
         warn += [f"caption chunk \"{c}\" at {a:.1f}s is only {b - a:.2f}s long" for c, a, b in chs if b - a < 0.25]
         col = colors[ln["who"]]
         pop = "\\fscx86\\fscy86\\t(0,90,\\fscx100\\fscy100)" if style["pop"] else ""
-        if style["mode"] == "karaoke":
+        emph = (cfg["lines"][ln["index"] - 1].get("emphasis") or []) if cfg.get("lines") else []
+        hi = (lambda t: emphasise(t, emph, ass_color(sty["emphasis_color"]), sty["emphasis_scale"], col)) if emph else (lambda t: t)
+        if cap.get("word_highlight") and ln.get("words"):  # SPEC 12.4: one event per word state, the highlight moves at each word's onset
+            ach = aligned_chunks(ln, cap, sty["break_before"], ln["end"] / fps)
+            pick = {norm_word(w) for w in emph}
+            args = (pick, col, ass_color(sty["highlight_color"]), ass_color(sty["emphasis_color"]), sty["emphasis_scale"])
+            for ci, (words, ons, a, b) in enumerate(ach):
+                for j in range(len(words)):
+                    t0, t1 = (ons[j] if j else a), (ons[j + 1] if j + 1 < len(words) else b)
+                    if t1 <= t0:
+                        continue
+                    cur = word_state(words, j, *args)
+                    if style["mode"] == "karaoke":
+                        page = range(ci - ci % 3, min(ci - ci % 3 + 3, len(ach)))
+                        txt = " ".join(cur if k == ci else f"{{\\c&H00B0B0B0&}}{' '.join(ach[k][0])}" for k in page)
+                        txt = f"{{\\c{col}}}" + txt
+                    else:
+                        txt = f"{{\\c{col}{pop if j == 0 else ''}}}{cur}"
+                    ev.append(f"Dialogue: 0,{ts(t0)},{ts(t1)},Cap,,0,0,0,,{txt}")
+        elif style["mode"] == "karaoke":
             for i, (c, a, b) in enumerate(chs):
                 page = chs[i - i % 3: i - i % 3 + 3]
-                txt = " ".join(f"{{\\c{col}}}{pc}" if pc == c and pa == a else f"{{\\c&H00B0B0B0&}}{pc}" for pc, pa, _ in page)
+                txt = " ".join(f"{{\\c{col}}}{hi(pc)}" if pc == c and pa == a else f"{{\\c&H00B0B0B0&}}{pc}" for pc, pa, _ in page)
                 ev.append(f"Dialogue: 0,{ts(a)},{ts(b)},Cap,,0,0,0,,{txt}")
         else:
             for c, a, b in chs:
-                ev.append(f"Dialogue: 0,{ts(a)},{ts(b)},Cap,,0,0,0,,{{\\c{col}{pop}}}{c}")
+                ev.append(f"Dialogue: 0,{ts(a)},{ts(b)},Cap,,0,0,0,,{{\\c{col}{pop}}}{hi(c)}")
     card_sty, card_ev = card_events(cfg, tl, windows) if cfg["cards"] else ([], [])
     ev += card_ev
     head = f"""[Script Info]

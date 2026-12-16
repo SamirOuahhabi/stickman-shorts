@@ -89,6 +89,27 @@ SEGMENT_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 LINE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
 VERSION = re.compile(r"^\d+\.\d+(\.\d+)?\Z")
 
+# ---- audio timeline, word timing, caption options (SPEC 12). Everything here is inert until an episode uses it.
+KEYS["line"] += ("gain", "alignment", "emphasis")
+DEFAULTS["audio"].update(sfx=[], beds=[])
+DEFAULTS["captions"]["word_highlight"] = False
+STYLE_DEFAULTS["captions"].update(
+    emphasis_color="#ffd84a", emphasis_scale=100, highlight_color="#ffd84a",
+    break_before=["and", "but", "or", "so", "because", "that", "which", "while", "when", "if", "then", "yet", "although",
+                  "of", "in", "on", "at", "to", "for", "with", "from", "by", "about", "into", "over", "under", "after", "before", "through", "between", "without"])
+STYLE_DEFAULTS["audio"].update(duck_depth=10, duck_attack=0.02, duck_release=0.3, onset_threshold=-50)
+STYLE_RANGES.update({("captions", "emphasis_scale"): (50, 200, False), ("audio", "duck_depth"): (0, 60, False), ("audio", "duck_attack"): (0, 2, False),
+                     ("audio", "duck_release"): (0, 5, False), ("audio", "onset_threshold"): (-90, -10, False)})
+CUE_SYNTAXES += ("line:3@word:5", "line:3@word:5+0.2s")  # seconds | ... | start of the 5th aligned word of line 3 (+ seconds after it)
+MUSIC_KEYS = ("file", "at", "until", "offset", "fade_in", "fade_out", "loop", "gain", "duck")
+SFX_KEYS = ("file", "at", "gain", "pan", "offset")
+BED_KEYS = ("file", "ambience", "at", "until", "segment", "gain", "fade_in", "fade_out")
+BED_AMBIENCE = tuple(a for a in AMBIENCE if a != "none")  # built-in beds
+ALIGN_KEYS = ("w", "s", "e")
+ALIGN_TOLERANCE = 0.05  # seconds a word may start before the previous word ends
+WORD_CUE = re.compile(r"line:\d+@word:\d+(\+\d+(\.\d+)?s)?")
+ANY_WORDS = [{"s": 0, "e": 0}] * 1000  # stand-in alignment for cues checked without a line list
+
 
 class CliError(Exception):
     """code 2 = config/validation problem, 1 = runtime failure."""
@@ -214,7 +235,7 @@ def validate_style(st):
             elif (g, k) == ("thumb", "at"):
                 if v is not None:
                     try:
-                        parse_cue(v, [{"start": 0, "end": 1}] * 1000, 24)
+                        parse_cue(v, [{"start": 0, "end": 1, "words": ANY_WORDS}] * 1000, 24)
                     except (ValueError, TypeError, IndexError) as e:
                         add(f"{g}.{k}", f"bad cue {v!r}: {e} (or null for the automatic frame)")
             elif g == "acting" and k != "blink_interval":
@@ -230,7 +251,7 @@ def validate_style(st):
                 lo, hi, _ = STYLE_RANGES[g, k]
                 if not (_num(v) and lo <= v <= hi):
                     add(f"{g}.{k}", f"must be a number from {lo} to {hi} (dBTP)")
-    return errs
+    return errs + validate_style_sound(st)
 
 
 def schema_of(raw):
@@ -430,8 +451,11 @@ def validate(raw):
     for k in ("max_words", "max_chars"):
         if k in cp and not (isinstance(cp[k], int) and not isinstance(cp[k], bool) and cp[k] >= 1):
             add(f"captions.{k}", "must be an integer >= 1")
+    if "word_highlight" in cp and not isinstance(cp["word_highlight"], bool):
+        add("captions.word_highlight", "must be true or false")
     errs += validate_style(raw.get("style"))
     errs += validate_contract(raw)
+    errs += validate_sound(raw)
     amb = raw.get("audio", {}).get("ambience", "park") if isinstance(raw.get("audio"), dict) else "park"
     if amb not in AMBIENCE:
         add("audio.ambience", f"must be one of {', '.join(AMBIENCE)}")
@@ -755,7 +779,7 @@ def validate(raw):
         if "pos" in cd and cd["pos"] not in CARD_POSITIONS:
             add(f"{p}.pos", "must be top, center or bottom")
         try:
-            at = parse_cue(cd.get("at"), [{"start": 0, "end": 1}] * nl, 24)
+            at = parse_cue(cd.get("at"), cue_lines(raw), 24)
         except (ValueError, TypeError, IndexError) as e:
             add(f"{p}.at", f"bad cue {cd.get('at')!r}: {e}")
             continue
@@ -807,7 +831,7 @@ def validate(raw):
                 if "push" in s and (typ != "set" or not _num(s["push"])):
                     add(f"{p}.push", "must be a number, only valid on type set shots")
                 try:
-                    parse_cue(s.get("at"), [{"start": 0, "end": 1}] * nl, 24)
+                    parse_cue(s.get("at"), cue_lines(raw), 24)
                 except (ValueError, TypeError, IndexError) as e:
                     add(f"{p}.at", f"bad cue {s.get('at')!r}: {e}")
 
@@ -835,7 +859,7 @@ def validate(raw):
                 else:
                     seen.add(s["id"])
                 try:
-                    parse_cue(s.get("at"), [{"start": 0, "end": 1}] * nl, 24)
+                    parse_cue(s.get("at"), cue_lines(raw), 24)
                 except (ValueError, TypeError, IndexError) as e:
                     add(f"{p}.at", f"bad cue {s.get('at')!r}: {e}")
                     ok = False
@@ -843,7 +867,7 @@ def validate(raw):
                 add("segments[0].at", "the first segment must start at 0 -> set it to 0")
             elif ok and all(not _num(s["at"]) for s in segs[1:]):  # cue order across lines needs only line numbers; mixed seconds are checked at plan time
                 try:
-                    segment_ranges(segs, [{"start": 1000 * (j + 1), "end": 1000 * (j + 1) + 900} for j in range(nl)], 24, 1000 * (nl + 2))
+                    segment_ranges(segs, cue_lines(raw, spaced=True), 24, 1000 * (nl + 2))
                 except ValueError as e:
                     add(*str(e).split(": ", 1))
 
@@ -853,7 +877,7 @@ def validate(raw):
             add("blocking", "must be a list of {at, place|walk|pose|effect}")
         else:
             numeric = any(isinstance(b, dict) and _num(b.get("at")) for b in blk)  # cue order across lines and seconds needs the real timeline
-            fake = [{"start": 1000 * (i + 1), "end": 1000 * (i + 1) + 900} for i in range(nl)]
+            fake = cue_lines(raw, spaced=True)
             sh = raw["style"].get("shots") if isinstance(raw.get("style"), dict) else None
             pre = sh.get("preroll") if isinstance(sh, dict) else None
             errs += blocking_track(blk, ids, sets, idx, fake, 24, strict=not numeric, preroll=pre if _num(pre) else STYLE_DEFAULTS["shots"]["preroll"])[1]
@@ -880,9 +904,20 @@ def parse_cue(cue, lines, fps, preroll=STYLE_DEFAULTS["shots"]["preroll"]):
     """Cue -> frame number (see SPEC section 2 `shots`). A bare "line:N" lands `preroll` seconds before the line starts."""
     if isinstance(cue, (int, float)) and not isinstance(cue, bool):
         return round(cue * fps)
+    w = re.fullmatch(r"line:(\d+)@word:(\d+)(?:\+(\d+(?:\.\d+)?)s)?", cue if isinstance(cue, str) else "")
+    if w:  # start of the K-th aligned word (+ seconds); `words` are absolute seconds on the timeline (audio.prep)
+        n, k = int(w.group(1)), int(w.group(2))
+        if not 1 <= n <= len(lines):
+            raise IndexError(f"line {n} does not exist")
+        words = lines[n - 1].get("words")
+        if not words:
+            raise ValueError(f"line {n} has no alignment -> add lines[{n - 1}].alignment: [{{\"w\": \"word\", \"s\": 0.0, \"e\": 0.3}}, ...]")
+        if not 1 <= k <= len(words):
+            raise IndexError(f"line {n} has {len(words)} aligned words, there is no word {k}")
+        return round((words[k - 1]["s"] + float(w.group(3) or 0)) * fps)
     m = re.fullmatch(r"line:(\d+)(?:\+(\d+(?:\.\d+)?)(%|s))?", cue if isinstance(cue, str) else "")
     if not m:
-        raise ValueError("use \"line:N\", \"line:N+40%\", \"line:N+1.5s\" or seconds")
+        raise ValueError("use \"line:N\", \"line:N+40%\", \"line:N+1.5s\", \"line:N@word:K\", \"line:N@word:K+0.2s\" or seconds")
     n = int(m.group(1))
     if not 1 <= n <= len(lines):
         raise IndexError(f"line {n} does not exist")
@@ -891,6 +926,216 @@ def parse_cue(cue, lines, fps, preroll=STYLE_DEFAULTS["shots"]["preroll"]):
         return ln["start"] - round(preroll * fps)
     amt = float(m.group(2))
     return ln["start"] + (round(amt / 100 * (ln["end"] - ln["start"])) if m.group(3) == "%" else round(amt * fps))
+
+
+def norm_word(w):
+    """a caption or emphasis word as compared: no punctuation, case-folded"""
+    return re.sub(r"\W", "", w).casefold()
+
+
+def _alignment_errs(path, al):
+    """Errors for one line's `alignment` (SPEC 12.2): [{w, s, e}] with starts in order, e >= s, a word never starting well before the previous one ends."""
+    if not isinstance(al, list) or not al:
+        return [f"{path}: must be a non-empty list of {{w, s, e}} (word, start and end in seconds, relative to the line's audio file)"]
+    errs, prev_s, prev_e = [], 0, 0
+    for j, a in enumerate(al):
+        p = f"{path}[{j}]"
+        if not isinstance(a, dict) or set(a) != set(ALIGN_KEYS):
+            errs.append(f"{p}: must be an object with exactly w, s, e")
+        elif not (isinstance(a["w"], str) and a["w"].strip()):
+            errs.append(f"{p}.w: must be a non-empty string")
+        elif not (_num(a["s"]) and _num(a["e"]) and a["s"] >= 0):
+            errs.append(f"{p}: s and e must be numbers of seconds, s >= 0")
+        elif a["e"] < a["s"]:
+            errs.append(f"{p}.e: ends ({a['e']}) before it starts ({a['s']})")
+        elif a["s"] < prev_s:
+            errs.append(f"{p}.s: starts at {a['s']}, before the previous word (starts at {prev_s}) -> words must be in time order")
+        elif a["s"] < prev_e - ALIGN_TOLERANCE:
+            errs.append(f"{p}.s: starts at {a['s']}, more than {ALIGN_TOLERANCE} s before the previous word ends ({prev_e}) -> words must not overlap")
+        else:
+            prev_s, prev_e = a["s"], a["e"]
+            continue
+        break  # later words are judged against this one: report the first problem only
+    return errs
+
+
+def cue_lines(raw, spaced=False):
+    """Stand-in timeline lines for checking cues before there is a timeline: fixed frames (spaced: 1000 frames apart so cue order can be
+    checked), plus the words of every valid alignment as seconds on that stand-in timeline (fps 24)."""
+    out = []
+    for i, ln in enumerate(raw["lines"] if isinstance(raw.get("lines"), list) else []):
+        base = 1000 * (i + 1) if spaced else 0
+        d = {"start": base, "end": base + (900 if spaced else 1)}
+        al = ln.get("alignment") if isinstance(ln, dict) else None
+        if al is not None and not _alignment_errs("", al):
+            d["words"] = [{"w": a["w"], "s": base / 24 + a["s"], "e": base / 24 + a["e"]} for a in al]
+        out.append(d)
+    return out
+
+
+def _rel_file(p, v):
+    """error text when `v` is not a relative path inside the episode folder, else None"""
+    if not (isinstance(v, str) and v and not Path(v).is_absolute() and ".." not in Path(v).parts):
+        return f"{p}: must be a relative path inside the episode folder (no .. or absolute paths)"
+
+
+def validate_sound(raw):
+    """Errors for lines[].gain / alignment / emphasis and for audio.music cues, audio.sfx and audio.beds (SPEC 12)."""
+    errs = []
+    add = lambda path, msg: errs.append(f"{path}: {msg}")
+    lines = raw.get("lines") if isinstance(raw.get("lines"), list) else []
+    for i, ln in enumerate(lines):
+        if not isinstance(ln, dict):
+            continue
+        p = f"lines[{i}]"
+        if "gain" in ln and not (_num(ln["gain"]) and -60 <= ln["gain"] <= 24):
+            add(f"{p}.gain", "must be a number of dB from -60 to 24 (0 = unchanged)")
+        if "alignment" in ln:
+            errs += _alignment_errs(f"{p}.alignment", ln["alignment"])
+        if "emphasis" in ln:
+            em = ln["emphasis"]
+            words = {norm_word(w) for w in re.sub(r"\[[^\]]*\]", "", ln["display"] if isinstance(ln.get("display"), str) else ln["text"] if isinstance(ln.get("text"), str) else "").split()}
+            if not (isinstance(em, list) and em and all(isinstance(w, str) and norm_word(w) for w in em)):
+                add(f"{p}.emphasis", "must be a non-empty list of words of the caption text")
+            else:
+                for j, w in enumerate(em):
+                    if norm_word(w) not in words:
+                        add(f"{p}.emphasis[{j}]", f"\"{w}\" is not a word of the caption text (display, else text) of this line")
+    au = raw.get("audio") if isinstance(raw.get("audio"), dict) else {}
+    cl = cue_lines(raw)
+    thumb = (raw["style"].get("thumb") or {}).get("at") if isinstance(raw.get("style"), dict) and isinstance(raw["style"].get("thumb"), dict) else None
+    if isinstance(thumb, str) and WORD_CUE.fullmatch(thumb):  # validate_style cannot see the lines: a word cue is checked against them here
+        try:
+            parse_cue(thumb, cl, 24)
+        except (ValueError, TypeError, IndexError) as e:
+            add("style.thumb.at", f"bad cue {thumb!r}: {e}")
+    segs = [s.get("id") for s in raw["segments"] if isinstance(s, dict)] if isinstance(raw.get("segments"), list) else []
+
+    def cue(p, v):
+        if _num(v) and v < 0:
+            add(p, "must be >= 0 seconds, or a cue")
+            return
+        try:
+            parse_cue(v, cl, 24)
+        except (ValueError, TypeError, IndexError) as e:
+            add(p, f"bad cue {v!r}: {e}")
+
+    def number(p, v, lo, hi, what):
+        if not (_num(v) and lo <= v <= (hi if hi is not None else v)):
+            add(p, f"must be a number {what}")
+
+    def cues(key, allowed):
+        v = au.get(key)
+        if v is None:
+            return []
+        if not isinstance(v, list):
+            add(f"audio.{key}", "must be a list of cues" + (" (or one file name)" if key == "music" else ""))
+            return []
+        ok = []
+        for i, c in enumerate(v):
+            p = f"audio.{key}[{i}]"
+            if not isinstance(c, dict):
+                add(p, "must be an object")
+                continue
+            ok.append((p, c))
+            for k in c:
+                if k not in allowed:
+                    add(f"{p}.{k}", f"unknown field (valid: {', '.join(allowed)})")
+            if "gain" in c:
+                number(f"{p}.gain", c["gain"], -120, 24, "of dB from -120 to 24")
+            for k in ("offset", "fade_in", "fade_out"):
+                if k in c:
+                    number(f"{p}.{k}", c[k], 0, None, ">= 0 (seconds)")
+            if "loop" in c and not isinstance(c["loop"], bool):
+                add(f"{p}.loop", "must be true or false")
+            if "duck" in c:
+                number(f"{p}.duck", c["duck"], 0, 60, "of dB from 0 to 60 (0 = no ducking)")
+            if "pan" in c:
+                number(f"{p}.pan", c["pan"], -1, 1, "from -1 (left) to 1 (right)")
+            if "file" in c or key != "beds":
+                e = _rel_file(f"{p}.file", c.get("file"))
+                if e:
+                    errs.append(e)
+            if "until" in c and "at" in c and (_num(c["at"]), _num(c["until"])) == (True, True) and c["until"] <= c["at"]:
+                add(f"{p}.until", "must be later than at")
+            for k in ("at", "until"):
+                if k in c:
+                    cue(f"{p}.{k}", c[k])
+            if key != "beds" and "at" not in c:
+                add(f"{p}.at", "required (seconds or a cue such as line:3)")
+        return ok
+
+    if isinstance(au.get("music"), (list, type(None), str)):
+        if isinstance(au.get("music"), list):
+            cues("music", MUSIC_KEYS)
+    else:
+        add("audio.music", "must be null, one file name, or a list of cues")
+    cues("sfx", SFX_KEYS)
+    for p, c in cues("beds", BED_KEYS):
+        if ("file" in c) == ("ambience" in c):
+            add(p, f"needs exactly one of file or ambience ({', '.join(BED_AMBIENCE)})")
+        elif "ambience" in c and c["ambience"] not in BED_AMBIENCE:
+            add(f"{p}.ambience", f"must be one of {', '.join(BED_AMBIENCE)}")
+        if "segment" in c:
+            if "at" in c or "until" in c:
+                add(f"{p}.segment", "replaces at and until: give a segment, or at/until, not both")
+            if c["segment"] not in segs:
+                add(f"{p}.segment", f"unknown segment {c['segment']!r} (declared segments: {', '.join(map(str, segs)) or 'none'}) -> declare it in the top-level segments")
+    return errs
+
+
+def validate_style_sound(st):
+    """Errors for the style.captions and style.audio keys that SPEC 12 adds."""
+    errs = []
+    cap, au = st.get("captions"), st.get("audio")
+    if isinstance(cap, dict):
+        for k in ("emphasis_color", "highlight_color"):
+            if k in cap and not (isinstance(cap[k], str) and HEX.match(cap[k])):
+                errs.append(f"style.captions.{k}: must be #rrggbb")
+        if "break_before" in cap and not (isinstance(cap["break_before"], list) and all(isinstance(w, str) and norm_word(w) for w in cap["break_before"])):
+            errs.append("style.captions.break_before: must be a list of words a caption line may break before")
+    for g, d in (("captions", cap), ("audio", au)):
+        if not isinstance(d, dict):
+            continue
+        for k, v in d.items():
+            if (g, k) in STYLE_RANGES and (g, k) in (("captions", "emphasis_scale"), ("audio", "duck_depth"), ("audio", "duck_attack"),
+                                                   ("audio", "duck_release"), ("audio", "onset_threshold")):
+                lo, hi, _ = STYLE_RANGES[g, k]
+                if not (_num(v) and lo <= v <= hi) and not ((g, k) == ("audio", "onset_threshold") and v is None):
+                    errs.append(f"style.{g}.{k}: must be a number from {lo} to {hi}" + (" or null (no trimming)" if k == "onset_threshold" else ""))
+    return errs
+
+
+def sound_file_errors(raw, root):
+    """Errors for sound files named in audio.music cues, sfx and beds that are missing, or whose real path (symlinks resolved) is outside the
+    episode folder (SPEC 12.1). The single-file audio.music string keeps its old rules: existing episodes may point anywhere."""
+    au = raw.get("audio") if isinstance(raw.get("audio"), dict) else {}
+    base, errs = Path(root).resolve(), []
+
+    def inside(p):
+        return p.resolve().is_relative_to(base)
+    for key in ("music", "sfx", "beds"):
+        for i, c in enumerate(au.get(key) if isinstance(au.get(key), list) else []):
+            f = c.get("file") if isinstance(c, dict) else None
+            if not isinstance(f, str):
+                continue
+            if not (base / f).is_file():
+                errs.append(f"audio.{key}[{i}].file: {f} not found in {root} -> put the file there, or: stickman set <dir> 'audio.{key}[{i}].file=<path>'")
+            elif not inside(base / f):
+                errs.append(f"audio.{key}[{i}].file: {f} resolves outside the episode folder (a symlink?) -> copy the file into the folder")
+    return errs
+
+
+def sound_warnings(raw):
+    """Warnings ('path: message -> fix') for lines whose alignment has another number of words than the spoken text"""
+    out = []
+    for i, ln in enumerate(raw.get("lines") if isinstance(raw.get("lines"), list) else []):
+        if isinstance(ln, dict) and isinstance(ln.get("text"), str) and isinstance(ln.get("alignment"), list) and not _alignment_errs("", ln["alignment"]):
+            n = len([w for w in re.sub(r"\[[^\]]*\]", "", ln["text"]).split() if re.search(r"\w", w)])
+            if n != len(ln["alignment"]):
+                out.append(f"lines[{i}].alignment: {len(ln['alignment'])} aligned words but the spoken text has {n} -> check that the alignment belongs to this text "
+                           f"(word cues count alignment words; captions share the time out when `display` differs)")
+    return out
 
 
 def uses_sets(world_sets, blocking, shots, lines):
@@ -1092,7 +1337,7 @@ def resolve(root, raw=None):
     """Validated episode -> fully resolved config dict (paths are absolute)."""
     root = Path(root).resolve()
     raw = load_raw(root) if raw is None else raw
-    errs = validate(raw)
+    errs = validate(raw) or sound_file_errors(raw, root)
     if errs:
         raise CliError("episode.json is invalid:\n  " + "\n  ".join(errs) +
                        f"\n-> fix with: stickman set {q(str(root))} <path>=<value>  (or edit {q(str(root / 'episode.json'))})")
@@ -1135,6 +1380,8 @@ def resolve(root, raw=None):
     c["lines"] = [dict(index=i + 1, who=ln["who"], text=ln["text"], audio=ln.get("audio"), gap_after=ln.get("pause_after", ln.get("gap_after")),
                        focus=ln.get("focus"), display=ln.get("display"), id=ln.get("id") or f"L{i + 1:02d}")
                   for i, ln in enumerate(raw["lines"])]
+    for cl, rl in zip(c["lines"], raw["lines"]):  # SPEC 12: per-line gain (dB), word alignment, caption emphasis
+        cl.update(gain=rl.get("gain"), alignment=rl.get("alignment"), emphasis=rl.get("emphasis"))
     b = root / "build"
     c["paths"] = dict(build=b, audio=root / "audio", manifest=root / "audio" / "manifest.json", wav=b / "dialogue.wav",
                       timeline=b / "timeline.json", scene=b / "scene.json", ass=b / "captions.ass", frames=b / "frames",

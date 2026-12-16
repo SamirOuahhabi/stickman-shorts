@@ -106,3 +106,32 @@ def record_frames(root, draft=False):
     keys = segments.keys_of(scene, segments.engine_inputs(cfg))
     for s in segments.of(scene):
         segments.write_record(segments.records_dir(cfg), s, keys[s["id"]], True)
+
+
+def make_click(path, lead=0.1, dur=0.03, tail=0.3, freq=1000):
+    """24 kHz mono wav: `lead` s of silence, a `dur` s tone burst (the audible onset), `tail` s of silence."""
+    sil = lambda d: ["-f", "lavfi", "-t", str(d), "-i", "anullsrc=r=24000:cl=mono"]
+    ff(*sil(lead), "-f", "lavfi", "-i", f"sine=frequency={freq}:duration={dur}:sample_rate=24000", *sil(tail),
+       "-filter_complex", "[0:a][1:a][2:a]concat=n=3:v=0:a=1,volume=0.8[o]", "-map", "[o]", str(path))
+
+
+def make_tone(path, secs, freq=110, rate=44100, channels=2):
+    """music stand-in: a sine of `secs` seconds"""
+    ff("-f", "lavfi", "-i", f"sine=frequency={freq}:duration={secs}:sample_rate={rate}", "-af", "volume=7", "-ac", str(channels), str(path))
+
+
+def read_pcm(path, rate=48000):
+    """(samples per channel as array('f') list) of a file decoded to float stereo at `rate`: [left, right]"""
+    import array
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-ac", "2", "-ar", str(rate), "-f", "f32le", "-"], capture_output=True)
+    assert r.returncode == 0, r.stderr
+    a = array.array("f")
+    a.frombytes(r.stdout)
+    return [a[0::2], a[1::2]]
+
+
+def rms_db(samples, t0, t1, rate=48000):
+    """RMS level in dB of samples[t0*rate:t1*rate]"""
+    import math
+    seg = samples[int(t0 * rate):int(t1 * rate)]
+    return 10 * math.log10(sum(x * x for x in seg) / len(seg) + 1e-20)
