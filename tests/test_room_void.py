@@ -20,7 +20,7 @@ EPISODE_SETS = dict(lounge=dict(use="room", params=dict(dressing="office", windo
 class Node:
     """one recorded ctx.obj / ctx.empty call: name, geometry (None for an empty), parent, local loc and euler rot"""
     def __init__(self, name, geom, parent, loc, rot):
-        self.name, self.geom, self.parent, self.loc, self.rot = name, geom, parent, tuple(loc), tuple(rot)
+        self.name, self.geom, self.parent, self.loc, self.rot, self.mat = name, geom, parent, tuple(loc), tuple(rot), None
 
 
 class Rec:
@@ -36,6 +36,7 @@ class Rec:
 
     def obj(self, name, geom, mat, parent=None, loc=(0, 0, 0), rot=(0, 0, 0), **kw):
         n = Node(name, geom, parent, loc, rot)
+        n.mat = mat
         self.nodes.append(n)
         return n
 
@@ -481,6 +482,24 @@ class Sets(unittest.TestCase):
         for c in ("wide", "mid", "close", "high", "left", "right", "top"):
             self.assertLess(res["cams"][c]["pos"][1], 0.1)
         self.assertEqual(res["cams"]["top"]["look"][2], 0)
+
+    def test_picture_param(self):
+        def pic(**prm):  # the home dressing's picture parts -> {object name: flat colour}
+            ctx = Rec()
+            ctx.ink_flat = lambda h: h
+            run_build("room", dict(dressing="home", **prm), ctx)
+            return {n.name: n.mat for n in ctx.nodes if n.name.startswith("pic_")}
+        day = ("#9fd0f0", "#6fae4f", "#f6cf4a")
+        got = pic()
+        self.assertEqual(set(got), {"pic_frame", "pic_sky", "pic_hill", "pic_sun"})
+        self.assertEqual((got["pic_sky"], got["pic_hill"], got["pic_sun"]), day)  # the default is the day picture, as before
+        self.assertEqual(pic(picture="day"), got)
+        night = pic(picture="night")
+        self.assertEqual(set(night), set(got))
+        self.assertNotEqual((night["pic_sky"], night["pic_hill"], night["pic_sun"]), day)
+        self.assertEqual(pic(picture="none"), {})
+        _, errs = library.resolve_params(INDEX["room"]["meta"], dict(picture="dusk"))
+        self.assertTrue(any("expected one of" in e for e in errs), errs)
 
     def test_bad_params_are_rejected_with_a_message(self):
         for given, frag in ((dict(width=2), "out of range"), (dict(depth=99), "out of range"), (dict(window="front"), "expected one of"),

@@ -43,6 +43,28 @@ class Base(unittest.TestCase):
         self.assertTrue(any(text in x for x in e), (text, e))
 
 
+class OpeningPictureTests(Base):
+    def frames(self, blk):
+        tr, e = track(blk)
+        self.assertEqual(e, [])
+        return [x["frame"] for x in tr.entries]
+
+    def test_place_and_pose_at_line_1_land_on_frame_0(self):
+        self.assertEqual(self.frames([dict(at="line:1", place=dict(ann="london.booth_front")), dict(at="line:1", pose=dict(ann="sit"))]), [0, 0])
+        tr, _ = track([dict(at="line:1", place=dict(ann="london.booth_front"))])
+        self.assertTrue(tr.visible_at("ann", 0))
+        self.assertEqual(tr.set_at("ann", 0), "london")
+
+    def test_what_keeps_its_cue(self):
+        start = TL[0]["start"] - 3  # line 1 minus the default preroll
+        self.assertEqual(self.frames([dict(at="line:1", place=dict(ann=None))]), [start])  # a hide
+        self.assertEqual(self.frames([dict(at="line:1", walk=dict(ann="street.home"), dur=1)]), [start])
+        self.assertEqual(self.frames([dict(at="line:1+10%", place=dict(ann="london.booth_front"))])[0] > start, True)  # not a bare line:1
+        self.assertEqual(self.frames([dict(at="line:1", place=dict(ann="london.booth_inside"), effect="teleport_in", on="ann", dur=1)]), [start, start])
+        self.assertEqual(self.frames([dict(at=0, place=dict(ann=None)), dict(at="line:1", place=dict(ann="london.booth_front"))]), [0, start])  # an earlier explicit state at 0 stays first
+        self.assertEqual(self.frames([dict(at=0.3, place=dict(ann=None)), dict(at="line:1", place=dict(ann="london.booth_front"))]), [7, start])  # earlier explicit state
+
+
 class VisibilityTests(Base):
     def test_place_null_hides_and_place_mark_reveals(self):
         tr, e = track([dict(at=100, place=dict(ann=None)), dict(at=200, place=dict(ann="london.entry_a"))])

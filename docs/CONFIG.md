@@ -631,6 +631,7 @@ Optional and additive: an episode with none of the fields below renders as befor
 
 - `dur` is optional with `walk`, required with `effect`; `dur` and `on` are only valid with `walk` / `effect`. `walk` and `effect` in one entry is an error: the entry has one `dur`, so use two entries.
 - Visibility: an effect with `"reveals": true` (`teleport_in`) hides the character just before it starts and counts them visible from its end; if the same entry also `place`s them, they stay hidden until then. An effect with `"hides": true` (`teleport_out`) counts them hidden from its end. `walk`, `pose` or any non-revealing effect on a hidden character is an error, so a `walk` after a `teleport_in` must start after the effect ends.
+- Opening picture: an entry at exactly `line:1` that has `place` (to marks, none `null`) or `pose` and no `walk` or `effect` lands on frame 0, so the cast stands in place through the lead-in instead of popping in. An entry before it (an earlier explicit cue) keeps the order: then the cue stays at line 1's start minus `shots.preroll`.
 - Effects on one character must not overlap. Entries apply in cue order; same frame, list order.
 - Errors name the entry: unknown set, mark, cast id or effect; walk across sets; hidden character; missing `dur` (effects). When any blocking cue is plain seconds, `validate`/`set` skip the order-dependent checks and `plan` re-checks them (exit 2).
 

@@ -87,7 +87,7 @@ class PlanTests(unittest.TestCase):
                  shots=[dict(at=0, type="set", set="london", cam="establish"), dict(at="line:2", type="set", set="london", cam="booth")])
         sc = build(raw)
         st = {s["id"]: s["entry_state"] for s in sc["segments"]}
-        self.assertEqual(st["s01"]["cast"]["ann"]["position"], dict(mark="street.home", x=-0.6))
+        self.assertEqual(st["s01"]["cast"]["ann"]["position"], dict(mark="london.booth_front"))  # placed at line:1: the opening picture, on screen from frame 0
         a = st["s02"]["cast"]["ann"]
         self.assertEqual((a["set"], a["visible"], a["pose"], a["gesture"]), ("london", True, "stand", None))
         self.assertEqual(a["position"]["mark"], "london.booth_front")

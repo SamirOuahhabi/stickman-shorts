@@ -98,6 +98,16 @@
       "type": "str",
       "default": "",
       "doc": "text on the shop sign or the waiting-room number display (default OPEN / 12)"
+    },
+    "picture": {
+      "type": "enum",
+      "default": "day",
+      "values": [
+        "day",
+        "night",
+        "none"
+      ],
+      "doc": "the framed picture on the home dressing's back wall: a sunny day, a moonlit night, or no picture"
     }
   },
   "marks": {

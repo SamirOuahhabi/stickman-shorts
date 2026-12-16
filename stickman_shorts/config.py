@@ -1329,7 +1329,11 @@ def blocking_track(blocking, cast_ids, sets, index, lines, fps, strict=True, pre
             for k in ("on", "params"):
                 if k in e:
                     add(f"{p}.{k}", "only valid with effect")
+        # a cast placed or posed at line:1 is the opening picture: on screen from frame 0, not after the lead-in (a hide, walk or effect keeps its cue)
+        ent["opening"] = e.get("at") == "line:1" and bool(ent["place"] or ent["pose"]) and not {"walk", "effect"} & e.keys() and None not in ent["place"].values()
         ents.append(ent)
+    for ent in [t for t in ents if t["opening"] and all(o["frame"] >= t["frame"] for o in ents if o is not t)]:  # not past an entry that comes before it (an earlier explicit state)
+        ent["frame"] = 0
     if errs or not strict:
         return tr, errs
 

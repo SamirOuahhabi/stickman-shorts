@@ -242,10 +242,12 @@ def build(ctx, root, params):
         pw = 1.0
         wg = walls["back"][0]
         pt = tw["back"](0)
-        obj("pic_frame", box(pw, 0.04, 0.7, 1.35), mdark, wg, (pt, -0.02, 0), smooth=False, outline=0.012)
-        obj("pic_sky", box(pw - 0.12, 0.02, 0.58, 1.41), ctx.ink_flat("#9fd0f0"), wg, (pt, -0.045, 0), smooth=False)
-        obj("pic_hill", box(pw - 0.12, 0.02, 0.22, 1.41), ctx.ink_flat("#6fae4f"), wg, (pt, -0.05, 0), smooth=False)
-        obj("pic_sun", ell(0.09, 0.01, 0.09, 12), ctx.ink_flat("#f6cf4a"), wg, (pt + pw * 0.22, -0.055, 1.82))
+        if params["picture"] != "none":
+            sky, hill, sun = ("#9fd0f0", "#6fae4f", "#f6cf4a") if params["picture"] == "day" else ("#1f2b4d", "#243f33", "#ece9d8")
+            obj("pic_frame", box(pw, 0.04, 0.7, 1.35), mdark, wg, (pt, -0.02, 0), smooth=False, outline=0.012)
+            obj("pic_sky", box(pw - 0.12, 0.02, 0.58, 1.41), ctx.ink_flat(sky), wg, (pt, -0.045, 0), smooth=False)
+            obj("pic_hill", box(pw - 0.12, 0.02, 0.22, 1.41), ctx.ink_flat(hill), wg, (pt, -0.05, 0), smooth=False)
+            obj("pic_sun", ell(0.09, 0.01, 0.09, 12), ctx.ink_flat(sun), wg, (pt + pw * 0.22, -0.055, 1.82))
 
         def lamp():
             for lx in (1.55, -1.55):

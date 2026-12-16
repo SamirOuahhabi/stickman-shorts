@@ -1203,7 +1203,12 @@ def animate(chars, frames, N, FPS, seed, scene, cast=None):
         arms_amt, body_amt, nod_amt, blink_gap = act_amt["talk_arms"], act_amt["talk_body"], act_amt["listen_nod"], act_amt["blink_interval"]
         envv = scene.get("env", {}).get(cid) or []
         gests = [g for g in scene.get("gestures", []) if g.get("who") == cid]
-        faces = [g for g in scene.get("faces", []) if g.get("who") == cid]
+        faces = sorted((dict(g) for g in scene.get("faces", []) if g.get("who") == cid), key=lambda g: g["start"])
+        for a, b in zip(faces, faces[1:]):  # a face holds until the character's next one instead of dropping to the resting face in between
+            if b["start"] >= a["end"]:
+                a["end"] = b["start"] + b.get("ramp", 8)
+        if faces:
+            faces[-1]["end"] = max(faces[-1]["end"], 10 ** 9)  # and the last one holds to the end of the video
         rnd = random.Random(seed * 131 + ci)
         blinks, t = set(), rnd.uniform(1, 3)
         while blink_gap and t * FPS < N:
@@ -1221,6 +1226,7 @@ def animate(chars, frames, N, FPS, seed, scene, cast=None):
             starts = [ln["start"] for ln in scene.get("lines", []) if ln.get("who") == cid and gr_.random() < 0.5]  # now and then a line starts with a blink
             for f0 in starts + [g[0] for g in gl]:  # ... and so does a glance
                 blinks.update(f0 + k for k in range(-1, 3))
+        blinks = {b for b in blinks if b < N - FPS}  # nobody blinks in the last second: the video must not end on shut eyes
         fs = j["fs"]
         trk, poses = (cast["ms"].get(cid), cast["poses"].get(cid, [])) if cast else (None, [])
 

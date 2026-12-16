@@ -208,6 +208,9 @@ def mix_args(cfg, duration, base, measured=None):
     ins, chains, mix = stems_args(cfg, duration, base)
     chains.append("".join(mix) + f"amix=inputs={len(mix)}:normalize=0:duration=longest,"
                   f"loudnorm=I={a['lufs']}:TP={sty['true_peak']}:LRA=11{loudnorm_extra(measured)},aformat=channel_layouts=stereo:sample_rates=48000,"
+                  # loudnorm's linear second pass does not limit peaks (a loud effect went 1.4 dB over), so a limiter follows it.
+                  # shortcut: a sample-peak limiter 2 dB under the true-peak limit (inter-sample and AAC overshoot measured 1.1 dB); use a true-peak limiter if a file still exceeds it
+                  f"volume=1dB,alimiter=limit={10 ** ((sty['true_peak'] - 1.6) / 20):.4f}:level=false:attack=1:release=50,"  # +1 dB first: the two-pass loudnorm lands about 1 LU low once the limiter has worked
                   f"atrim=duration={duration:.3f}[aout]")
     return ins, chains
 
