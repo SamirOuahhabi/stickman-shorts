@@ -25,7 +25,7 @@ ELEMENTS = {  # type -> allowed fields beyond COMMON, required fields; `items` n
     "counter": dict(fields=("text", "count"), req=("count",), items="values"),
     "bar_chart": dict(fields=("data", "max", "format", "value_labels"), req=("data",), items="data"),
     "line_chart": dict(fields=("data", "max", "min", "format", "value_labels"), req=("data",), items="data"),
-    "diagram": dict(fields=("nodes", "edges", "layout"), req=("nodes",), items="nodes"),
+    "diagram": dict(fields=("nodes", "edges", "layout", "plate_fit"), req=("nodes",), items="nodes"),
     "timeline": dict(fields=("events",), req=("events",), items="events"),
 }
 COMMON = ("id", "type", "at", "until", "anchor", "mode", "in", "out", "steps", "emphasize", "move", "transform", "style", "template", "params", "reveal", "size", "plate")
@@ -36,12 +36,27 @@ TEXT_TYPES = ("title", "chapter", "lower_third", "label", "callout", "highlight"
 EMPHASIS = ("pulse", "underline", "color")
 REVEALS = ("together", "sequence")
 LAYOUTS = ("row", "column", "grid", "ring", "explicit")
+TONES = ("neutral", "accent", "good", "bad", "muted")  # the diagram palette (SPEC 13.3): every tone is derived from style.graphics.colors
+TONE_WEIGHT = dict(neutral=1.0, accent=1.6, good=1.6, bad=1.6, muted=0.7)  # outline weight per tone: colour is never the only carrier
+PLATE_FITS = ("content", "full")
+PHONE_WIDTH = 360  # the preview width the legibility figures are given at
+DIAGRAM_MIN_PHONE_PX = 10.7  # smallest diagram text, in px on a PHONE_WIDTH wide preview of the frame: below it `validate` refuses. min text px = this * frame width / PHONE_WIDTH (32 px at 1080 wide, 57 px at 1920)
+DIAGRAM_MIN_PX = round(DIAGRAM_MIN_PHONE_PX * 1080 / PHONE_WIDTH, 1)  # the same floor in px at a 1080 px wide frame (what clients read as min_text_px_at_1080)
+DIAGRAM_BASE_SCALE = 1.0  # the diagram's text starts at this share of sizes.label (never below the floor) and shrinks towards it only when the boxes do not fit
+DIAGRAM_SHRINK_FIRST = 0.8  # a row shrinks to this share of the base size before it wraps to another row; below it wrapping is tried first
+NODE_GAP = (1.5, 0.8)  # horizontal and vertical space between boxes, in text sizes
+PLATE_PAD = 0.6  # plate padding around the boxes, in text sizes
+EST_CLASSES = (  # `validate` has no browser: a label's width is estimated per character class, em at 1 px, measured in Chrome for the default font (sans-serif, weight 600) and rounded up
+    ("W@", 0.96), ("Mm%", 0.89), ("wOGQ&", 0.78), ("ABCDHKNRU", 0.73), ("EPSVXY", 0.67), ("FLTZJ#$_+<=>~^?", 0.62), ("0123456789", 0.57), ("abcdeghknopqsuvxyz", 0.62),
+    ("trf()[]{}-/\\\"*`", 0.4), (" ilj!I.,:;'|", 0.29))
+EST_UNKNOWN = 1.0  # any other character (symbols, CJK): a full em, on the wide side; accented Latin letters are 0.7
 SIDES = ("left", "right")
 OFFSCREEN = ("hold", "hide")
 GRID = {  # cell -> (fx, fy, px, py): the cell point as a fraction of the safe area, and the pivot of the element box placed on it
     "top": (0.5, 0, 0.5, 0), "bottom": (0.5, 1, 0.5, 1), "left": (0, 0.5, 0, 0.5), "right": (1, 0.5, 1, 0.5), "center": (0.5, 0.5, 0.5, 0.5),
     "upper_third": (0.5, 1 / 6, 0.5, 0.5), "lower_third": (0.5, 5 / 6, 0.5, 0.5),
     "top_left": (0, 0, 0, 0), "top_right": (1, 0, 1, 0), "bottom_left": (0, 1, 0, 1), "bottom_right": (1, 1, 1, 1)}
+PART_AT = ("top", "center", "bottom")
 ANCHOR_PARTS = ("head", "head_top", "hand_left", "hand_right")
 DEFAULT_PIVOT_3D = (0.5, 1.0)  # a label sits above its 3D anchor
 EASES = ("linear", "in_quad", "out_quad", "in_out_quad", "in_cubic", "out_cubic", "in_out_cubic", "out_back")
@@ -51,7 +66,7 @@ TOKENS = dict(
     font=dict(family="sans-serif", files=[]),
     weights=dict(title=700, label=600, body=400, number=700),
     sizes=dict(title=84, label=44, body=38, number=96),
-    colors=dict(ink="#000000", paper="#ffffff", accent="#1a56db", muted="#555555", board=None),
+    colors=dict(ink="#000000", paper="#ffffff", accent="#1a56db", muted="#555555", good="#15803d", bad="#b91c1c", board=None),
     stroke=6, radius=16, shadow=False, plate=True, plate_contrast=4.5,
     ease="in_out_cubic", dur_in=0.4, dur_out=0.3, dur_step=0.35, min_size=0.6,
     safe_area=dict(left=5, right=5, top=5, bottom=5), offscreen="hide", captions_on_top=True, browser=None)
@@ -220,7 +235,16 @@ def anchor_key(a):
     """the 3D anchor id the engine exports for anchor dict `a` (None for a grid anchor)"""
     if "cast" in a:
         return f"cast:{a['cast']}:{a['part']}"
-    return f"prop:{a['prop']}" if "prop" in a else None
+    return f"prop:{a['prop']}" + (f"@{a['at']}" if a.get("at") else "") if "prop" in a else None
+
+
+def norm_anchors(g):
+    """fill the default `at` of a set-part anchor (in place): `top` for a label (it sits above the part), none (the part's origin, its foot) for the other types"""
+    if g.get("type") == "label":
+        for a in [g.get("anchor"), *[m.get("to") for m in g.get("move") or () if isinstance(m, dict)]]:
+            if isinstance(a, dict) and "prop" in a and "at" not in a:
+                a["at"] = "top"
+    return g
 
 
 def validate_anchor(add, path, a, cast_ids, sets, allow_pivot=True):
@@ -229,7 +253,7 @@ def validate_anchor(add, path, a, cast_ids, sets, allow_pivot=True):
     keys = [k for k in ("grid", "cast", "prop") if k in a]
     if len(keys) != 1:
         return add(path, "needs exactly one of grid, cast, prop -> e.g. {\"grid\": \"center\"}")
-    allowed = {"grid": ("grid", "x", "y", "pivot"), "cast": ("cast", "part", "dx", "dy", "pivot", "offscreen"), "prop": ("prop", "dx", "dy", "pivot", "offscreen")}[keys[0]]
+    allowed = {"grid": ("grid", "x", "y", "pivot"), "cast": ("cast", "part", "dx", "dy", "pivot", "offscreen"), "prop": ("prop", "at", "dx", "dy", "pivot", "offscreen")}[keys[0]]
     for k in a:
         if k not in allowed:
             add(f"{path}.{k}", f"unknown field (valid: {', '.join(allowed)})")
@@ -250,6 +274,8 @@ def validate_anchor(add, path, a, cast_ids, sets, allow_pivot=True):
         info, have = sets[sid]
         if not camera.part_listed(have, name):
             add(f"{path}.prop", f"set {sid} has no part {name!r} (parts: {', '.join(have) or 'none'})" + C.hidden(info, "parts", name))
+    if "at" in a and "prop" in a and a["at"] not in PART_AT:
+        add(f"{path}.at", f"must be one of {', '.join(PART_AT)} (the part's bounding box: its top, centre or bottom; default top for a label, else the part's origin)")
     for k in ("x", "y", "dx", "dy"):
         if k in a and not (C._num(a[k]) and -200 <= a[k] <= 200):
             add(f"{path}.{k}", "must be a percentage from -200 to 200 (of the frame width for x and dx, of the height for y and dy)")
@@ -350,7 +376,7 @@ def validate(raw):
                     add(f"{p}.{k}.ease", f"must be one of {', '.join(EASES)}")
         if "reveal" in g and (g["reveal"] not in REVEALS or "items" not in spec):
             add(f"{p}.reveal", f"must be one of {', '.join(REVEALS)}" if "items" in spec else f"type {typ} has nothing to reveal one by one")
-        _timed_list(add, p, g, "steps", ("at", "dur", "ease", "value"), spec, typ)
+        _timed_list(add, p, g, "steps", ("at", "dur", "ease", "value") + (("node", "edge", "tone", "remove") if typ == "diagram" else ()), spec, typ)
         _timed_list(add, p, g, "emphasize", ("at", "effect", "dur", "item", "amount", "hold"), spec, typ)
         _timed_list(add, p, g, "move", ("at", "to", "dur", "ease"), spec, typ)
         _timed_list(add, p, g, "transform", ("at", "dur", "ease", "scale", "rotate", "opacity", "value", "values"), spec, typ)
@@ -368,6 +394,9 @@ def validate(raw):
             params, perrs = library.resolve_params(lib[tpl]["meta"], g.get("params")) if isinstance(g.get("params", {}), dict) else ({}, [f"params must be an object"])
             errs += [f"{p}.params: {e}" for e in perrs]
         _content_errs(add, p, g, typ)
+        if typ == "diagram" and not any(e.startswith(p + ".") for e in errs):
+            for path, msg in diagram_errors(g, p, raw, st):
+                add(path, msg)
     return errs
 
 
@@ -461,6 +490,39 @@ def _fmt_errs(add, path, f):
             add(f"{path}.{k}", "must be a short string")
 
 
+def edit_conflicts(g, p, at_of=lambda c: c if C._num(c) else None):
+    """[(path, message)] for the steps of a diagram that recolour or remove: one that removes every box, two on the same box or arrow at the same cue, one on a box or arrow (or an
+    `emphasize` of a box) after its removal. `at_of(cue)` is a comparable time or None when it cannot be told (validate: only plain seconds; resolve_items: frames)."""
+    out, ids = [], [n.get("id") for n in g.get("nodes") or () if isinstance(n, dict)]
+    steps = [(j, e) for j, e in enumerate(g.get("steps") or ()) if isinstance(e, dict) and (isinstance(e.get("node"), str) or isinstance(e.get("edge"), int)) and isinstance(e.get("at"), (str, int, float))]
+    key = lambda e: ("node", e["node"]) if "node" in e else ("edge", e["edge"])
+    name = lambda k: f"box {k[1]!r}" if k[0] == "node" else f"arrow {k[1]}"
+    gone = {}
+    for j, e in steps:
+        if e.get("remove") is True:
+            gone.setdefault(key(e), []).append((j, e["at"]))
+    if ids and all(("node", i) in gone for i in ids):
+        out.append((f"{p}.steps", "removes every box -> end the diagram with `out` (it fades the whole diagram) instead"))
+    for k, rs in gone.items():
+        if len(rs) > 1:
+            out.append((f"{p}.steps[{rs[1][0]}]", f"{name(k)} is removed twice (valid: once)"))
+    seen = {}
+    for j, e in steps:
+        k, a = key(e), e["at"]
+        if (k, a) in seen:
+            out.append((f"{p}.steps[{j}].at", f"{name(k)} already has a step at {a!r} (steps[{seen[(k, a)]}]) -> give them different cues"))
+        seen.setdefault((k, a), j)
+        for rj, ra in gone.get(k, ()):
+            if e.get("remove") is not True and at_of(a) is not None and at_of(ra) is not None and at_of(a) >= at_of(ra):
+                out.append((f"{p}.steps[{j}].at", f"{name(k)} is removed by steps[{rj}] at {ra!r}; this step comes after it (valid: before the removal)"))
+    for j, e in enumerate(g.get("emphasize") or ()):
+        if isinstance(e, dict) and isinstance(e.get("item"), int) and 0 <= e["item"] < len(ids) and ("node", ids[e["item"]]) in gone and isinstance(e.get("at"), (str, int, float)):
+            rj, ra = gone[("node", ids[e["item"]])][0]
+            if at_of(e["at"]) is not None and at_of(ra) is not None and at_of(e["at"]) >= at_of(ra):
+                out.append((f"{p}.emphasize[{j}].at", f"box {ids[e['item']]!r} is removed by steps[{rj}] at {ra!r}; this emphasis comes after it (valid: before the removal)"))
+    return out
+
+
 def _content_errs(add, p, g, typ):
     for k in ("text", "sub", "number", "alt"):
         if k in g:
@@ -524,13 +586,15 @@ def _content_errs(add, p, g, typ):
                     add(q, "must be an object {id, text}")
                     continue
                 for k in n:
-                    if k not in ("id", "text", "x", "y"):
-                        add(f"{q}.{k}", "unknown field (valid: id, text, x, y)")
+                    if k not in ("id", "text", "tone", "x", "y"):
+                        add(f"{q}.{k}", "unknown field (valid: id, text, tone, x, y)")
                 if not (isinstance(n.get("id"), str) and ID.match(n["id"])) or n["id"] in ids:
                     add(f"{q}.id", "required: a unique name")
                 else:
                     ids.append(n["id"])
                 _text_err(add, f"{q}.text", n.get("text"), maxlen=120)
+                if "tone" in n and n["tone"] not in TONES:
+                    add(f"{q}.tone", f"must be one of {', '.join(TONES)}")
                 for k in ("x", "y"):
                     if k in n and not (C._num(n[k]) and 0 <= n[k] <= 100):
                         add(f"{q}.{k}", "must be a percentage 0 to 100 of the diagram's box")
@@ -538,14 +602,39 @@ def _content_errs(add, p, g, typ):
                         add(f"{q}.{k}", "required by layout explicit")
         if g.get("layout", "row") not in LAYOUTS:
             add(f"{p}.layout", f"must be one of {', '.join(LAYOUTS)}")
-        for j, e in enumerate(g.get("edges") or []) if isinstance(g.get("edges", []), list) else ():
+        if g.get("plate_fit", "content") not in PLATE_FITS:
+            add(f"{p}.plate_fit", f"must be one of {', '.join(PLATE_FITS)} (content: the plate follows the boxes; full: the plate is the whole `size`)")
+        edges = g.get("edges") if isinstance(g.get("edges"), list) else []
+        for j, e in enumerate(edges):
             q = f"{p}.edges[{j}]"
-            if not isinstance(e, dict) or any(k not in ("from", "to", "text") for k in e):
-                add(q, "must be an object {from, to, text?} (node ids)")
+            if not isinstance(e, dict) or any(k not in ("from", "to", "text", "tone") for k in e):
+                add(q, "must be an object {from, to, text?, tone?} (node ids)")
             elif e.get("from") not in ids or e.get("to") not in ids:
                 add(q, f"from and to must be node ids (valid: {', '.join(ids)})")
+            elif "tone" in e and e["tone"] not in TONES:
+                add(f"{q}.tone", f"must be one of {', '.join(TONES)}")
         if "edges" in g and not isinstance(g["edges"], list):
             add(f"{p}.edges", "must be a list of {from, to}")
+        for j, e in enumerate(g.get("steps") or []) if isinstance(g.get("steps"), list) else ():
+            if not (isinstance(e, dict) and ("node" in e or "edge" in e or "tone" in e or "remove" in e)):
+                continue  # a plain reveal step
+            q = f"{p}.steps[{j}]"
+            if ("node" in e) == ("edge" in e):
+                add(q, "a step that changes a box or arrow needs exactly one of `node` (a node id) and `edge` (an index into edges)")
+            elif "node" in e and e["node"] not in ids:
+                add(f"{q}.node", f"unknown node id {e['node']!r} (valid: {', '.join(ids)})")
+            elif "edge" in e and not (isinstance(e["edge"], int) and not isinstance(e["edge"], bool) and 0 <= e["edge"] < len(edges)):
+                add(f"{q}.edge", f"must be an index into edges (0 to {len(edges) - 1})" if edges else "this diagram has no edges")
+            if "tone" not in e and e.get("remove") is not True:
+                add(q, f"needs `tone` (one of {', '.join(TONES)}) to recolour it or `remove: true` to take it out")
+            if "tone" in e and e["tone"] not in TONES:
+                add(f"{q}.tone", f"must be one of {', '.join(TONES)}")
+            if "remove" in e and not isinstance(e["remove"], bool):
+                add(f"{q}.remove", "must be true or false")
+            if e.get("remove") is True and "tone" in e:
+                add(q, "give `tone` and `remove` in separate steps")
+        for path, msg in edit_conflicts(g, p):
+            add(path, msg)
     if typ == "timeline":
         ev = g.get("events")
         if not (isinstance(ev, list) and 2 <= len(ev) <= 12):
@@ -560,8 +649,9 @@ def _content_errs(add, p, g, typ):
                     add(q, "must be {\"label\": text, \"pos\": number?, \"text\": detail?}")
                 elif "pos" in e and not C._num(e["pos"]):
                     add(f"{q}.pos", "must be a number")
-    if g.get("reveal") and g.get("steps"):
-        add(f"{p}.reveal", "not allowed with `steps` (the steps reveal the items)")
+    plain = [e for e in g.get("steps") or () if not (isinstance(e, dict) and ("node" in e or "edge" in e))] if isinstance(g.get("steps"), list) else []
+    if g.get("reveal") and plain:  # a step that recolours or removes a box reveals nothing, so it may go with `reveal`
+        add(f"{p}.reveal", "not allowed with `steps` that reveal (the steps reveal the items; steps with `node` or `edge` are fine)")
 
 
 # ---------------------------------------------------------------- the graphics templates (library/graphics/<id>/)
@@ -654,8 +744,15 @@ def caps():
         modes=list(MODES), verbs=dict(**{"in": list(VERBS_IN), "out": list(VERBS_OUT)}, emphasize=list(EMPHASIS), move="anchor", transform=["scale", "rotate", "opacity", "value", "values"]),
         eases=list(EASES), reveals=list(REVEALS), layouts=list(LAYOUTS), roles=list(ROLES),
         anchors=dict(grid={k: dict(x=v[0], y=v[1], pivot=[v[2], v[3]]) for k, v in GRID.items()}, cast_parts=list(ANCHOR_PARTS), prop="<set id>.<part name>",
-                     offscreen=list(OFFSCREEN), fields=dict(grid=["grid", "x", "y", "pivot"], cast=["cast", "part", "dx", "dy", "pivot", "offscreen"], prop=["prop", "dx", "dy", "pivot", "offscreen"])),
+                     offscreen=list(OFFSCREEN), fields=dict(grid=["grid", "x", "y", "pivot"], cast=["cast", "part", "dx", "dy", "pivot", "offscreen"], prop=["prop", "at", "dx", "dy", "pivot", "offscreen"]), prop_at=list(PART_AT)),
         style=flat, templates={t: dict(element=v["meta"].get("element"), version=v["meta"].get("version"), params=v["meta"].get("params", {})) for t, v in tpl.items()},
+        diagram=dict(tones=list(TONES), tone_outline_weight=dict(TONE_WEIGHT), tone_colors={t: tone_style(TOKENS["colors"], t) for t in TONES}, plate_fit=list(PLATE_FITS), plate_fit_default="content",
+                     max_nodes=16, node_fields=["id", "text", "tone", "x", "y"], edge_fields=["from", "to", "text", "tone"], step_fields=["at", "dur", "ease", "node", "edge", "tone", "remove"],
+                     step_verbs=dict(recolor="{node|edge, tone}", remove="{node|edge, remove: true}"), after_remove="hold: the other boxes keep their place and the plate keeps its size",
+                     emphasize_hold_default=True, min_text_px_at_1080=DIAGRAM_MIN_PX, min_text_px_phone=DIAGRAM_MIN_PHONE_PX, phone_width=PHONE_WIDTH, base_text_share_of_label=DIAGRAM_BASE_SCALE, shrink_before_wrap=DIAGRAM_SHRINK_FIRST,
+                     gap_in_text_sizes=dict(x=NODE_GAP[0], y=NODE_GAP[1]), plate_padding_in_text_sizes=PLATE_PAD, estimate=dict(classes=[dict(chars=c, em=w) for c, w in EST_CLASSES], unknown_em=EST_UNKNOWN),
+                     fit="boxes are uniform; a row wraps to balanced rows after shrinking to shrink_before_wrap; text never below min_text_px_phone px on a phone_width px preview (32 px at 1080 wide, 57 px at 1920 wide); "
+                         "`validate` errors with the count that fits; ring and explicit shrink text until no two boxes touch, else the overlapping pair is named"),
         cues=list(C.CUE_SYNTAXES))
 
 
@@ -700,8 +797,9 @@ def anchor_specs(items):
 
     def one(a):
         if isinstance(a, dict) and (k := anchor_key(a)):
-            out[k] = {x: a[x] for x in ("cast", "part", "prop") if x in a}
+            out[k] = {x: a[x] for x in ("cast", "part", "prop", "at") if x in a}
     for g in items or ():
+        g = norm_anchors(copy.deepcopy(g))
         for k in ("anchor", "from", "to", "target"):
             one(g.get(k))
         for m in g.get("move") or ():
@@ -781,6 +879,182 @@ def _wrap(width, para, s, max_w):
     return lines
 
 
+# ---------------------------------------------------------------- diagram tones and fit (SPEC 13.3)
+def best_ink(bg, colors):
+    """the text colour on `bg` with the higher contrast of ink and paper (always at least 4.5:1: the better of black and white is never below 4.58)"""
+    return max((colors["ink"], colors["paper"]), key=lambda c: contrast(c, bg))
+
+
+def tone_style(colors, tone):
+    """{fill, ink, border, weight} of a diagram tone from the style colours: neutral = paper with ink (the look before tones), accent/good/bad = the colour as fill with the
+    better of ink and paper as text and a darker outline, muted = a tint of the muted colour with muted text (ink when muted is too pale). `weight` multiplies the outline width."""
+    if tone == "neutral":
+        return dict(fill=colors["paper"], ink=colors["ink"], border=colors["ink"], weight=TONE_WEIGHT[tone])
+    if tone == "muted":
+        fill = mix(colors["paper"], colors["muted"], 0.12)
+        ink = colors["muted"] if contrast(colors["muted"], fill) >= 4.5 else colors["ink"]
+        return dict(fill=fill, ink=ink, border=colors["muted"], weight=TONE_WEIGHT[tone])
+    fill = colors[tone]
+    return dict(fill=fill, ink=best_ink(fill, colors), border=mix(fill, colors["ink"], 0.45), weight=TONE_WEIGHT[tone])
+
+
+def est_width(text):
+    """width of `text` at 1 px, estimated without a browser from EST_CLASSES: within about 10 % of Chrome's, on the wide side (the layout measures and is authoritative)"""
+    return sum(next((w for cs, w in EST_CLASSES if c in cs), 0.7 if 0xC0 <= ord(c) <= 0x24F else EST_UNKNOWN) for c in text)
+
+
+def _lines_w(width, text):
+    return max(width(x) for x in text.split("\n"))
+
+
+def _node_box(width, texts, s, max_w, lh):
+    """(nw, nh, fits, wrapped) of the uniform box at text size s, never wider than max_w (text wraps only when it must)"""
+    padx = 0.5 * s
+    nat = max(_lines_w(width, t) * s for t in texts) + 2 * padx
+    nw = min(max(nat, 2 * s), max(max_w, 3 * s))
+    fits = [fit_text(width, t, s, s, nw - 2 * padx, None, lh) for t in texts]
+    return nw, max(max(f["h"] for f in fits) + 1.0 * s, 1.8 * s), fits, any(f["wrapped"] for f in fits)
+
+
+def _sizes(base, lo):
+    out, s = [], base
+    step = max(1.0, base * 0.03)
+    while s > lo + 1e-6:
+        out.append(s)
+        s -= step
+    return out + [lo]
+
+
+def _overlap(ctr, nw, nh, gap):
+    """(i, j) of the first two boxes closer than `gap`, else None"""
+    for i in range(len(ctr)):
+        for j in range(i + 1, len(ctr)):
+            if abs(ctr[i][0] - ctr[j][0]) < nw + gap and abs(ctr[i][1] - ctr[j][1]) < nh + gap:
+                return i, j
+    return None
+
+
+def diagram_fit(width, texts, lay, avail_w, avail_h, base, min_px, lh=1.15, edge_texts=(), pos=None, fit="content"):
+    """Lay the boxes of a diagram out inside a plate of at most avail_w x avail_h px. `width(s)` is the width of s at 1 px. Rows, columns and grids: the text starts at `base` and
+    shrinks to DIAGRAM_SHRINK_FIRST of it, then a row wraps to more rows (balanced), then the text shrinks down to `min_px`; it never goes below. Ring and explicit (`pos`: [(x, y)] in %)
+    shrink the text until no two boxes touch. -> dict(ok, size, nw, nh, fits, ctr, w, h, cols, rows, pair, per_row, per_col). Not ok: nothing fits at `min_px` (`pair`: the first two
+    overlapping boxes of a ring or explicit layout; `per_row`, `per_col`: how many boxes one row and one column hold at `min_px`)."""
+    n = len(texts)
+    edge_w = lambda s: max([_lines_w(width, t) * 0.7 * s for t in edge_texts], default=0) + 2.2 * s  # the label and a visible stretch of arrow on both sides
+
+    def pack(s, nw, nh, fits, ctr, w, h, cols, rows):
+        return dict(ok=True, size=s, nw=nw, nh=nh, fits=fits, ctr=ctr, w=w, h=h, cols=cols, rows=rows)
+
+    def spread(s, nw, nh, fits, cols, rows, gx, gy):
+        pad, full = PLATE_PAD * s, fit == "full"
+        cw, ch = cols * nw + (cols - 1) * gx, rows * nh + (rows - 1) * gy
+        cell_w, cell_h = (avail_w / cols, avail_h / rows) if full else (nw + gx, nh + gy)
+        ox, oy = (0, 0) if full else (pad, pad)
+        ctr = []
+        for i in range(n):
+            r, c = divmod(i, cols)
+            off = (cols - min(cols, n - r * cols)) * cell_w / 2  # a short last row is centred
+            ctr.append((ox + off + (c + 0.5) * cell_w - (0 if full else gx / 2), oy + (r + 0.5) * cell_h - (0 if full else gy / 2)))
+        return pack(s, nw, nh, fits, ctr, avail_w if full else cw + 2 * pad, avail_h if full else ch + 2 * pad, cols, rows)
+
+    if lay in ("ring", "explicit"):
+        pair = None
+        for s in _sizes(base, min_px):
+            iw, ih = avail_w - 2 * PLATE_PAD * s, avail_h - 2 * PLATE_PAD * s
+            nw, nh, fits, wrapped = _node_box(width, texts, s, iw * 0.3, lh)
+            if lay == "ring":
+                ctr = [(iw / 2 + (iw - nw) / 2 * math.cos(-math.pi / 2 + 2 * math.pi * i / n) * 0.98, ih / 2 + (ih - nh) / 2 * math.sin(-math.pi / 2 + 2 * math.pi * i / n) * 0.98) if n > 1 else (iw / 2, ih / 2)
+                       for i in range(n)]
+            else:
+                ctr = [(x / 100 * (iw - nw) + nw / 2, y / 100 * (ih - nh) + nh / 2) for x, y in pos]
+            pair = _overlap(ctr, nw, nh, 0.15 * s)
+            if pair is None and (not wrapped or s <= min_px + 1e-6):
+                pad = PLATE_PAD * s
+                if fit == "full":  # the positions as laid out, inside the whole plate
+                    return pack(s, nw, nh, fits, [(x + pad, y + pad) for x, y in ctr], avail_w, avail_h, None, None)
+                xs0, xs1 = min(x - nw / 2 for x, _ in ctr), max(x + nw / 2 for x, _ in ctr)
+                ys0, ys1 = min(y - nh / 2 for _, y in ctr), max(y + nh / 2 for _, y in ctr)
+                return pack(s, nw, nh, fits, [(x - xs0 + pad, y - ys0 + pad) for x, y in ctr], xs1 - xs0 + 2 * pad, ys1 - ys0 + 2 * pad, None, None)
+        return dict(ok=False, size=min_px, pair=pair, per_row=None, per_col=None)
+
+    if lay == "column":
+        options = [1]
+    elif lay == "grid":
+        c0 = min(n, max(1, round(math.sqrt(n * avail_w / avail_h))))
+        options = list(range(c0, 0, -1))
+    else:
+        options = []
+        for r in range(1, n + 1):
+            c = math.ceil(n / r)
+            if c not in options:
+                options.append(c)
+    top = _sizes(base, max(min_px, base * DIAGRAM_SHRINK_FIRST))
+    low = _sizes(base * DIAGRAM_SHRINK_FIRST, min_px) if base * DIAGRAM_SHRINK_FIRST > min_px else []
+    for allow_wrap in (False, True):  # first without breaking any label; only when nothing fits, wrap labels at the floor
+        for sizes in (top, low):
+            for cols in options:
+                rows = math.ceil(n / cols)
+                for s in sizes:
+                    gx, gy = max(NODE_GAP[0] * s, edge_w(s)) if cols > 1 and edge_texts else NODE_GAP[0] * s, NODE_GAP[1] * s
+                    iw, ih = avail_w - 2 * PLATE_PAD * s, avail_h - 2 * PLATE_PAD * s
+                    nw, nh, fits, wrapped = _node_box(width, texts, s, (iw - (cols - 1) * gx) / cols, lh)
+                    if (wrapped and not (allow_wrap and s <= min_px + 1e-6)) or cols * nw + (cols - 1) * gx > iw + 1e-6 or rows * nh + (rows - 1) * gy > ih + 1e-6:
+                        continue
+                    return spread(s, nw, nh, fits, cols, rows, gx, gy)
+    s = min_px
+    gx, gy = NODE_GAP[0] * s, NODE_GAP[1] * s
+    iw, ih = avail_w - 2 * PLATE_PAD * s, avail_h - 2 * PLATE_PAD * s
+    nw, nh, _, _ = _node_box(width, texts, s, iw, lh)
+    return dict(ok=False, size=min_px, pair=None, per_row=max(0, int((iw + gx) // (nw + gx))), per_col=max(0, int((ih + gy) // (nh + gy))), need_h=nh + 2 * PLATE_PAD * s, avail_h=avail_h)
+
+
+def diagram_message(g, r):
+    """the validation text for a diagram that does not fit (`r` is a failed diagram_fit)"""
+    lay = g.get("layout", "row")
+    if r["pair"] is not None:
+        a, b = (g["nodes"][i]["id"] for i in r["pair"])
+        return (f"boxes {a!r} and {b!r} overlap even at the smallest text size ({r['size']:.0f} px at this frame width = {DIAGRAM_MIN_PHONE_PX} px on a {PHONE_WIDTH} px phone preview) -> move them apart (x, y), use fewer boxes, shorter text, or a larger `size`"
+                if lay == "explicit" else
+                f"a ring of {len(g['nodes'])} boxes with labels this long does not fit: boxes {a!r} and {b!r} overlap at the smallest text size -> use fewer boxes, shorter text, a larger `size` or layout grid")
+    if r["per_col"] == 0:
+        return (f"not even one row of boxes fits the height of `size`: at the smallest text size ({r['size']:.0f} px, {DIAGRAM_MIN_PHONE_PX} px on a {PHONE_WIDTH} px phone preview) a plate needs "
+                f"{r['need_h']:.0f} px but `size.h` gives {r['avail_h']:.0f} px at this frame size -> raise size.h")
+    if lay == "column":
+        return f"at most {r['per_col']} boxes per column at this aspect with labels this long (text never below {r['size']:.0f} px, {DIAGRAM_MIN_PHONE_PX} px on a {PHONE_WIDTH} px phone preview) -> use fewer boxes, shorter labels, a taller `size` or layout grid"
+    return (f"at most {r['per_row']} boxes per row and {r['per_col']} rows at this aspect with labels this long (text never below {r['size']:.0f} px, {DIAGRAM_MIN_PHONE_PX} px on a {PHONE_WIDTH} px phone preview) "
+            f"-> use fewer boxes, shorter labels, a larger `size`, or layout row (it wraps) / grid")
+
+
+def diagram_geometry(raw_item, W, H, tk, width):
+    """(texts, kwargs of diagram_fit) of a diagram item at output size W x H: the available plate size, the base and the minimum text size"""
+    k = min(W, H) / 1080
+    sz = raw_item.get("size") or {}
+    s_ = tk["safe_area"]
+    sw, sh = W * (1 - (s_["left"] + s_["right"]) / 100), H * (1 - (s_["top"] + s_["bottom"]) / 100)
+    w = min(sz.get("w", DEFAULT_SIZE["diagram"][0]) * W / 100, sw)
+    h = min(sz.get("h", DEFAULT_SIZE["diagram"][1]) * H / 100, sh)
+    nodes = raw_item["nodes"]
+    lay = raw_item.get("layout", "row")
+    min_px = DIAGRAM_MIN_PHONE_PX * W / PHONE_WIDTH  # the floor follows the frame width, so it is legible on a phone in 16:9 too
+    return dict(width=width, texts=[nd["text"] for nd in nodes], lay=lay, avail_w=w, avail_h=h, base=max(tk["sizes"]["label"] * k * DIAGRAM_BASE_SCALE, min_px), min_px=min_px,
+                edge_texts=[e["text"] for e in raw_item.get("edges") or () if e.get("text")], pos=[(nd.get("x", 50), nd.get("y", 50)) for nd in nodes], fit=raw_item.get("plate_fit", "content"))
+
+
+def diagram_errors(g, p, raw, st):
+    """[(path, message)]: the diagram's boxes do not fit at the smallest text size. Widths are estimated (EST_EM per character: no browser here); the layout step measures."""
+    fmt = raw.get("format", "vertical")
+    if fmt not in C.FORMATS:
+        return []
+    W, H = C.FORMATS[fmt]
+    ok = lambda tree, item: tree if isinstance(tree, dict) and not validate_tokens(tree, "x", item) else None  # bad tokens are reported elsewhere
+    tk = merge_tokens(ok(st, False), ok(g.get("style"), True))
+    kw = diagram_geometry(g, W, H, tk, est_width)
+    r = diagram_fit(**kw)
+    if r["ok"]:
+        return []
+    return [(f"{p}.layout" if g.get("layout") in ("explicit", "ring") else f"{p}.nodes", diagram_message(g, r))]
+
+
 # ---------------------------------------------------------------- resolving the items (cues -> frames) and building the plan
 def _cue(cue, lines, fps, preroll, what):
     try:
@@ -794,7 +1068,7 @@ def resolve_items(raw_items, lines, fps, frames, preroll):
     out = []
     for i, g in enumerate(raw_items or ()):
         p = f"graphics[{i}]"
-        it = copy.deepcopy(g)
+        it = norm_anchors(copy.deepcopy(g))
         it["at"], it["until"] = _cue(g["at"], lines, fps, preroll, p + ".at"), _cue(g["until"], lines, fps, preroll, p + ".until")
         if it["until"] <= it["at"]:
             raise GraphicsError(f"{p}.until: frame {it['until']} is not after `at` (frame {it['at']}) -> use a later cue")
@@ -804,6 +1078,10 @@ def resolve_items(raw_items, lines, fps, frames, preroll):
         for key in ("steps", "emphasize", "move", "transform"):
             if key in g:
                 it[key] = sorted(({**e, "at": _cue(e["at"], lines, fps, preroll, f"{p}.{key}[{j}].at")} for j, e in enumerate(g[key])), key=lambda e: e["at"])
+        if it["type"] == "diagram":  # cues that were not comparable in `validate` are frames now
+            bad = edit_conflicts(it, p, lambda c: c)
+            if bad:
+                raise GraphicsError(f"{bad[0][0]}: {bad[0][1]}")
         if it["type"] == "counter" and "at" in g["count"]:
             it["count"] = dict(g["count"], at=_cue(g["count"]["at"], lines, fps, preroll, p + ".count.at"))
         out.append(it)

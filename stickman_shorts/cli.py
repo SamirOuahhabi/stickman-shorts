@@ -437,14 +437,17 @@ def cmd_plan(a):
 def cmd_stills(a):
     cfg = config.resolve(a.dir)
     gfx_render.require_browser(cfg)  # fail before any rendering when graphics need a browser that is not there
-    ensure_plan(cfg, ensure_prep(cfg), draft=a.draft)
+    gfx_render.check_layout(cfg, ensure_plan(cfg, ensure_prep(cfg), draft=a.draft))  # a diagram that does not fit fails here, before the Blender render
     for old in cfg["paths"]["stills"].glob("*.png"):
         old.unlink()
     run_blender(cfg, "stills")
     if cfg.get("graphics"):
         sc = json.loads(cfg["paths"]["scene"].read_text(encoding="utf-8"))
+        ensure_report(cfg, sc)
         overlay_graphics(cfg, sc, [(s["start"] + int(0.6 * (s["end"] - s["start"])), cfg["paths"]["stills"] / f"{s['id']}.png") for s in sc["shots"]],
                          (sc["render"]["width"], sc["render"]["height"]))
+    else:
+        ensure_report(cfg, None)
     media.contact_sheet(cfg)
     out(f"stills: {cfg['paths']['stills']}  sheet: {cfg['paths']['sheet']}")
 
@@ -569,6 +572,22 @@ def build_graphics(cfg, scene, size=None, with_report=True):
         return str(lst.relative_to(cfg["paths"]["build"])), gfx.setup.tokens["captions_on_top"]
 
 
+def ensure_report(cfg, scene):
+    """build/graphics_report.json for the commands that do not render the layer (stills, animatic): written when it is missing or older than episode.json, build/timeline.json or
+    build/scene.json (new audio or a re-plan moves frames); it costs about half a second (layout and sampled states, no layer is drawn). The contrast figures need build/frames and say
+    so when they are not there. An episode without graphics has no report: a leftover one from before its graphics were removed is deleted."""
+    rp = cfg["paths"]["build"] / "graphics_report.json"
+    if not cfg.get("graphics"):
+        rp.unlink(missing_ok=True)
+        return
+    ins = [cfg["paths"][k] for k in ("episode", "timeline", "scene")]
+    if rp.exists() and rp.stat().st_mtime >= max((f.stat().st_mtime for f in ins if f.exists()), default=0):
+        return
+    with gfx_render.Gfx(cfg, scene, run_blender=run_blender) as gfx:
+        res = cfg["paths"]["build"] / "resolved.json"
+        write_json(rp, gfx_render.report(gfx, resolved=json.loads(res.read_text(encoding="utf-8")) if res.exists() else None))
+
+
 def cmd_graphics(a):
     cfg = config.resolve(a.dir)
     gfx_render.require_browser(cfg)  # fail before any rendering when graphics need a browser that is not there
@@ -660,6 +679,7 @@ def cmd_animatic(a):
     gfx_render.require_browser(cfg)  # fail before any rendering when graphics need a browser that is not there
     tl = ensure_prep(cfg)
     scene = ensure_plan(cfg, tl, any_quality=True)
+    gfx_render.check_layout(cfg, scene)  # a diagram that does not fit fails here, before the Blender render
     segs = animatic.segments(scene["shots"], tl["fps"])
     d = cfg["paths"]["build"] / "animatic"
     shutil.rmtree(d, ignore_errors=True)
@@ -673,6 +693,7 @@ def cmd_animatic(a):
     dest.parent.mkdir(parents=True, exist_ok=True)
     prof = cfg["profiles"]["animatic"]
     layer, caps_top = build_graphics(cfg, scene, (prof["width"], prof["height"]))
+    ensure_report(cfg, scene)
     animatic.assemble(cfg, tl, segs, [f"animatic/{n}" for n in names], dest.resolve(), ids=a.ids, **(dict(layer=layer, captions_on_top=caps_top) if layer else {}))
     out(f"animatic: {dest} ({len(segs)} stills, {tl['frames'] / tl['fps']:.1f} s, {dest.stat().st_size / 1e6:.1f} MB)")
 

@@ -357,6 +357,33 @@ def ensure_anchors(cfg, scene, setup, run_blender):
     return have["anchors"]
 
 
+def check_layout(cfg, scene):
+    """lay every diagram out with measured text (no anchors, no 3D scene, the browser only for strings never measured) and raise a CliError when one does not fit: what `validate`
+    can only estimate. Cheap enough to run before the stills and the animatic are rendered, so a diagram that does not fit fails in seconds, not after the Blender render."""
+    if not any(isinstance(g, dict) and g.get("type") == "diagram" for g in cfg.get("graphics") or ()):
+        return
+    exe = require_browser(cfg)
+    setup, version, work = Setup(cfg, scene), browser_version(exe), cfg["paths"]["build"] / "graphics"
+    size, holder = (scene["render"]["width"], scene["render"]["height"]), []
+
+    def browser():
+        if not holder:
+            holder.append(Browser(exe, work, size, setup.page_text()))
+        return holder[0]
+    try:
+        meas = Measurer(setup, work, browser, version)
+        cx = P.Ctx(size[0], size[1], setup.fps, setup.frames, setup.tokens, meas)
+        for it in setup.items():
+            if it.type == "diagram":
+                P.LAYOUT["diagram"](it, cx)
+        meas.save()
+    except G.GraphicsError as e:
+        raise CliError(str(e), 1)
+    finally:
+        for b in holder:
+            b.close()
+
+
 # ---------------------------------------------------------------- plan, keys, layers
 class Gfx:
     """the graphics of one episode for one output size, ready to draw: plan, setup, lazily started browser"""
@@ -546,7 +573,7 @@ def checker_cell(png, out, width, ffmpeg, W, H):
 def full_frame(it, fps):
     """the first frame where the item is completely built: after the in verb, the steps, the count and the transforms, before the out verb"""
     done = it.at + round(it.vin["dur"] * fps)
-    for s in it.steps:
+    for s in it.steps + it.edits:
         done = max(done, s["at"] + round(s.get("dur", it.tk["dur_step"]) * fps))
     for t in it.trans:
         done = max(done, t["at"] + round(t.get("dur", 0) * fps))
@@ -649,6 +676,28 @@ def text_rects(plan, it, st):
             align = c.get("textAlign", "center")
             x0 = left - w / 2 if bw is None else left + ((float(bw) - w) / 2 if align == "center" else 0 if align == "left" else float(bw) - w)
             out.append((name, [st["x"] + x0, st["y"] + y0 + k * lh, st["x"] + x0 + w, st["y"] + y0 + (k + 1) * lh]))
+    return out
+
+
+def sample_texts(st, W):
+    """[{part, font_px, line_px, font_px_phone}] of the text parts drawn in state `st` (what is visible and non-empty): the font size in frame pixels and at the phone preview width"""
+    out = []
+    for name, pt in st["parts"].items():
+        c = pt.get("css") or {}
+        if pt.get("h") or "fontSize" not in c or float(c.get("opacity", 1)) < 0.5 or not ((pt.get("t") or "") + (pt.get("r") or "")).strip():
+            continue
+        px = float(str(c["fontSize"])[:-2])
+        out.append(dict(part=name, font_px=round(px, 1), line_px=round(px * P.LH, 1), font_px_phone=round(px * G.PHONE_WIDTH / W, 1)))
+    return out
+
+
+def sample_frames_of(it, fps):
+    """[(frame, kind, step index or None)]: the start (after the in verb), the middle of the item's life, the end (before the out verb) and just after each step"""
+    first = min(it.at + round(it.vin["dur"] * fps), it.until - 1)
+    last = max(first, it.until - 1 - round(it.vout["dur"] * fps))
+    out = [(first, "start", None), ((it.at + it.until - 1) // 2, "middle", None), (last, "end", None)]
+    for j, s in enumerate(sorted(it.raw.get("steps") or [], key=lambda e: e["at"])):
+        out.append((min(max(s["at"] + round(s.get("dur", it.tk["dur_step"]) * fps), it.at), last), "step", j))
     return out
 
 
@@ -836,6 +885,31 @@ def report(gfx, ffmpeg_path=None, resolved=None):
                 if ix > 0 and area > 0:
                     faces.append(dict(cast=cid, overlap_px2=round(ix), share_of_face=round(ix / area, 3)))
             row["face_overlaps"] = faces
+        row["samples"] = []
+        for f, kind, j in sample_frames_of(it, fps):
+            sst = states.get(f, {}).get(it.id)
+            sm = dict(frame=f, kind=kind, shown=sst is not None)
+            if j is not None:
+                sm["step"] = j
+            if sst:
+                sm["bbox"] = sst["bbox"]
+                if has_text(it):
+                    sm["text"] = sample_texts(sst, W)
+                    sm["min_font_px"] = min((t["font_px"] for t in sm["text"]), default=None)
+                    sm["min_font_px_phone"] = min((t["font_px_phone"] for t in sm["text"]), default=None)
+                if it.type == "diagram":
+                    sm["visible_boxes"] = [n["id"] for i, n in enumerate(it.raw["nodes"]) if (pt := sst["parts"].get(f"node.{i}")) and not pt.get("h") and float(pt["css"].get("opacity", 1)) >= 0.5]
+                    sm["visible_arrows"] = [j2 for j2 in range(len(it.raw.get("edges") or [])) if (pt := sst["parts"].get(f"edge.{j2}")) and not pt.get("h")]
+                if resolved and it.mode != "board":
+                    sm["face_overlaps"] = []
+                    for cid, hb in boxes_from_resolved(resolved, f).items():
+                        fb = [hb[0] * W, hb[1] * H, hb[2] * W, hb[3] * H]
+                        ix, area = overlap_area(fb, sst["bbox"]), (hb[2] - hb[0]) * W * (hb[3] - hb[1]) * H
+                        if ix > 0 and area > 0:
+                            sm["face_overlaps"].append(dict(cast=cid, overlap_px2=round(ix), share_of_face=round(ix / area, 3)))
+            row["samples"].append(sm)
+        if sizes:
+            row["min_font_px_phone"] = round(min(sizes) * G.PHONE_WIDTH / W, 1)
         on = [(f, b) for f, b in boxes[it.id].items() if any(a <= f <= z for a, z, _ in bands)]
         shares = []
         for f, b in on:
@@ -861,7 +935,9 @@ def report(gfx, ffmpeg_path=None, resolved=None):
                 pairs.append(dict(items=[a.id, b.id], at_frame=best[1], overlap_px2=round(best[0]), share_of_smaller=round(best[0] / small, 3) if small > 0 else None))
     return dict(version=2, width=W, height=H, fps=fps, safe_area=[round(v, 1) for v in plan.cx.safe], contrast_basis=CONTRAST_BASIS,
                 contrast_frames="the 3D frames in build/frames (before grade, captions and other graphics); null with a reason when they are not rendered",
-                faces_from="resolved.json" if resolved else None, item_overlaps=pairs, elements=rows)
+                faces_from="resolved.json" if resolved else None, phone_width=G.PHONE_WIDTH,
+                samples="per element: `samples` at the start (after the in verb), the middle (the `mid_frame` the other keys describe), the end (before the out verb) and after each step; "
+                        "text sizes in frame pixels and at phone_width; for a diagram the boxes and arrows visible", item_overlaps=pairs, elements=rows)
 
 
 def states_dump(gfx):

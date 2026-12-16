@@ -2478,11 +2478,11 @@ def export_anchors(scn, chars, built_sets, shots, N):
             else:
                 kids = [c for c in j["L" if a["part"] == "hand_left" else "R"]["el"].children if c.type == "MESH"]
                 ob = max(kids, key=lambda c: c.location.length) if kids else None
-            getters[key] = (ob, j["root"], off)
+            getters[key] = (ob, j["root"], off, None)
         elif "prop" in a:
             sid, _, name = a["prop"].partition(".")
             ob = (built_sets.get(sid) or {}).get("parts", {}).get(name)
-            getters[key] = (ob, None, Vector((0, 0, 0))) if ob is not None else None
+            getters[key] = (ob, None, Vector((0, 0, 0)), a.get("at")) if ob is not None else None
         else:
             getters[key] = None
     for key, g in list(getters.items()):
@@ -2497,11 +2497,17 @@ def export_anchors(scn, chars, built_sets, shots, N):
         for key, g in getters.items():
             if g is None:
                 continue
-            ob, root, off = g
+            ob, root, off, at = g
             if root is not None and root.matrix_world.to_scale().x < 1e-3:
                 rows[key].append(None)
                 continue
-            uv = world_to_camera_view(scn, cam, ob.matrix_world.translation + (off * root.matrix_world.to_scale().z if root is not None else off))
+            where = ob.matrix_world.translation + (off * root.matrix_world.to_scale().z if root is not None else off)
+            if at:  # a set part: the top, centre or bottom of the world bounding box of the part and everything under it (its origin is at its foot)
+                pts = [m.matrix_world @ Vector(c) for m in [ob, *ob.children_recursive] if m.type == "MESH" for c in m.bound_box]
+                if pts:
+                    lo, hi = Vector(map(min, zip(*pts))), Vector(map(max, zip(*pts)))
+                    where = Vector(((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, {"top": hi.z, "bottom": lo.z, "center": (lo.z + hi.z) / 2}[at]))
+            uv = world_to_camera_view(scn, cam, where)
             if uv.z <= 0.01:
                 rows[key].append([None, None, 0])
                 continue

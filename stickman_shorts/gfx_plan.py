@@ -1,6 +1,7 @@
 """Graphics layer, part 2: layout of every element and its state at every frame (SPEC 13.3).
 `Plan.state(frame)` is everything the page needs to draw that frame: positions in output pixels, opacity, scale, draw-on progress, visible steps,
 counter values, typed characters. Pure Python: text is measured through `measure(strings, weight, family) -> widths at 100 px` (a browser, or a stand-in)."""
+import copy
 import math
 import re
 
@@ -16,7 +17,7 @@ class Item:
     """one resolved graphics item: spec, merged tokens, template parameters, normalised anchors, and (after `layout`) its static geometry"""
 
     def __init__(self, raw, tokens, template, params):
-        self.raw = raw
+        raw = self.raw = G.norm_anchors(copy.deepcopy(raw))
         self.id, self.type, self.at, self.until = raw["id"], raw["type"], raw["at"], raw["until"]
         self.tk = G.merge_tokens(tokens, raw.get("style"))
         if "plate" in raw:  # the item's own `plate` beats the style token
@@ -27,6 +28,8 @@ class Item:
         self.tpl, self.params = template, params
         self.mode = raw.get("mode", "overlay")
         self.steps, self.emph, self.moves, self.trans = (raw.get(k, []) for k in ("steps", "emphasize", "move", "transform"))
+        self.edits = [e for e in self.steps if "node" in e or "edge" in e]  # a diagram step that recolours or removes a box or arrow does not reveal anything
+        self.steps = [e for e in self.steps if "node" not in e and "edge" not in e]
         self.reveal = raw.get("reveal", "together")
         d = self.tk
         self.vin = {**dict(verb="fade", dur=d["dur_in"], ease=d["ease"]), **raw.get("in", {})}
@@ -135,10 +138,11 @@ def animate(it, cx, f):
     for e in it.emph:
         d = max(e.get("dur", 0.6) * fps, 1e-6)
         u = (f - e["at"]) / d
-        if u < 0 or (u > 1 and not (e.get("hold") and e["effect"] != "pulse")):
+        hold = e.get("hold", it.type == "diagram" and e["effect"] == "color")  # a box emphasised by colour stays so (hold: false for a flash)
+        if u < 0 or (u > 1 and not (hold and e["effect"] != "pulse")):
             continue
         u = min(u, 1.0)
-        env = math.sin(math.pi * u) if e["effect"] == "pulse" else (1.0 if e.get("hold") and u >= 0.2 else min(u / 0.2, (1 - u) / 0.2, 1.0))
+        env = math.sin(math.pi * u) if e["effect"] == "pulse" else (1.0 if hold and u >= 0.2 else min(u / 0.2, (1 - u) / 0.2, 1.0))
         j = e.get("item")
         if e["effect"] == "pulse":
             a.pulse[j] = max(a.pulse.get(j, 0.0), env * e.get("amount", 0.12))
@@ -509,51 +513,35 @@ def draw_line_chart(it, cx, f, a, x, y, vis):
 
 # ---- diagram and timeline
 def lay_diagram(it, cx):
-    tk, k = it.tk, cx.k
-    w, h = box_size(it, cx)
-    nodes = it.raw["nodes"]
-    n = len(nodes)
-    lay = it.raw.get("layout", "row")
-    s = tk["sizes"]["label"] * k * 0.9
-    padx = 0.5 * s
-    wf = cx.width(tk, tk["weights"]["label"])
-    if lay == "row":
-        cols, rows = n, 1
-    elif lay == "column":
-        cols, rows = 1, n
-    elif lay == "grid":
-        cols = max(1, round(math.sqrt(n * w / h))) if h else n
-        cols = min(cols, n)
-        rows = math.ceil(n / cols)
-    else:
-        cols = rows = None
-    if lay == "ring":
-        cw, ch = w * 0.3, h * 0.3
-    elif lay == "explicit":
-        cw, ch = w * 0.3, h * 0.3
-    else:
-        cw, ch = w / cols * 0.78, h / rows * 0.7
-    nat = max(wf(nd["text"]) * s for nd in nodes) + 2 * padx
-    nw = min(max(nat, 2 * s), max(cw, 3 * s))
-    fits = [G.fit_text(wf, nd["text"], s, s * tk["min_size"], nw - 2 * padx, max(ch - 1.0 * s, s * LH), LH) for nd in nodes]
-    size = min(f_["size"] for f_ in fits)
-    fits = [G.fit_text(wf, nd["text"], size, size, nw - 2 * padx, None, LH) for nd in nodes]
-    nh = max(f_["h"] for f_ in fits) + 1.0 * size
-    nh = max(nh, 1.8 * size)
-    ctr = []
-    for i, nd in enumerate(nodes):
-        if lay == "row":
-            ctr.append(((i + 0.5) * w / n, h / 2))
-        elif lay == "column":
-            ctr.append((w / 2, (i + 0.5) * h / n))
-        elif lay == "grid":
-            ctr.append(((i % cols + 0.5) * w / cols, (i // cols + 0.5) * h / rows))
-        elif lay == "ring":
-            ang = -math.pi / 2 + 2 * math.pi * i / n
-            ctr.append((w / 2 + (w - nw) / 2 * math.cos(ang) * 0.98, h / 2 + (h - nh) / 2 * math.sin(ang) * 0.98) if n > 1 else (w / 2, h / 2))
+    tk = it.tk
+    kw = G.diagram_geometry(it.raw, cx.W, cx.H, tk, cx.width(tk, tk["weights"]["label"]))
+    r = G.diagram_fit(**kw, lh=LH)
+    if not r["ok"]:
+        raise G.GraphicsError(f"graphics {it.id}: {G.diagram_message(it.raw, r)}")
+    ids = {nd["id"]: i for i, nd in enumerate(it.raw["nodes"])}
+    nev, eev = {}, {}
+    for e in it.edits:  # the steps that recolour or remove, per box and per arrow (sorted by cue)
+        (nev.setdefault(ids[e["node"]], []) if "node" in e else eev.setdefault(e["edge"], [])).append(e)
+    return dict(w=r["w"], h=r["h"], nw=r["nw"], nh=r["nh"], size=r["size"], fits=r["fits"], ctr=r["ctr"], ids=ids, n=len(ids), words=0, edge_size=r["size"] * 0.7, cols=r["cols"], rows=r["rows"], nev=nev, eev=eev)
+
+
+def edit_state(it, cx, base, events, f):
+    """(tone style, removal progress 0..1) of a box or arrow at frame f: the base tone changed by the steps that recolour it (blended over the step's duration), and the step that removes it"""
+    colors, tk = it.tk["colors"], it.tk
+    cur, name, rem = G.tone_style(colors, base), base, 0.0
+    for e in events:
+        if f < e["at"]:
+            break
+        d = e.get("dur", tk["dur_step"]) * cx.fps
+        p = 1.0 if d <= 0 else ease(e.get("ease") or tk["ease"], (f - e["at"]) / d)
+        if e.get("remove"):
+            rem = max(rem, p)
         else:
-            ctr.append((nd["x"] / 100 * (w - nw) + nw / 2, nd["y"] / 100 * (h - nh) + nh / 2))
-    return dict(w=w, h=h, nw=nw, nh=nh, size=size, fits=fits, ctr=ctr, ids={nd["id"]: i for i, nd in enumerate(nodes)}, n=n, words=0, edge_size=s * 0.7)
+            new = G.tone_style(colors, e["tone"])
+            cur = dict(fill=G.mix(cur["fill"], new["fill"], p), ink=G.mix(cur["ink"], new["ink"], p), border=G.mix(cur["border"], new["border"], p), weight=lerp(cur["weight"], new["weight"], p))
+            if p >= 0.5:
+                name = e["tone"]
+    return dict(cur, name=name), rem
 
 
 def draw_diagram(it, cx, f, a, x, y, vis):
@@ -562,30 +550,39 @@ def draw_diagram(it, cx, f, a, x, y, vis):
     P = item_progress(it, cx, f, a, n)
     sw = tk["stroke"] * k * 0.7
     parts = {}
+    nodes, edges = it.raw["nodes"], it.raw.get("edges") or []
     for i, (cxn, cyn) in enumerate(L["ctr"]):
+        t, rem = edit_state(it, cx, nodes[i].get("tone", "neutral"), L["nev"].get(i, []), f)
+        P[i] *= 1 - rem  # a removed box leaves the way it came: faded and shrunk, its place stays empty (the others hold position)
         p = P[i]
         pulse = a.pulse.get(i, 0.0)
         c = a.color.get(i, 0.0)
-        sc = (0.85 + 0.15 * p) * (1 + pulse)
+        if c:  # emphasis: a plain box takes the accent tone, a coloured one keeps its tone; either way the outline gets heavier and the box grows
+            tgt = G.tone_style(tk["colors"], "accent") if t["name"] in ("neutral", "muted") else t
+            t = dict(fill=G.mix(t["fill"], tgt["fill"], c), ink=G.mix(t["ink"], tgt["ink"], c), border=G.mix(t["border"], tgt["border"], c), weight=lerp(t["weight"], tgt["weight"], c) * (1 + 0.5 * c))
+        sc = (0.85 + 0.15 * p) * (1 + pulse) * (1 + 0.06 * c)
         fi = L["fits"][i]
         parts[f"node.{i}"] = dict(t="\n".join(fi["lines"]), css=dict(left=R(cxn - L["nw"] / 2), top=R(cyn - L["nh"] / 2), width=R(L["nw"]), height=R(L["nh"]), fontSize=f"{L['size']}px", fontWeight=str(tk["weights"]["label"]),
-                                                                  lineHeight=str(LH), opacity=R(p), transform=f"scale({R(sc)})" if sc != 1 else "none", borderColor=G.mix(tk["colors"]["ink"], tk["colors"]["accent"], c),
-                                                                  borderWidth=px(sw)), h=p <= 0)
-    for j, e in enumerate(it.raw.get("edges") or []):
+                                                                  lineHeight=str(LH), opacity=R(p), transform=f"scale({R(sc)})" if sc != 1 else "none", borderColor=t["border"], background=t["fill"], color=t["ink"],
+                                                                  borderWidth=px(sw * t["weight"])), h=p <= 0)
+    for j, e in enumerate(edges):
         ia, ib = L["ids"][e["from"]], L["ids"][e["to"]]
         (ax, ay), (bx, by) = L["ctr"][ia], L["ctr"][ib]
-        p = min(P[ia], P[ib])
-        gap = sw * 1.5
+        te, rem = edit_state(it, cx, e.get("tone", "neutral"), L["eev"].get(j, []), f)
+        p = min(P[ia], P[ib]) * (1 - rem)
+        col = tk["colors"]["ink"] if te["name"] == "neutral" else tk["colors"]["muted"] if te["name"] == "muted" else tk["colors"][te["name"]]
+        sw_e = sw * te["weight"]
+        gap = sw_e * 1.5
         x1, y1 = clip_to_rect(ax, ay, L["nw"] + gap, L["nh"] + gap, bx, by)
         x2, y2 = clip_to_rect(bx, by, L["nw"] + gap, L["nh"] + gap, ax, ay)
         ln = math.hypot(x2 - x1, y2 - y1)
-        hl = min(sw * 3.4, ln * 0.4)
+        hl = min(sw_e * 3.4, ln * 0.4)
         ux, uy = ((x2 - x1) / ln, (y2 - y1) / ln) if ln > 1e-6 else (1.0, 0.0)
         ex, ey = x2 - ux * hl * 0.8, y2 - uy * hl * 0.8  # the shaft ends inside the arrow head so the two meet
-        parts[f"edge.{j}"] = dict(a=dict(x1=R(x1), y1=R(y1), x2=R(x1 + (ex - x1) * p), y2=R(y1 + (ey - y1) * p)), h=p <= 0 or ln < 2)
+        parts[f"edge.{j}"] = dict(a=dict(x1=R(x1), y1=R(y1), x2=R(x1 + (ex - x1) * p), y2=R(y1 + (ey - y1) * p)), css=dict(stroke=col, strokeWidth=px(sw_e)), h=p <= 0 or ln < 2)
         hx, hy = x1 + (x2 - x1) * p, y1 + (y2 - y1) * p
         parts[f"head.{j}"] = dict(a=dict(points=f"{R(hx)},{R(hy)} {R(hx - ux * hl - uy * hl * 0.5)},{R(hy - uy * hl + ux * hl * 0.5)} {R(hx - ux * hl + uy * hl * 0.5)},{R(hy - uy * hl - ux * hl * 0.5)}"),
-                                  h=p < 0.98 or ln < 2)
+                                  css=dict(fill=col), h=p < 0.98 or ln < 2)
         if e.get("text"):
             parts[f"elab.{j}"] = dict(t=e["text"], css=dict(left=R((x1 + x2) / 2), top=R((y1 + y2) / 2), fontSize=f"{L['edge_size']}px", opacity=R(p)), h=p <= 0.5)
     return dict(parts=parts, css={})

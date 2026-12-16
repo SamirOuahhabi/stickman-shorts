@@ -2,8 +2,8 @@
   "id": "gfx_diagram",
   "kind": "graphic",
   "element": "diagram",
-  "version": 1,
-  "label": "Node diagram: boxes with text joined by arrows, laid out as a row, column, grid, ring or explicit positions, revealed step by step",
+  "version": 2,
+  "label": "Node diagram: boxes with text joined by arrows, laid out as a row, column, grid, ring or explicit positions, revealed step by step. Nodes and arrows take a tone (neutral, accent, good, bad, muted); steps with node or edge recolour (tone) or remove (remove: true) them and the rest holds its place; boxes wrap and shrink to fit, text never below 32 px at 1080 px short side (validate says how many boxes fit); the plate follows the boxes (plate_fit full keeps the whole size)",
   "tags": ["diagram", "plate"],
   "licence": "MIT (part of stickman-shorts)",
   "params": {}
