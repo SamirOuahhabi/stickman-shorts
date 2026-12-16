@@ -48,7 +48,7 @@ def build():
         engine_version=__version__, schemas=list(C.SCHEMAS), episode_fields=list(C.TOP_KEYS), schema2_fields=list(C.SCHEMA2_KEYS), engine_fields=list(C.ENGINE_KEYS),
         formats={k: dict(width=w, height=h) for k, (w, h) in C.FORMATS.items()},
         output=dict(profiles=list(C.PROFILES), fields=C.PROFILE_FIELDS, defaults={k: C.default_profiles(k, 24, DEFAULT_SAMPLES) for k in C.FORMATS}),
-        shot_types=shot_types, shot_fields=list(C.KEYS["shot"]),
+        shot_types=shot_types, shot_fields=list(C.KEYS["shot"]), beat_fields=list(C.KEYS["beat"]),
         cues=list(C.CUE_SYNTAXES), transitions=list(C.TRANSITIONS),
         camera=dict(moves={t: dict(unit=camera.MOVE_UNITS[t], amount=list(camera.MOVE_LIMITS[t]) if t in camera.MOVE_LIMITS else None) for t in camera.MOVE_TYPES}, eases=list(camera.EASES),
                     default_ease=camera.DEFAULT_EASE, move_fields=list(camera.MOVE_KEYS), handheld_fields=list(camera.HANDHELD_KEYS),
