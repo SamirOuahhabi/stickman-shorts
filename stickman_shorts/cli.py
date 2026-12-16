@@ -230,6 +230,20 @@ def split_error(msg, root):
     return dict(path=path, message=text, fix=fix or f"edit {path} in episode.json, or: stickman set {q(str(root))} {path}=<value>")
 
 
+def set_fallback_warnings(root, raw):
+    """the plan's warnings about shots whose set cannot be determined (they fall back to the street); needs sets in the episode and a current timeline, else []"""
+    try:
+        cfg = config.resolve(root, raw)
+        p = cfg["paths"]
+        if not cfg["sets"] or not p["timeline"].exists() or p["timeline"].stat().st_mtime < max(p["episode"].stat().st_mtime, p["manifest"].stat().st_mtime if p["manifest"].exists() else 0):
+            return []
+        got = []
+        plan.build_scene(cfg, load_tl(cfg), warns=got)
+    except (CliError, OSError, KeyError, ValueError):
+        return []  # validate reports what the file checks find; a plan that cannot be built is the render's to report
+    return [w for w in got if "falls back to the street" in w]
+
+
 def cmd_validate(a):
     """full config validation without audio; --json is the machine-readable form (SPEC 11.3)"""
     try:
@@ -245,7 +259,7 @@ def cmd_validate(a):
                 soundtrack.check(cfg, load_tl(cfg) if fresh else None)
             except CliError as e:
                 errs.append(split_error(str(e), a.dir))
-        warns = [split_error(w, a.dir) for w in config.warnings(raw) + (config.sound_warnings(raw) if isinstance(raw, dict) else [])]
+        warns = [split_error(w, a.dir) for w in config.warnings(raw) + (config.sound_warnings(raw) if isinstance(raw, dict) else []) + (set_fallback_warnings(a.dir, raw) if not errs else [])]
     except CliError as e:
         errs, warns = [dict(path="(file)", message=str(e).partition(" -> ")[0], fix=str(e).partition(" -> ")[2] or "fix episode.json")], []
     if a.json:
@@ -687,7 +701,8 @@ def cmd_resolve(a):
 def cmd_thumb(a):
     cfg = config.resolve(a.dir)
     scene = ensure_plan(cfg, ensure_prep(cfg))
-    path, frame = media.thumb(cfg, scene, a.frame, a.at, keys=current_keys(cfg, scene))
+    render = lambda f, dest: render_frames(cfg, [(f, dest.resolve())], cfg["profiles"][scene["render"].get("quality", "final")])
+    path, frame = media.thumb(cfg, scene, a.frame, a.at, keys=current_keys(cfg, scene), render=render)
     out(f"thumb: {path} (frame {frame})")
 
 
@@ -798,11 +813,16 @@ def lib_index(strict=True):
 
 def lib_asset(index, aid):
     if aid not in index:
-        raise CliError(f"unknown asset \"{aid}\" -> run: stickman library list")
+        raise CliError(f"unknown asset \"{aid}\" -> run: stickman library list (character look presets: stickman library list --kind preset)")
     return index[aid]
 
 
 def cmd_library_list(a):
+    if a.kind == "preset":  # character look presets (also in `caps --json` presets.characters); world, caption and style presets: `stickman presets`
+        for i, v in preset_file("characters").items():
+            if not a.tag or a.tag in v["look"].values():
+                out(f"{i:<24} {'preset':<7} {v['label']}  [{', '.join(str(x) for k, x in v['look'].items() if k in ('top', 'hat', 'hair'))}]")
+        return
     infos = [dict(i, kind=i["kind"]) for i in lib_index(False).values()] + [dict(t, kind="graphic") for t in graphics.scan_templates().values()]  # graphics templates (SPEC 13.2)
     for i in sorted(infos, key=lambda i: (i["kind"], i["id"])):
         m = i["meta"]
@@ -813,6 +833,11 @@ def cmd_library_list(a):
 
 def cmd_library_show(a):
     index = lib_index(False)
+    presets = preset_file("characters")
+    if a.id not in index and a.id not in graphics.scan_templates() and a.id in presets:  # a character look preset: its label and look fields
+        out(json.dumps(dict(id=a.id, kind="preset", **presets[a.id]), indent=2, ensure_ascii=False))
+        out(f"# use it as cast.<id>.preset = \"{a.id}\"; any look field can be overridden in cast.<id>.look (stickman caps --json: presets.looks)")
+        return
     info = index.get(a.id) or graphics.scan_templates().get(a.id) or lib_asset(index, a.id)
     out(json.dumps(info["meta"], indent=2, ensure_ascii=False))
     for name, d in info["meta"].get("parts", {}).items():
@@ -940,7 +965,7 @@ def build_parser():
     p = add("mux", cmd_mux, "frames + audio -> mp4 (--draft: out/<slug>_draft.mp4 from draft frames)")
     p.add_argument("--draft", action="store_true")
     p.add_argument("--no-report", action="store_true", help="skip build/audio_report.json (it costs four extra ffmpeg passes over the audio)")
-    p = add("thumb", cmd_thumb, "thumbnail with the title (frame: --frame N, or --at <cue>, else style.thumb.at, else the widest mouth in the first close-up)")
+    p = add("thumb", cmd_thumb, "thumbnail with the title (frame: --frame N, or --at <cue>, else style.thumb.at, else the widest mouth in the first close-up); a frame that is not rendered yet is rendered alone")
     p.add_argument("--frame", type=int)
     p.add_argument("--at", metavar="CUE", type=lambda v: float(v) if re.fullmatch(r"\d+(\.\d+)?", v) else v, help='cue: seconds, "line:N", "line:N+40%%", "line:N+1.5s"')
     p = add("still", cmd_still, "render exactly one frame at a cue to a PNG")
@@ -967,7 +992,7 @@ def build_parser():
     lp = sub.add_parser("library", help="asset library: list, show, new, check, preview")
     ls = lp.add_subparsers(dest="lib_cmd", required=True)
     p = ls.add_parser("list", help="list sets, props, effects and graphics templates")
-    p.add_argument("--kind", choices=[*library.KINDS, "graphic"])
+    p.add_argument("--kind", choices=[*library.KINDS, "graphic", "preset"], help="set, prop, effect, graphic (2D templates) or preset (character looks; world, caption and style presets: stickman presets)")
     p.add_argument("--tag")
     p.set_defaults(fn=cmd_library_list)
     p = ls.add_parser("show", help="print an asset.json")

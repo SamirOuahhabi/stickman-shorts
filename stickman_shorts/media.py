@@ -172,8 +172,9 @@ def mux(cfg, tl, draft=False, keys=None, report=True, frames="frames", layer=Non
     return mp4
 
 
-def thumb(cfg, scene, frame=None, at=None, keys=None):
-    """Thumbnail from `frame`, else from cue `at`, else style.thumb.at, else the loudest frame of the first close-up (the widest mouth)."""
+def thumb(cfg, scene, frame=None, at=None, keys=None, render=None):
+    """Thumbnail from `frame`, else from cue `at`, else style.thumb.at, else the loudest frame of the first close-up (the widest mouth). A frame that is not
+    in build/frames is made by `render(frame, png path)` (one frame into build/thumb_frame.png, the frames folder untouched) when given; without it that is an error."""
     p = cfg["paths"]
     at = at if at is not None else (cfg.get("style") or STYLE_DEFAULTS)["thumb"]["at"]
     if frame is None and at is not None:
@@ -192,9 +193,17 @@ def thumb(cfg, scene, frame=None, at=None, keys=None):
         else:  # narrator-only episode: nobody talks on screen
             env, lo, hi = None, scene["shots"][0]["start"], scene["shots"][0]["end"]
         frame = (lo + hi) // 2 if env is None else max(range(lo, hi + 1), key=lambda i: env[i])
-    if not frame_path(cfg, frame).exists():
+    src = "frames/" + frame_path(cfg, frame).name
+    if frame_path(cfg, frame).exists():
+        check_frames(cfg, "thumb", keys)
+    elif render is None:
         raise CliError(f"{frame_path(cfg, frame)} not rendered -> run: stickman render {q(str(cfg['root']))} --frames {frame}-{frame}", 1)
-    check_frames(cfg, "thumb", keys)
+    else:  # animatic stage: nothing is rendered yet, so the thumbnail frame is rendered alone
+        src = "thumb_frame.png"
+        (p["build"] / src).unlink(missing_ok=True)
+        render(frame, p["build"] / src)
+        if not (p["build"] / src).exists():
+            raise CliError(f"no frame was written for the thumbnail -> see {p['log']}, then re-run: stickman thumb {q(str(cfg['root']))} --frame {frame}", 1)
     W, H = cfg["width"], cfg["height"]
     k = min(W, H) / 1080
     sty = captions.style_of(cfg)
@@ -212,5 +221,5 @@ def thumb(cfg, scene, frame=None, at=None, keys=None):
     (p["build"] / "thumb.ass").write_text(ass, encoding="utf-8")
     p["out"].mkdir(parents=True, exist_ok=True)
     out = p["out"] / f"{cfg['slug']}_thumb.png"
-    ffmpeg(["-i", f"frames/f_{frame:04d}.png", "-vf", f"scale={W}:{H},ass=thumb.ass", "-frames:v", "1", "../out/" + out.name], cwd=p["build"])
+    ffmpeg(["-i", src, "-vf", f"scale={W}:{H},ass=thumb.ass", "-frames:v", "1", "../out/" + out.name], cwd=p["build"])
     return out, frame

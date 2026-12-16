@@ -308,10 +308,27 @@ def plan_explicit(spec, lines, xs, rules, fps, frames, style=None):
     return shots
 
 
-def plan_sets(shots, tr, auto, min_len, frames, outro_f):
+def _fallback_set(shots, i, tr, lines, a, s, warns):
+    """-> (set id, how) for a shot with no named set and nobody visible to take it from"""
+    if i and shots[i - 1].get("set"):
+        return shots[i - 1]["set"], "previous shot"
+    spk = next((ln["who"] for ln in lines or [] if ln["start"] <= a <= ln["end"] and ln["who"] in tr.ids), None)
+    if spk and tr.set_at(spk, a) != "street":
+        return tr.set_at(spk, a), "speaker"
+    placed = next((tr.set_at(c, a) for c in tr.ids if tr.set_at(c, a) != "street"), None)
+    if placed:
+        return placed, "first placed character"
+    if warns is not None:
+        warns.append(f"{s['id']}: {s['type']} shot names no set and nobody is visible to take one from, so it falls back to the street -> name its set (`set`), or `on` a cast member")
+    return "street", "street (nothing to take a set from)"
+
+
+def plan_sets(shots, tr, auto, min_len, frames, outro_f, lines=None, warns=None):
     """SPEC 10.2: give every shot its set, cam and the cast framed (present in that set at its middle frame). `tr` is the
     config.Track. The auto planner also cuts to a `set` shot at every place into another set and turns street-only shots that
-    land in another set into set shots; an explicit shot of a street-only type in another set is a ValueError."""
+    land in another set into set shots; an explicit shot of a street-only type in another set is a ValueError. A shot that names no set and has nobody to
+    take it from (`on` unset and no cast member visible) takes the set of the shot before it; the first shot takes the set of the line's speaker (`lines`),
+    else of the first cast member that stands in a set; with none of these it is the street, and that goes to `warns`. `set_how` on the shot says which."""
     cut_min = max(1, round(min_len * 0.375))  # an inserted set cut wins over the shot it interrupts unless it would be shorter than ~0.6 s
     if auto and tr.arrivals:
         outro_start = shots[-1]["start"] if shots[-1]["type"] == "outro" else frames
@@ -335,7 +352,9 @@ def plan_sets(shots, tr, auto, min_len, frames, outro_f):
         if auto and s["type"] in STREET_ONLY and not s["on"]:  # street b-roll: follow the cast when none of them is in the street
             st = "street" if not here or "street" in here else tr.set_at(who, a)
         else:
-            st = s.get("set") or (tr.set_at(who, a) if who and (s["type"] not in STREET_ONLY or s["type"] == "landmark") else None) or "street"
+            st = s.get("set") or (tr.set_at(who, a) if who and (s["type"] not in STREET_ONLY or s["type"] == "landmark") else None)
+            if not st:
+                st, s["set_how"] = _fallback_set(shots, i, tr, lines, a, s, warns)
         if s["type"] in STREET_ONLY and st != "street":
             if not auto:
                 raise ValueError(f"{s['id']}: {s['type']} shots are street-only but {who} is in set {st} -> use type set with set \"{st}\", or move the cut")

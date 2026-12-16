@@ -30,6 +30,7 @@ from mathutils import Euler, Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import library_rt  # noqa: E402
+from stickman_shorts import camera  # noqa: E402  (pure python: the framing tables; library_rt put the repo on the path)
 
 
 def warn(msg):
@@ -1825,7 +1826,11 @@ def set_shot_geometry(sh, chars, ct, cams, layout, aspect, crowd):
             m, c = ct["ms"].get(cid), chars[cid]
             pos = Vector(m.pos(mid)) if m else c["pos"]
             z = c["d"].sit_hip if cast_pose(ct["poses"].get(cid, []), mid) == "sit" else c["d"].hip_h
-            fch[cid] = dict(c, pos=pos, head=pos + Vector((0, 0, (z + c["d"].head_z) * c["look"]["height"])))
+            sit = cast_pose(ct["poses"].get(cid, []), mid) == "sit"
+            rb, h = REST[cid], c["look"]["height"]
+            fch[cid] = dict(c, pos=pos, head=pos + Vector((0, 0, (z + c["d"].head_z) * h)), yaw=m.yaw(mid) if m else c["facing"], sit=sit,
+                            crown=h * (rb["hi"].z - (rb["hips_z"] - c["d"].sit_hip if sit else 0.0)))  # facing and the top of the figure (hat or hair included) at the middle frame
+            fch[cid]["span"] = [Vector(m.pos(f)) if m else pos for f in (sh["start"], mid, sh["end"])]
     want = sh.get("cam") or "establish"
     cam = cams.get(st, {}).get(want)
     if cam is None and (sh["type"] == "set" or not fch and sh["type"] not in ("crowd", "overhead", "landmark", "landmark_wide")):
@@ -1833,14 +1838,265 @@ def set_shot_geometry(sh, chars, ct, cams, layout, aspect, crowd):
             warn(f"shot {sh.get('id')}: set {st} has no cam {want!r}, using establish")
         cam = cams.get(st, {}).get("establish")
     if sh["type"] == "set" or cam is not None and not fch and sh["type"] not in ("crowd", "overhead", "landmark", "landmark_wide"):
-        p0, look = Vector(cam["pos"]), Vector(cam["look"])
+        p0, look, lens = Vector(cam["pos"]), Vector(cam["look"]), sh.get("lens") or cam["lens"]
+        if fch and (want if want in cams.get(st, {}) else "establish") in FIT_CAMS and not sh.get("pos"):  # an establishing cam keeps the cast in frame in any aspect
+            p0, look, lens = fit_set_cam(sh, fch, p0, look, lens, aspect)
         p1 = toward(p0, look, sh["push"]) if sh.get("push") else p0
-        return p0, look, p1, sh.get("lens") or cam["lens"], sh.get("fstop") or 8.0
+        return p0, look, p1, lens, sh.get("fstop") or 8.0
     p0, look, p1, lens, fstop = shot_geometry(sh, fch, layout, aspect, crowd if st == "street" else None)
     if fch and sh["type"] in ("wide", "two", "outro"):  # the v2 framings assume the group stands at y = 0: follow the group's depth
         dy = sum(c["pos"].y for c in fch.values()) / len(fch)
         p0, look, p1 = (v + Vector((0, dy, 0)) for v in (p0, look, p1))
+    if st != "street" and fch and not sh.get("pos") and not sh.get("frame") and sh["type"] in ("wide", "two", "outro") and cam is not None:
+        bpy.context.view_layer.update()  # the typed framings stand 5 to 8 m off to one side: in a closed set that can be outside a wall, with the cast hidden behind it
+        if any((h := first_hit(p0, c["head"], update=False)) is not None and h < (c["head"] - p0).length - 0.3 for c in fch.values()):
+            cam_warn(f"shot {sh['id']}: {sh['type']}: the camera stood outside the set (a wall between it and the cast); using the set's establish cam, fitted to the cast")
+            CAM_INFO[sh["id"]] = dict(CAM_INFO.get(sh["id"], {}), fallback="set cam: the typed framing stood behind a wall of the set")
+            p0, look, lens = fit_set_cam(sh, fch, Vector(cam["pos"]), Vector(cam["look"]), sh.get("lens") or cam["lens"], aspect)
+            return p0, look, toward(p0, look, sh["push"]) if sh.get("push") else p0, lens, fstop
+    if st != "street" and fch and not sh.get("pos") and not sh.get("frame") and sh["type"] in FACE_LIMIT:  # a street shot keeps its framing as it always was; a `frame` shot is solved later
+        was = (p0, look)
+        p0, look, lens = face_side(sh, fch, p0, look, lens, aspect)
+        if (p0, look) != was:
+            p1 = toward(p0, look, sh["push"] if sh.get("push") is not None else dict(two=0.3).get(sh["type"], 0.12))
     return p0, look, p1, lens, fstop
+
+
+# ---------------------------------------------------------------- typed shots and set cams in a library set: the face side and the aspect (SPEC 10.2, 11.9)
+FACE_LIMIT = dict(cu=45.0, react=45.0, ots=60.0, two=100.0)  # degrees a typed shot's camera may sit round from the front of the face (two: of the worst face)
+CU_HEADROOM = 0.08  # share of the frame a set cu / react keeps above the crown (hat or hair included)
+FIT_CAMS = ("establish", "wide")  # the set cams that are reframed so the cast present stays in frame
+FIT_FLOOR = dict(vertical=0.20, horizontal=0.10)  # the figures' height as a share of the frame a fitted set cam tightens to when the set lets it
+FIT_MARGIN = (0.04, 0.03)  # share of the frame kept clear left/right and top/bottom of the cast
+TWO_FLOOR = 0.30  # a vertical `two` stacks the pair in depth until the figures stand at least this tall in the frame, when the room allows it
+TWO_FACE = 75.0  # ... and neither face is turned further than this from the camera
+LENS_MIN, LENS_TIGHT = 14.0, 85.0  # the widest lens a fitted cam is widened to, the longest it is tightened to
+
+
+def face_off(c, q, pos=None):
+    """degrees between the way figure `c` faces at the middle frame and the direction from it to the point q"""
+    f, v = Vector((math.sin(math.radians(c["yaw"])), -math.cos(math.radians(c["yaw"])))), xy(q) - xy(pos if pos is not None else c["pos"])
+    return 0.0 if v.length < 1e-6 else math.degrees(math.acos(max(-1.0, min(1.0, f.dot(v.normalized())))))
+
+
+def cam_spot(q, pivot, aims):
+    """-> (camera position, factor) for the spot q round `pivot`, pulled in toward the pivot (factor < 1) until the view to every aim point is clear of the set
+    and the camera is not in a wall or prop; None when no such spot exists (never nearer than 0.9 m)"""
+    R = (xy(q) - xy(pivot)).length
+    for k in (1.0, 0.85, 0.7, 0.55):
+        if R * k < 0.9:
+            break
+        c = Vector((pivot.x + (q.x - pivot.x) * k, pivot.y + (q.y - pivot.y) * k, q.z))
+        blocked = any((h := first_hit(c, a, update=False)) is not None and h < (a - c).length - 0.05 for a in aims)
+        inside = any(first_hit(c, c + d * 0.25, update=False) is not None for d in (Vector((1, 0, 0)), Vector((-1, 0, 0)), Vector((0, 1, 0)), Vector((0, -1, 0)), Vector((0, 0, 1))))
+        if not blocked and not inside:
+            return c, k
+    return None
+
+
+def turn_camera(subs, pivot, p0, limit, rmin=0.0, others=()):
+    """the camera spot nearest p0, round `pivot` at p0's distance (at least `rmin`), from which no face of `subs` is turned further than `limit` degrees and no
+    figure of `others` stands within 0.55 m of the camera; (p0, 1.0, None) when p0 is already such a spot. -> (position, distance factor, problem text or None)"""
+    worst = lambda q: max(face_off(c, q) for c in subs)
+    crowded = lambda q: any((xy(q) - xy(o["pos"])).length < 0.55 for o in others)
+    a0, R0 = math.atan2(p0.y - pivot.y, p0.x - pivot.x), (xy(p0) - xy(pivot)).length
+    if worst(p0) <= limit and R0 >= 0.9 * rmin and not crowded(p0):
+        return p0, 1.0, None
+    R = max(R0, rmin)
+    aims = [c["head"] for c in subs] + [c["head"] - Vector((0, 0, 0.45)) for c in subs]
+    bpy.context.view_layer.update()
+    for k in range(0, 37):
+        for sg in ((1,) if k == 0 else (1, -1)):
+            a = a0 + sg * math.radians(5 * k)
+            q = Vector((pivot.x + R * math.cos(a), pivot.y + R * math.sin(a), p0.z))
+            if worst(q) <= limit * 0.9 and not crowded(q) and (spot := cam_spot(q, pivot, aims)):  # a margin: land well inside the limit, not on it
+                return spot[0], spot[1], None
+    return p0, 1.0, f"no camera position within {limit:.0f} degrees of the front of the face is clear of the set and of the other figures"
+
+
+def two_depth(sh, fch, p0, look, lens, aspect):
+    """A `two` in a vertical frame cannot hold two figures large side by side: the width is a little over half the height. The camera is turned round the pair
+    (toward the line between them, so one stands in front of the other, over-the-shoulder-like but with both faces turned to the lens) to the smallest angle
+    from the old camera at which the pair stands TWO_FLOOR tall in the frame (or the largest it can be), neither face turned more than TWO_FACE from the lens
+    and the camera clear of the set. A pair that already reads is left as it is. -> (p0, look, lens) or None when nothing better exists"""
+    subs = list(fch.values())
+    pts = [q for c in subs for q in box_corners(Vector((c["pos"].x - 0.35, c["pos"].y - 0.3, 0.0)), Vector((c["pos"].x + 0.35, c["pos"].y + 0.3, c["crown"])))]
+    worst = lambda q: max(face_off(c, q) for c in subs)
+    b = box_in(p0, look, lens, pts, aspect)
+    mx, my = FIT_MARGIN
+    if b and b[0] >= mx and b[2] <= 1 - mx and b[3] - b[1] >= TWO_FLOOR and worst(p0) <= TWO_FACE:
+        return None
+    fr = camera.STYLE_CAMERA["frame"]
+    ln, want, head = sh.get("lens") or SHOT_DEFAULTS["two"][0], fr["share"]["wide"], fr["headroom"]["wide"]
+    C = Vector((sum(c["pos"].x for c in subs) / len(subs), sum(c["pos"].y for c in subs) / len(subs), 0.0))
+    zh, aims = sum(c["head"].z for c in subs) / len(subs), [c["head"] for c in subs] + [c["head"] - Vector((0, 0, 0.45)) for c in subs]
+    az0 = math.degrees(math.atan2(p0.x - C.x, -(p0.y - C.y)))
+    bpy.context.view_layer.update()
+    best = None
+    for k in range(0, 33):
+        for dz in ((0.0,) if k == 0 else (1.0, -1.0)):
+            az = az0 + dz * 5 * k
+            u = Vector((math.sin(math.radians(az)), -math.cos(math.radians(az)), 0.0))
+            sol, eff, _rel = fit_solve(pts, C, zh, u, 0.0, 0.0, ln, aspect, want, head, 0.5, mx)
+            if not sol or not 0.6 <= sol["D"] <= 40 or worst(sol["P"]) > TWO_FACE:
+                continue
+            spot = cam_spot(sol["P"], C, aims)
+            if not spot or spot[1] < 1.0:
+                continue
+            key = (min(eff["share"], want * 0.97), -k)  # the first angle that reaches the wanted share; else the largest share
+            if best is None or key > best[0]:
+                best = (key, sol, eff, az, worst(sol["P"]))
+        if best and best[0][0] >= want * 0.97:
+            break
+    if best is None:
+        cam_warn(f"shot {sh['id']}: two: no camera position in the vertical frame keeps both faces within {TWO_FACE:.0f} degrees and clear of the set; left as built")
+        return None
+    _, sol, eff, az, wf = best
+    if b and eff["share"] < (b[3] - b[1]) * 1.1 and worst(p0) <= TWO_FACE:  # no better than the camera it has: keep that one, say why it stays small
+        relaxed = f"the room leaves no angle that holds both figures larger than {b[3] - b[1]:.2f} of the frame height with both faces turned to the camera"
+        CAM_INFO[sh["id"]] = dict(CAM_INFO.get(sh["id"], {}), depth=dict(acted=False, share=round(b[3] - b[1], 4), floor=TWO_FLOOR, relaxed=relaxed))
+        cam_warn(f"shot {sh['id']}: two: {relaxed}")
+        return None
+    info = dict(acted=True, azimuth_deg=round(az, 1), share=round(eff["share"], 4), floor=TWO_FLOOR, worst_face_deg=round(wf, 1), floor_met=eff["share"] >= TWO_FLOOR - 1e-3,
+                reason="vertical frame: the pair is stacked in depth so both stand tall in the narrow frame")
+    if not info["floor_met"]:
+        info["relaxed"] = f"share {want:.2f} -> {eff['share']:.2f}: the room leaves no angle that holds both figures larger with both faces turned to the camera"
+        cam_warn(f"shot {sh['id']}: two: {info['relaxed']}")
+    CAM_INFO[sh["id"]] = dict(CAM_INFO.get(sh["id"], {}), depth=info)
+    return sol["P"], sol["A"], ln
+
+
+def face_side(sh, fch, p0, look, lens, aspect):
+    """cu / react / ots / two in a library set: the camera sits where the subject's face reads, never outside a wall or in furniture (the figure's facing and
+    the set's walls are known only here); a set cu / react also frames the whole head. Moves nothing that already reads. -> (p0, look, lens)"""
+    typ, info = sh["type"], {}
+    if typ == "two" and aspect < 1 and len(fch) >= 2:
+        got = two_depth(sh, fch, p0, look, lens, aspect)
+        if got:
+            return got
+    on = fch.get(sh.get("on")) or next(iter(fch.values()))
+    subs, pivot = ([on], on["head"]) if typ != "two" else (list(fch.values()), sum((c["head"] for c in fch.values()), Vector((0, 0, 0))) / len(fch))
+    close = typ in ("cu", "react")  # the legacy close-up stands 1.7 head-radii-scaled metres off along the line to the listener: on the listener when they are close, 0.8 m from the subject when they stand behind
+    q, k, why = turn_camera(subs, pivot, p0, FACE_LIMIT[typ], math.hypot(1.55, 0.75) * on["d"].kd if close else 0.0, [c for c in fch.values() if c is not on] if close else ())
+    if q is not p0:
+        info["face"] = dict(acted=True, from_deg=round(max(face_off(c, p0) for c in subs), 1), to_deg=round(max(face_off(c, q) for c in subs), 1),
+                            distance_m=[round((xy(p0) - xy(pivot)).length, 2), round((xy(q) - xy(pivot)).length, 2)])
+        p0 = q
+        if k < 1.0 and not sh.get("lens"):
+            lens *= k  # nearer to the subject: the lens narrows with it, the size stays
+            info["face"]["pulled_in"] = round(k, 2)
+    if why:
+        info["face"] = dict(acted=False, problem=why)
+        if typ != "two":
+            cam_warn(f"shot {sh['id']}: {why}")
+    if typ in ("cu", "react"):  # the crown (hat or hair) inside the frame with CU_HEADROOM above it
+        top, z0 = Vector((on["pos"].x, on["pos"].y, on["crown"])), look.z
+        for _ in range(4):  # raise the aim until the crown projects CU_HEADROOM below the top edge (exact projection, a few rounds)
+            v = project(p0, look_basis(p0, look), lens, aspect, top)
+            if v is None or abs(v[1] - CU_HEADROOM) < 2e-3 or v[1] > CU_HEADROOM and look.z <= z0:
+                break
+            look = Vector((look.x, look.y, look.z + (CU_HEADROOM - v[1]) * v[2] * sensor(aspect)[1] / lens))
+        if look.z > z0 + 1e-6:
+            info["head"] = dict(acted=True, aim_raised_m=round(look.z - z0, 3))
+    if info:
+        CAM_INFO[sh["id"]] = info
+    return p0, look, lens
+
+
+def box_in(P, A, lens, pts, aspect):
+    """(x0, y0, x1, y1) of world points `pts` seen from P aiming at A (frame coordinates, y down); None when one is behind the camera"""
+    basis, uv = look_basis(P, A), None
+    uv = [project(P, basis, lens, aspect, q) for q in pts]
+    if any(v is None for v in uv):
+        return None
+    return min(v[0] for v in uv), min(v[1] for v in uv), max(v[0] for v in uv), max(v[1] for v in uv)
+
+
+def recentre(P, A, lens, pts, aspect, vertical):
+    """pan (and, with `vertical`, tilt) the aim until the box of `pts` is centred; -> (aim, box) or (A, None)"""
+    sw, shh = sensor(aspect)
+    for _ in range(6):
+        b = box_in(P, A, lens, pts, aspect)
+        if b is None:
+            return A, None
+        r, u, f = look_basis(P, A)
+        dep = max(sum((q - P).dot(f) for q in pts) / len(pts), 0.1)
+        dx, dy = (b[0] + b[2]) / 2 - 0.5, (0.5 - (b[1] + b[3]) / 2) if vertical else 0.0
+        if abs(dx) < 1e-3 and abs(dy) < 1e-3:
+            break
+        A = A + r * (dx * dep * sw / lens) + u * (dy * dep * shh / lens)
+    return A, box_in(P, A, lens, pts, aspect)
+
+
+def fit_set_cam(sh, fch, p0, look, lens, aspect):
+    """An establishing set cam (establish, wide) is built for one aspect and one cast spot; the cast present at the start, middle and end of the shot are the
+    subjects that must be in it. When one is out of frame the camera pans, backs off (as far as the set lets it) and then widens its lens until the cast is
+    inside with FIT_MARGIN; when the cast stands smaller than FIT_FLOOR it moves in until it does not (or the cast would leave the frame). A cam that
+    already holds the cast is left as it is. What could not be done goes to resolved.json framing.fit and the warnings. -> (p0, look, lens)"""
+    vert = aspect < 1
+    floor = FIT_FLOOR["vertical" if vert else "horizontal"]
+    fw = Vector((look.x - p0.x, look.y - p0.y, 0.0)).normalized()
+    rt = fw.cross(Vector((0, 0, 1)))
+    pts = [Vector((p.x, p.y, z)) + rt * k for c in fch.values() for p in c["span"] for z in (0.0, c["crown"]) for k in (-0.35, 0.35)]
+    pts += [Vector((p.x, p.y, 0.0)) + Vector((math.sin(math.radians(c["yaw"])), -math.cos(math.radians(c["yaw"])), 0.0)) * 0.6 + rt * k
+            for c in fch.values() if c["sit"] for p in c["span"] for k in (-0.2, 0.2)]  # a seated figure's feet stretch out in front of it
+    mx, my = FIT_MARGIN
+    inside = lambda b, m=(mx, my): b is not None and b[0] >= m[0] and b[2] <= 1 - m[0] and b[1] >= m[1] and b[3] <= 1 - m[1]
+    bpy.context.view_layer.update()
+    b0 = box_in(p0, look, lens, pts, aspect)
+    share0 = round(b0[3] - b0[1], 4) if b0 else 0.0
+    held = inside(b0, (0.0, 0.0))  # a cam that holds the cast inside its frame edges is left as built, even with less than the margin to spare
+    if held and share0 >= floor:
+        return p0, look, lens
+    free = lambda t: abs(t) < 1e-9 or (first_hit(p0, p0 - fw * t, update=False) or 1e9) > abs(t) + 0.6  # t metres back (forward when negative): nothing within 0.6 m of the way
+
+    def attempt(t, ln):
+        P = p0 - fw * t
+        A, b = recentre(P, look, ln, pts, aspect, False)
+        if b is not None and not inside(b):  # still out: tilt as well (the legacy pitch is kept whenever it holds the cast)
+            A, b = recentre(P, A, ln, pts, aspect, True)
+        return P, A, b
+
+    got = None
+    if not held:  # back off first, then widen the lens
+        ts = [0.25 * i for i in range(0, 49) if free(0.25 * i)]
+        lns = [lens] if sh.get("lens") else [lens] + [x for x in (28, 24, 20, 17, LENS_MIN) if x < lens]
+        for ln in lns:
+            got = next(((P, A, b, t, ln) for t in ts for P, A, b in [attempt(t, ln)] if inside(b)), None)
+            if got:
+                break
+    else:
+        got = (p0, look, b0, 0.0, lens)
+    if got and got[2][3] - got[2][1] < floor:  # inside but small: tighten (a longer lens; the camera moves in instead when the shot fixes the lens) while the cast stays inside
+        best, P0, t0, ln0 = got, got[0], got[3], got[4]
+        for i in range(0, 40):
+            if sh.get("lens"):
+                t, ln = t0 - 0.1 * (i + 1), ln0
+                if not free(t) or min((xy(p0 - fw * t) - xy(q)).length for q in pts) < 1.5:
+                    break
+            else:
+                t, ln = t0, min(LENS_TIGHT, ln0 * floor * 1.01 / max(got[2][3] - got[2][1], 1e-3) * 0.95 ** i)
+            P, A, bb = attempt(t, ln)
+            if inside(bb) and bb[3] - bb[1] > best[2][3] - best[2][1]:
+                best = (P, A, bb, t, ln)
+                if bb[3] - bb[1] >= floor:
+                    break
+            elif not sh.get("lens") and inside(bb):
+                break
+        got = best
+    info = dict(acted=True, share_before=share0, floor=floor)
+    if got is None or not inside(got[2]):
+        out = [c for c in fch if (b := box_in(p0, look, lens, [Vector((c_.x, c_.y, z)) for c_ in fch[c]["span"] for z in (0.0, fch[c]["crown"])], aspect)) is None or not inside(b)]
+        info.update(acted=False, uncovered=out or sorted(fch), problem="the set leaves no camera position that holds the whole cast")
+        CAM_INFO[sh["id"]] = dict(CAM_INFO.get(sh["id"], {}), fit=info)
+        cam_warn(f"shot {sh['id']}: {sh.get('cam') or 'establish'} cam cannot hold {', '.join(info['uncovered'])} in frame in this aspect; left as built")
+        return p0, look, lens
+    P, A, b, t, ln = got
+    info.update(back_m=round(t, 2), lens=round(ln, 1), share_after=round(b[3] - b[1], 4), met_floor=b[3] - b[1] >= floor - 1e-3)
+    if not info["met_floor"]:
+        info["problem"] = "the cast cannot be held larger in this set" if b[3] - b[1] < floor else None
+    CAM_INFO[sh["id"]] = dict(CAM_INFO.get(sh["id"], {}), fit=info)
+    return P, A, ln
 
 
 # ---------------------------------------------------------------- camera moves, framing by intent, composition (SPEC 11.9)
@@ -2151,7 +2407,7 @@ def shot_camera(sh, geo, chars, ct, cams, aspect, scn, scene):
     if sep and (fr or sh.get("on")):  # shallower depth of field, focused where the camera aims (the subject)
         fstop = max(1.2, fstop * (1 - 0.75 * sep))
     if info:
-        CAM_INFO[sh["id"]] = info
+        CAM_INFO[sh["id"]] = dict(CAM_INFO.get(sh["id"], {}), **info)
     return p0, look, p1, lens, fstop
 
 
@@ -2450,7 +2706,7 @@ def resolve_report(scene, scn, chars, ct, sets, shots, every=6):
                 cast_rows[cid] = row
             rows.append(dict(frame=f, camera=dict(location=[round(v, 3) for v in cam.matrix_world.translation], aim=[round(v, 3) for v in tgt.matrix_world.translation],
                                                   lens=round(cam.data.lens, 2)), cast=cast_rows))
-        out["shots"].append(dict(id=sh["id"], type=sh["type"], set=sh.get("set", "street"), on=sh.get("on"), start=sh["start"], end=sh["end"],
+        out["shots"].append(dict(id=sh["id"], type=sh["type"], set=sh.get("set", "street"), set_how=sh.get("set_how", "named, or from its subject"), on=sh.get("on"), start=sh["start"], end=sh["end"],
                                  camera=rows[0]["camera"], warnings=CLAMPED.get(sh["id"], []), samples=rows, **shot_report(scene, scn, sh, chars, ct, sets)))
     out["warnings"] = CAM_WARN
     return out

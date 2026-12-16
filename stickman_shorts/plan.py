@@ -346,7 +346,8 @@ def build_scene(cfg, tl, draft=False, warns=None):
         else:
             shots = shotmod.plan_explicit(cfg["shots"], lines, xs, cfg["shot_rules"], fps, frames, cfg["style"]["shots"])
         if v3:
-            shots = shotmod.plan_sets(shots, tr, cfg["shots"] == "auto", round(cfg["shot_rules"]["min_len"] * fps), frames, round(cfg["shot_rules"]["outro"] * fps))
+            shots = shotmod.plan_sets(shots, tr, cfg["shots"] == "auto", round(cfg["shot_rules"]["min_len"] * fps), frames, round(cfg["shot_rules"]["outro"] * fps),
+                                      lines=lines, warns=warns)
     except ValueError as e:
         raise CliError(f"{e} -> fix the cue: stickman set {q(str(cfg['root']))} 'shots[N].at=<cue>'  (or use auto shots: stickman set {q(str(cfg['root']))} shots=auto)")
     try:
