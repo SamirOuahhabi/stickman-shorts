@@ -1,0 +1,13 @@
+<style>
+.gfx-timeline .axis { stroke: var(--ink); stroke-width: calc(var(--stroke) * 0.7); stroke-linecap: round; }
+.gfx-timeline .stem { stroke: var(--muted); stroke-width: calc(var(--stroke) * 0.35); stroke-linecap: round; }
+.gfx-timeline .ev { color: var(--ink); }
+</style>
+<div class="gfx-timeline plate">
+  <svg class="v">
+    <line class="axis" data-part="axis"></line>
+    <line class="stem" data-proto="stem"></line>
+    <circle data-proto="dot"></circle>
+  </svg>
+  <div class="t ev" data-proto="ev"></div>
+</div>

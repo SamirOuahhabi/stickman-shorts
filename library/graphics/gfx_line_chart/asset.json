@@ -1,0 +1,10 @@
+{
+  "id": "gfx_line_chart",
+  "kind": "graphic",
+  "element": "line_chart",
+  "version": 1,
+  "label": "Line chart: a polyline through the data points with category labels, drawn on from the left",
+  "tags": ["chart", "plate"],
+  "licence": "MIT (part of stickman-shorts)",
+  "params": {}
+}

@@ -1,0 +1,13 @@
+<style>
+.gfx-line-chart .axis { stroke: var(--ink); stroke-width: calc(var(--stroke) * 0.5); stroke-linecap: round; }
+.gfx-line-chart .val, .gfx-line-chart .lab { color: var(--ink); }
+</style>
+<div class="gfx-line-chart plate">
+  <svg class="v">
+    <line class="axis" data-part="axis"></line>
+    <path class="stroke" data-part="path"></path>
+    <circle data-proto="dot"></circle>
+  </svg>
+  <div class="t lab" data-proto="lab"></div>
+  <div class="t val" data-proto="val"></div>
+</div>

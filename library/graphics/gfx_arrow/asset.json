@@ -1,0 +1,10 @@
+{
+  "id": "gfx_arrow",
+  "kind": "graphic",
+  "element": "arrow",
+  "version": 1,
+  "label": "Arrow: a stroked line with a head between two anchors, drawn on",
+  "tags": ["vector"],
+  "licence": "MIT (part of stickman-shorts)",
+  "params": {}
+}

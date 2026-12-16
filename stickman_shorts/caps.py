@@ -1,5 +1,5 @@
 """`stickman caps`: every enum and capability an episode file can use, read from the same tables the validator uses (SPEC 11.2)."""
-from . import __version__, config as C, library
+from . import __version__, config as C, graphics, library
 from .config import preset_file
 
 # value types STYLE_DEFAULTS cannot show (its default is None or a list); everything else is read from the default
@@ -59,7 +59,7 @@ def build():
         line_fields=list(C.KEYS["line"]), acting=dict(keys=list(C.ACTING_KEYS), schema2_defaults=C.SCHEMA2_STYLE["acting"]),
         world=dict(presets={k: dict(label=v["label"], times=list(v["times"])) for k, v in worlds.items()}, times=list(C.TIMES),
                    landmark_kinds=dict(C.KIND_COLORS)),
-        style=style_params(),
+        style=style_params(), graphics=graphics.caps(),
         presets=dict(characters={k: dict(label=v["label"], look=v["look"]) for k, v in chars.items()},
                      looks=dict(defaults=C.DEFAULT_LOOK, enums={k: list(v) for k, v in C.LOOK_ENUMS.items()}, colors=list(C.LOOK_COLORS),
                                 ranges={k: dict(min=lo, max=hi) for k, (lo, hi) in C.LOOK_RANGES.items()})),

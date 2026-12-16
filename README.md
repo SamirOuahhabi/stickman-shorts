@@ -30,6 +30,7 @@ Then hand Claude a scene file or story and ask it to build the video.
 - ffmpeg and ffprobe, ffmpeg built with libass
 - Python 3.10+ (standard library only)
 - Voices: the ElevenLabs connector in Claude, or your own recorded lines (one audio file per line)
+- Optional, only for episodes with `graphics`: Google Chrome or Chromium (on PATH, or `STICKMAN_CHROME`); Linux or macOS
 - A GPU is recommended. Final quality renders about 0.36 s/frame at 1080x1920 on an RTX 3060, roughly 10 minutes per minute of video. `--draft` is about 4x faster.
 
 Check your machine with `bin/stickman doctor`; it prints an install hint for anything missing.
@@ -43,6 +44,7 @@ Everything lives in one `episode.json` ([full reference](docs/CONFIG.md)). Edit 
 | Characters (1 to 3; 0 to 3 with a narrator) | `red-coat-bun` Red coat, cream trim, hair bun; `olive-bomber-cap` Olive bomber jacket, cream cap; `teal-hoodie` Teal hoodie, charcoal pants; `mustard-jacket-beanie` Mustard jacket, cream beanie; `navy-coat-scarf` Navy coat, sand scarf; `plum-hoodie-ponytail` Plum hoodie, ponytail; `white-tee-headband` White tee, red headband, green shorts; `charcoal-suit-glasses` Charcoal jacket, glasses; `coral-tee-beret` Coral tee, cream beret, skirt; `trench-glasses` Tan trench coat, glasses (10 presets in all) |
 | Look overrides | top (`hoodie` `coat` `jacket` `tee`), bottom (`pants` `shorts` `skirt`), hat (`none` `cap` `beanie` `headband` `beret`), hair (`none` `bun` `ponytail`), scarf, glasses, colours, build, height, face size |
 | Format | `vertical` 1080x1920, `horizontal` 1920x1080, `square` 1080x1080 |
+| Graphics (optional) | 17 elements: `title` `chapter` `lower_third` `label` `callout` `arrow` `line` `box` `circle` `bracket` `highlight` `image` `counter` `bar_chart` `line_chart` `diagram` `timeline`; anchored to a grid cell or to a character or prop in 3D; overlay or full-frame board; verbs `cut` `fade` `scale` `draw_on` `type_on`; style tokens in `style.graphics` |
 | Time of day | `afternoon`, `golden`, `dusk`, `overcast` |
 | Landmarks (left and right, with a text label) | `hospital`, `civic`, `tower`, `school`, `shop`, `bank`, `factory` |
 | Narrator (v2) | `narrator` with an ElevenLabs voice; lines use `who: "narrator"`; never drawn, voiced and captioned like any line; `lines[].focus` steers the b-roll camera |
@@ -78,6 +80,7 @@ Everything lives in one `episode.json` ([full reference](docs/CONFIG.md)). Edit 
 | `mux <dir> [--draft]` | frames and audio to `out/<slug>.mp4` (draft: `out/<slug>_draft.mp4`) |
 | `still <dir> --at CUE [--profile P] [--out PNG]` | exactly one frame at a cue |
 | `animatic <dir> [--ids] [--out MP4]` | one still per shot held for its duration, with audio, captions and cards (`out/<slug>_animatic.mp4`); `--ids` burns line id and timecode |
+| `graphics <dir> [--draft] [--force]` | render the 2D graphics layer (titles, labels, charts, diagrams; needs Chrome) with a contact sheet and a measurement report |
 | `resolve <dir>` | `build/resolved.json`: camera and projected head/body boxes per shot, no rendering |
 | `thumb <dir> [--frame N \| --at CUE]` | `out/<slug>_thumb.png` with the title (frame from `--frame`, `--at`, `style.thumb.at`, else the widest mouth in the first close-up) |
 | `strip <dir> --from A --to B [--every K]` | 12-frame motion strip of rendered frames |

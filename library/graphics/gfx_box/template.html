@@ -1,0 +1,11 @@
+<style>
+.gfx-box svg .stroke { fill: color-mix(in srgb, var(--paper) calc(var(--p-fill, 0) * 100%), transparent); }
+.gfx-box .rule { position: absolute; background: var(--accent); border-radius: 2px; }
+</style>
+<div class="gfx-box">
+  <svg class="v">
+    <rect class="stroke" data-part="shape"></rect>
+  </svg>
+  <div class="t" data-part="text"></div>
+  <div class="rule" data-part="underline"></div>
+</div>

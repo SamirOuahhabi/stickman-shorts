@@ -1,0 +1,12 @@
+{
+  "id": "gfx_highlight",
+  "kind": "graphic",
+  "element": "highlight",
+  "version": 1,
+  "label": "Highlight: a marker stroke behind text, or around a region, drawn on from the left",
+  "tags": ["text", "marker"],
+  "licence": "MIT (part of stickman-shorts)",
+  "params": {
+    "strength": { "type": "float", "default": 0.45, "min": 0.05, "max": 1, "doc": "opacity of the marker band (the accent colour); the text is drawn above it" }
+  }
+}

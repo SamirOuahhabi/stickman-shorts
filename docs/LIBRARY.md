@@ -72,6 +72,24 @@ def apply(ctx, target, start, end, params):   # effects; leave the target as it 
 
 Same look as the street: `env`/`toon` materials, palette colours, chunky shapes, outlines via `outline=` on `ctx.obj`. Characters are ~1.75 m, doors >= 2.1 m, seats 0.47 m. Put anything episode-specific (text, colours, counts) in params. Keep a still under ~10 s.
 
+## Graphics templates
+
+`library/graphics/<id>/{asset.json, template.html}` (kind `graphic`, listed by `stickman library list --kind graphic`). One template per element type (`gfx_title`, `gfx_arrow`, ...; SPEC.md section 12); an item uses `gfx_<type>` unless it names another with `template`.
+
+`asset.json`: `id`, `kind: "graphic"`, `element` (the type it draws), `version`, `label`, `tags`, `licence` (required: it goes into `render_manifest.json`), `params` (same types as other assets).
+
+`template.html` is one file: a `<style>` block and the markup, local only (no remote fonts, scripts or images; the page has no network). It contains no logic and no animation: Python computes every state and the page only applies it.
+- A part Python drives has `data-part="<name>"` (its text, CSS and attributes are set per frame). Parts that repeat (bars, nodes, edges, labels) are prototypes: `data-proto="<name>"`; the page clones one as `<name>.0`, `<name>.1`, ... as the state needs them.
+- Style only through the CSS variables the page sets: `--ink`, `--paper`, `--accent`, `--muted`, `--stroke`, `--radius`, `--shadow`, `--text-shadow`, `--plate-bg`, `--font`, and one `--p-<param>` per template param (underscores become dashes). No fixed colours or sizes that a token should decide.
+- Params `pad`, `align` and `uppercase` are read by the Python layout of the text elements; any other param is only available as `--p-<name>`.
+- Never put episode text into the template; it arrives as `textContent` of parts. Images arrive as `@name` attribute values resolved to data URLs by the page.
+
+Trust: a graphics template found through `STICKMAN_LIBRARY_PATH` (or any extra library path) is trusted code. `template.html` is inlined into the page unsanitised, so it can run script and style there, at the same trust level as a `build.py` or `effect.py` in any library asset (which Blender runs). The page is kept off the network (closed proxy, no name resolution, a Content-Security-Policy; SPEC section 12.4) and only episode text is escaped; that limits what a template can send out but is not a sandbox. Install only templates you trust. Because of the Content-Security-Policy a template can use inline `<style>`, inline SVG, and `data:` images and fonts, and nothing else.
+
+Highlight: its `strength` param (default 0.45) is the opacity of the marker band; the text is drawn above the band. Text elements take `plate: true|false|"auto"` (and `style.shadow` for a paper-coloured halo on text without a plate); how the contrast is measured is in SPEC section 12.5.
+
+Test a template with `stickman graphics <episode>`: the contact sheet and `build/graphics_report.json` show it at 1080 and at 360 px wide. `stickman library check` validates `asset.json` and that `template.html` exists.
+
 ## Growing the library
 
 Any video can add assets; each one stays generic so later videos can reuse it.

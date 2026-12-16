@@ -1,0 +1,11 @@
+<style>
+.gfx-circle svg .stroke { fill: color-mix(in srgb, var(--paper) calc(var(--p-fill, 0) * 100%), transparent); }
+.gfx-circle .rule { position: absolute; background: var(--accent); border-radius: 2px; }
+</style>
+<div class="gfx-circle">
+  <svg class="v">
+    <ellipse class="stroke" data-part="shape"></ellipse>
+  </svg>
+  <div class="t" data-part="text"></div>
+  <div class="rule" data-part="underline"></div>
+</div>

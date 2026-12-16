@@ -1354,6 +1354,58 @@ def resolve_report(scene, scn, chars, ct, sets, shots, every=6):
     return out
 
 
+# ---------------------------------------------------------------- 3D anchors for the graphics layer (SPEC 12.6)
+def export_anchors(scn, chars, built_sets, shots, N):
+    """Only when STICKMAN_ANCHORS names a spec {out, stamp, anchors: {key: {cast, part} | {prop}}}: write, for every frame, the projected screen position of each anchor
+    {key: [[x, y, visible] | null per frame]} (x, y in 0..1 from the top left of the frame; visible 0 when off screen; x and y null when behind the camera; the whole row is
+    null for a hidden character). Positions come from the built scene objects: a character's head joint, the farthest mesh below an elbow joint (the hand), a set part."""
+    path = os.environ.get("STICKMAN_ANCHORS")
+    if not path:
+        return
+    from bpy_extras.object_utils import world_to_camera_view
+    spec = json.load(open(path))
+    getters = {}
+    for key, a in spec["anchors"].items():
+        if "cast" in a and a["cast"] in chars:
+            j = chars[a["cast"]]["j"]
+            if a["part"] == "head":
+                ob = j["head"]
+            else:
+                kids = [c for c in j["L" if a["part"] == "hand_left" else "R"]["el"].children if c.type == "MESH"]
+                ob = max(kids, key=lambda c: c.location.length) if kids else None
+            getters[key] = (ob, j["root"])
+        elif "prop" in a:
+            sid, _, name = a["prop"].partition(".")
+            ob = (built_sets.get(sid) or {}).get("parts", {}).get(name)
+            getters[key] = (ob, None) if ob is not None else None
+        else:
+            getters[key] = None
+    for key, g in list(getters.items()):
+        if g is None or g[0] is None:
+            warn(f"anchor {key} not found in the built scene")
+            getters[key] = None
+    rows = {k: ([] if g else None) for k, g in getters.items()}
+    for f in range(N):
+        scn.frame_set(f)
+        sh = next((s for s in shots if s["start"] <= f <= s["end"]), shots[-1])
+        cam = bpy.data.objects[sh["id"]]
+        for key, g in getters.items():
+            if g is None:
+                continue
+            ob, root = g
+            if root is not None and root.matrix_world.to_scale().x < 1e-3:
+                rows[key].append(None)
+                continue
+            uv = world_to_camera_view(scn, cam, ob.matrix_world.translation)
+            if uv.z <= 0.01:
+                rows[key].append([None, None, 0])
+                continue
+            x, y = uv.x, 1.0 - uv.y
+            rows[key].append([round(x, 4), round(y, 4), int(0.0 <= x <= 1.0 and 0.0 <= y <= 1.0)])
+    with open(spec["out"], "w") as fh:
+        json.dump(dict(version=1, stamp=spec.get("stamp"), fps=scn.render.fps, frames=N, width=scn.render.resolution_x, height=scn.render.resolution_y, anchors=rows), fh, separators=(",", ":"))
+
+
 # ---------------------------------------------------------------- main
 def pick_engine(scn):
     ids = [i.identifier for i in scn.render.bl_rna.properties["engine"].enum_items]
@@ -1543,6 +1595,7 @@ def run():
     if R.get("blend") and not os.environ.get("STICKMAN_NO_BLEND"):  # parallel render workers set this: only one process writes the .blend
         os.makedirs(os.path.dirname(R["blend"]), exist_ok=True)
         bpy.ops.wm.save_as_mainfile(filepath=R["blend"])
+    export_anchors(scn, chars, built_sets, shots, N)
     if mode in ("stills", "resolve"):
         dest = argv[2] if mode == "resolve" and len(argv) > 2 else os.path.join(os.path.dirname(R["stills_dir"]), "resolved.json")
         with open(dest, "w") as fh:

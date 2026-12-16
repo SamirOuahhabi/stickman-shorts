@@ -1,0 +1,15 @@
+<style>
+.gfx-diagram .edge { stroke: var(--ink); stroke-width: calc(var(--stroke) * 0.7); stroke-linecap: round; }
+.gfx-diagram .head { fill: var(--ink); }
+.gfx-diagram .node { position: absolute; display: flex; align-items: center; justify-content: center; text-align: center; white-space: pre; color: var(--ink);
+  background: var(--paper); border: solid var(--ink); border-radius: var(--radius); }
+.gfx-diagram .elab { position: absolute; transform: translate(-50%, -50%); background: var(--paper); color: var(--muted); padding: 0.1em 0.4em; border-radius: 0.3em; white-space: pre; }
+</style>
+<div class="gfx-diagram plate">
+  <svg class="v">
+    <line class="edge" data-proto="edge"></line>
+    <polygon class="head" data-proto="head"></polygon>
+  </svg>
+  <div class="node" data-proto="node"></div>
+  <div class="elab" data-proto="elab"></div>
+</div>

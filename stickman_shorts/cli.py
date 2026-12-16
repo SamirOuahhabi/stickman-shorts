@@ -21,7 +21,7 @@ except ImportError:  # not on Windows: no render lock there
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import __version__, animatic, audio, caps, config, library, manifest, media, plan, segments
+from . import __version__, animatic, audio, caps, config, gfx_render, graphics, library, manifest, media, plan, segments
 from .config import CliError, REPO, preset_file, q
 
 ENGINE = REPO / "blender" / "engine.py"
@@ -235,6 +235,8 @@ def cmd_validate(a):
     try:
         raw = config.load_raw(a.dir)
         errs = [split_error(e, a.dir) for e in config.validate(raw)]
+        if not errs and raw.get("graphics"):
+            errs = [split_error(e, a.dir) for e in graphics.file_errors(raw, a.dir)]
         warns = [split_error(w, a.dir) for w in config.warnings(raw)]
     except CliError as e:
         errs, warns = [dict(path="(file)", message=str(e).partition(" -> ")[0], fix=str(e).partition(" -> ")[2] or "fix episode.json")], []
@@ -423,10 +425,15 @@ def cmd_plan(a):
 
 def cmd_stills(a):
     cfg = config.resolve(a.dir)
+    gfx_render.require_browser(cfg)  # fail before any rendering when graphics need a browser that is not there
     ensure_plan(cfg, ensure_prep(cfg), draft=a.draft)
     for old in cfg["paths"]["stills"].glob("*.png"):
         old.unlink()
     run_blender(cfg, "stills")
+    if cfg.get("graphics"):
+        sc = json.loads(cfg["paths"]["scene"].read_text(encoding="utf-8"))
+        overlay_graphics(cfg, sc, [(s["start"] + int(0.6 * (s["end"] - s["start"])), cfg["paths"]["stills"] / f"{s['id']}.png") for s in sc["shots"]],
+                         (sc["render"]["width"], sc["render"]["height"]))
     media.contact_sheet(cfg)
     out(f"stills: {cfg['paths']['stills']}  sheet: {cfg['paths']['sheet']}")
 
@@ -453,6 +460,8 @@ def render_lock(cfg):
 
 def cmd_render(a, tl=None):
     cfg = config.resolve(a.dir)
+    if not a.frames:
+        gfx_render.require_browser(cfg)  # fail before any rendering when graphics need a browser that is not there
     tl = ensure_prep(cfg)
     scene = ensure_plan(cfg, tl, draft=a.draft)
     if a.frames and not re.fullmatch(r"\d+-\d+", a.frames):
@@ -525,13 +534,75 @@ def render_segments(a, cfg, tl, scene):
                        + " ; ".join(f"stickman render {q(str(cfg['root']))}{' --draft' if a.draft else ''} --frames {r}" for r in media.frame_ranges(bad)), 1)
     manifest.write(cfg, scene, "render", a.frames or "all")
     out(f"render: frames in {cfg['paths']['frames']}")
+    if cfg.get("graphics") and not a.frames:
+        build_graphics(cfg, scene)
+
+
+def build_graphics(cfg, scene, size=None, with_report=True):
+    """SPEC 12: render the graphics layer of every segment whose key changed (no 3D frame is touched), write build/graphics_states.json and graphics_report.json.
+    -> (layer list file relative to build/, captions_on_top) or (None, True) when the episode has no graphics. The browser is looked for only when there are graphics."""
+    if not cfg.get("graphics"):
+        return None, True
+    with gfx_render.Gfx(cfg, scene, size, run_blender=run_blender) as gfx:
+        lst, keys, stats = gfx.build_layer(out)
+        if size is None:  # the files of the episode's own size; the animatic and stills reuse the same layer code at their own size
+            b = cfg["paths"]["build"]
+            write_json(b / "graphics_states.json", gfx_render.states_dump(gfx))
+            if with_report:
+                res = b / "resolved.json"
+                rep = gfx_render.report(gfx, resolved=json.loads(res.read_text(encoding="utf-8")) if res.exists() else None)
+                write_json(b / "graphics_report.json", rep)
+                for w in gfx_render.contrast_warnings(rep):
+                    out(f"warning: {w}")
+            write_json(b / "graphics_layer.json", dict(stats, keys=keys, size=list(gfx.size), chrome=gfx.version))
+        return str(lst.relative_to(cfg["paths"]["build"])), gfx.setup.tokens["captions_on_top"]
+
+
+def cmd_graphics(a):
+    cfg = config.resolve(a.dir)
+    gfx_render.require_browser(cfg)  # fail before any rendering when graphics need a browser that is not there
+    if not cfg["graphics"]:
+        raise CliError(f"{cfg['paths']['episode']} has no `graphics` list -> add one (elements, verbs and anchors: stickman caps --json) and re-run: stickman graphics {q(str(cfg['root']))}")
+    tl = ensure_prep(cfg)
+    scene = ensure_plan(cfg, tl, draft=a.draft, any_quality=True)
+    b = cfg["paths"]["build"]
+    with gfx_render.Gfx(cfg, scene, run_blender=run_blender) as gfx:
+        t0 = time.time()
+        lst, keys, stats = gfx.build_layer(out, force=a.force)
+        write_json(b / "graphics_states.json", gfx_render.states_dump(gfx))
+        res = b / "resolved.json"
+        rep = gfx_render.report(gfx, resolved=json.loads(res.read_text(encoding="utf-8")) if res.exists() else None)
+        write_json(b / "graphics_report.json", rep)
+        for w in gfx_render.contrast_warnings(rep):
+            out(f"warning: {w}")
+        write_json(b / "graphics_layer.json", dict(stats, keys=keys, size=list(gfx.size), chrome=gfx.version))
+        sheet, phone = gfx_render.contact_sheet(gfx, media.ffmpeg, b / "graphics_sheet.png", b / "graphics_sheet_phone.png")
+        layer_mb = sum(gfx.layer_files(s)[0].stat().st_size for s in gfx.seg_list()) / 1e6
+    out(f"graphics: layer {lst}  ({stats['rendered']} segment(s) rendered, {stats['skipped']} up to date; {stats['frames_drawn']} frames drawn in {stats['seconds']:.1f} s, layer {layer_mb:.1f} MB)")
+    out(f"graphics: sheet {sheet}  phone {phone}  report {b / 'graphics_report.json'}  states {b / 'graphics_states.json'}")
+
+
+def overlay_graphics(cfg, scene, frames_png, size):
+    """put the graphics layer on stills: [(frame, png path)] rendered by the engine at `size`; each file is replaced by the composite"""
+    if not cfg.get("graphics"):
+        return
+    with gfx_render.Gfx(cfg, scene, size, run_blender=run_blender) as gfx:
+        for f, png in frames_png:
+            layer = Path(png).with_suffix(".layer.png")
+            layer.write_bytes(gfx.png_frame(f))
+            comp = Path(png).with_suffix(".comp.png")
+            gfx_render.overlay_png(png, layer, comp, media.ffmpeg)
+            os.replace(comp, png)
+            layer.unlink()
 
 
 def cmd_mux(a):
     cfg = config.resolve(a.dir)
+    gfx_render.require_browser(cfg)  # fail before any rendering when graphics need a browser that is not there
     tl = ensure_prep(cfg)
     scene = ensure_plan(cfg, tl, draft=a.draft)
-    mp4 = media.mux(cfg, tl, draft=a.draft, keys=current_keys(cfg, scene))
+    layer, caps_top = build_graphics(cfg, scene)
+    mp4 = media.mux(cfg, tl, draft=a.draft, keys=current_keys(cfg, scene), **(dict(layer=layer, captions_on_top=caps_top) if layer else {}))
     manifest.write(cfg, scene, "mux")
     out(f"mux: {mp4} ({mp4.stat().st_size / 1e6:.1f} MB)")
 
@@ -556,6 +627,7 @@ def render_frames(cfg, frames, prof):
 
 def cmd_still(a):
     cfg = config.resolve(a.dir)
+    gfx_render.require_browser(cfg)  # fail before any rendering when graphics need a browser that is not there
     scene = ensure_plan(cfg, ensure_prep(cfg), any_quality=True)
     frame = cue_frame(cfg, scene, a.at, "--at")
     dest = Path(a.out) if a.out else cfg["paths"]["out"] / f"{cfg['slug']}_still_{frame:04d}.png"
@@ -564,11 +636,14 @@ def cmd_still(a):
     render_frames(cfg, [(frame, dest.resolve())], cfg["profiles"][a.profile])
     if not dest.exists():
         raise CliError(f"no still was written -> see {cfg['paths']['log']}, then re-run: stickman still {q(str(cfg['root']))} --at {a.at}", 1)
+    prof = cfg["profiles"][a.profile]
+    overlay_graphics(cfg, scene, [(frame, dest)], (prof["width"], prof["height"]))
     out(f"still: {dest} (frame {frame}, profile {a.profile})")
 
 
 def cmd_animatic(a):
     cfg = config.resolve(a.dir)
+    gfx_render.require_browser(cfg)  # fail before any rendering when graphics need a browser that is not there
     tl = ensure_prep(cfg)
     scene = ensure_plan(cfg, tl, any_quality=True)
     segs = animatic.segments(scene["shots"], tl["fps"])
@@ -582,7 +657,9 @@ def cmd_animatic(a):
         raise CliError(f"{len(missing)} animatic stills were not written (first: {missing[0]}) -> see {cfg['paths']['log']}, then re-run: stickman animatic {q(str(cfg['root']))}", 1)
     dest = Path(a.out) if a.out else cfg["paths"]["out"] / f"{cfg['slug']}_animatic.mp4"
     dest.parent.mkdir(parents=True, exist_ok=True)
-    animatic.assemble(cfg, tl, segs, [f"animatic/{n}" for n in names], dest.resolve(), ids=a.ids)
+    prof = cfg["profiles"]["animatic"]
+    layer, caps_top = build_graphics(cfg, scene, (prof["width"], prof["height"]))
+    animatic.assemble(cfg, tl, segs, [f"animatic/{n}" for n in names], dest.resolve(), ids=a.ids, **(dict(layer=layer, captions_on_top=caps_top) if layer else {}))
     out(f"animatic: {dest} ({len(segs)} stills, {tl['frames'] / tl['fps']:.1f} s, {dest.stat().st_size / 1e6:.1f} MB)")
 
 
@@ -699,7 +776,8 @@ def lib_asset(index, aid):
 
 
 def cmd_library_list(a):
-    for i in sorted(lib_index(False).values(), key=lambda i: (i["kind"], i["id"])):
+    infos = [dict(i, kind=i["kind"]) for i in lib_index(False).values()] + [dict(t, kind="graphic") for t in graphics.scan_templates().values()]  # graphics templates (SPEC 12.2)
+    for i in sorted(infos, key=lambda i: (i["kind"], i["id"])):
         m = i["meta"]
         if (a.kind and i["kind"] != a.kind) or (a.tag and a.tag not in m["tags"]):
             continue
@@ -707,7 +785,8 @@ def cmd_library_list(a):
 
 
 def cmd_library_show(a):
-    info = lib_asset(lib_index(False), a.id)
+    index = lib_index(False)
+    info = index.get(a.id) or graphics.scan_templates().get(a.id) or lib_asset(index, a.id)
     out(json.dumps(info["meta"], indent=2, ensure_ascii=False))
     out(f"# {info['dir']}")
 
@@ -724,9 +803,10 @@ def cmd_library_new(a):
 def cmd_library_check(a):
     index, problems = library.scan()
     problems += [p for i in index.values() if (p := library.import_check(i))]
+    problems += graphics.template_errors()
     if problems:
         raise CliError("library check failed:\n  " + "\n  ".join(problems))
-    out(f"library ok: {len(index)} assets ({', '.join(str(r) for r in library.roots())})")
+    out(f"library ok: {len(index)} assets and {len(graphics.scan_templates())} graphics templates ({', '.join(str(r) for r in library.roots())})")
 
 
 def cmd_library_preview(a):
@@ -841,6 +921,9 @@ def build_parser():
     p.add_argument("--ids", action="store_true", help="burn the current line id and the timecode into a corner")
     p.add_argument("--out", metavar="FILE.mp4")
     add("resolve", cmd_resolve, "write build/resolved.json: camera and per-character screen boxes per shot (no rendering)")
+    p = add("graphics", cmd_graphics, "render only the graphics layer (cached per segment), the report and a contact sheet of every element")
+    p.add_argument("--draft", action="store_true")
+    p.add_argument("--force", action="store_true", help="re-render every segment's layer")
     p = add("strip", cmd_strip, "12-frame motion strip")
     p.add_argument("--from", dest="start", type=int, required=True)
     p.add_argument("--to", type=int, required=True)
@@ -850,8 +933,8 @@ def build_parser():
     add("doctor", cmd_doctor, "check tools", dir_=False)
     lp = sub.add_parser("library", help="asset library: list, show, new, check, preview")
     ls = lp.add_subparsers(dest="lib_cmd", required=True)
-    p = ls.add_parser("list", help="list sets, props and effects")
-    p.add_argument("--kind", choices=list(library.KINDS))
+    p = ls.add_parser("list", help="list sets, props, effects and graphics templates")
+    p.add_argument("--kind", choices=[*library.KINDS, "graphic"])
     p.add_argument("--tag")
     p.set_defaults(fn=cmd_library_list)
     p = ls.add_parser("show", help="print an asset.json")

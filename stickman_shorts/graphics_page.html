@@ -1,0 +1,108 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'">
+<!-- The graphics page (SPEC 12.4). It only DRAWS: init() once, then one draw(state) call per frame. No timers, no CSS transitions or animations,
+     no network. Everything that comes from an episode arrives as JSON and is set through textContent, style and setAttribute, never as markup. -->
+<style>
+html, body { margin: 0; background: transparent; overflow: hidden; }
+body { font-family: var(--font, sans-serif); -webkit-font-smoothing: antialiased; text-rendering: geometricPrecision; font-kerning: normal; }
+* { box-sizing: border-box; margin: 0; }
+#boards, #els { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.board { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.g { position: absolute; color: var(--ink); font-family: var(--font, sans-serif); transform-origin: 50% 50%; }
+.g .t { position: absolute; white-space: pre; overflow: visible; text-shadow: var(--text-shadow); }
+.g svg.v { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }
+.g .abs { position: absolute; }
+.plate { background: var(--plate-bg); border-radius: var(--radius); box-shadow: var(--shadow); }
+.stroke { stroke: var(--accent); stroke-width: var(--stroke); fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.fill-accent { fill: var(--accent); }
+[data-proto] { display: none !important; }
+#probe { position: absolute; left: -99999px; top: 0; visibility: hidden; white-space: pre; font-size: 100px; font-kerning: normal; }
+/*FONTS*/
+/*TEMPLATE_CSS*/
+</style>
+<body>
+<div id="boards"></div><div id="els"></div><span id="probe"></span>
+<div hidden>
+<!--TEMPLATES-->
+</div>
+<script>
+"use strict";
+const ASSETS = {}, live = {}, boards = {};
+let sizeW = 0, sizeH = 0;
+
+function init(o) {
+  sizeW = o.width; sizeH = o.height;
+  document.body.style.width = sizeW + 'px'; document.body.style.height = sizeH + 'px';
+  Object.assign(ASSETS, o.assets || {});
+}
+
+function measure(strings, weight, family) {
+  const p = document.getElementById('probe');
+  p.style.fontFamily = family; p.style.fontWeight = weight;
+  return strings.map(t => { p.textContent = t; return p.getBoundingClientRect().width; });
+}
+
+function mount(e) {
+  const t = document.getElementById('tpl-' + e.tpl);
+  const r = t.content.firstElementChild.cloneNode(true);
+  r.classList.add('g'); r.dataset.id = e.id;
+  document.getElementById('els').appendChild(r);
+  return (live[e.id] = { r: r, p: {} });
+}
+
+function part(o, name) {
+  if (o.p[name]) return o.p[name];
+  let n = o.r.querySelector('[data-part="' + name + '"]');
+  if (!n) {
+    const pr = o.r.querySelector('[data-proto="' + name.split('.')[0] + '"]');
+    if (!pr) return null;
+    n = pr.cloneNode(true); n.removeAttribute('data-proto'); n.setAttribute('data-part', name);
+    pr.parentNode.appendChild(n);
+  }
+  return (o.p[name] = n);
+}
+
+function css(n, c) {
+  for (const k in c) {
+    const v = (typeof c[k] === 'number' && k !== 'opacity') ? c[k] + 'px' : c[k];  // numbers are pixels, except opacity
+    if (k.startsWith('--')) n.style.setProperty(k, v); else n.style[k] = v;
+  }
+}
+
+function draw(S) {
+  const bl = document.getElementById('boards'), seenB = new Set();
+  for (const b of S.boards) {
+    let d = boards[b.id];
+    if (!d) { d = boards[b.id] = document.createElement('div'); d.className = 'board'; bl.appendChild(d); }
+    d.style.display = ''; d.style.background = b.color; d.style.opacity = b.o; seenB.add(b.id);
+  }
+  for (const id in boards) if (!seenB.has(id)) boards[id].style.display = 'none';
+  const seen = new Set();
+  for (const e of S.els) {
+    const o = live[e.id] || mount(e), r = o.r;
+    seen.add(e.id);
+    r.style.display = ''; r.style.clipPath = 'none';
+    r.style.left = e.x + 'px'; r.style.top = e.y + 'px'; r.style.width = e.w + 'px'; r.style.height = e.h + 'px';
+    r.style.opacity = e.o;
+    r.style.transform = (e.sx === 1 && e.sy === 1 && e.rot === 0) ? 'none' : 'rotate(' + e.rot + 'deg) scale(' + e.sx + ',' + e.sy + ')';
+    css(r, e.vars); css(r, e.css || {});
+    for (const name in e.parts) {
+      const p = e.parts[name], n = part(o, name);
+      if (!n) continue;
+      n.style.display = p.h ? 'none' : '';
+      if (p.css) css(n, p.css);
+      if (p.a) for (const k in p.a) {
+        let v = p.a[k];
+        if (typeof v === 'string' && v[0] === '@') v = ASSETS[v.slice(1)];
+        n.setAttribute(k, v);
+      }
+      if (p.t !== undefined) {
+        n.textContent = p.t;
+        if (p.r) { const s = document.createElement('span'); s.style.visibility = 'hidden'; s.textContent = p.r; n.appendChild(s); }
+      }
+    }
+  }
+  for (const id in live) if (!seen.has(id)) live[id].r.style.display = 'none';
+}
+</script>

@@ -373,6 +373,52 @@ Gestures and face beats are explicit cues and are not affected by `acting`. Acti
 "style": { "shots": { "two_every": 0, "preroll": 0 }, "acting": { "talk_arms": 0, "listen_nod": 0 }, "captions": { "title_case": "as-is" } }
 ```
 
+## graphics
+
+Optional list of 2D elements drawn by headless Chrome over (or, in `board` mode, instead of) the picture. Full contract: SPEC.md section 12. Needs Google Chrome or Chromium (`STICKMAN_CHROME`, `style.graphics.browser`, or a browser on PATH); nothing is looked for when the episode has no `graphics`. Linux and macOS only.
+
+Every item: `id`, `type`, `at`, `until` (cues as in `shots`; `until` is the first frame where it is gone), plus optional `anchor`, `mode` (`overlay`, `board`), `in`, `out` (`{verb, dur, ease}`; verbs `cut`, `fade`, `scale`, `draw_on`, `type_on`), `steps`, `reveal` (`together`, `sequence`), `emphasize` (`pulse`, `underline`, `color`), `move`, `transform`, `size`, `style`, `template`, `params`. Unknown fields are errors.
+
+| type | content fields |
+|---|---|
+| `title`, `lower_third` | `text`, `sub` |
+| `chapter` | `number`, `text`, `sub` |
+| `label`, `highlight` | `text` |
+| `callout` | `text`, `target` |
+| `arrow`, `line` | `from`, `to` (anchors instead of `anchor`) |
+| `bracket` | `from`, `to`, `text`, `side` (`left` or `right` of the from-to direction), `depth` |
+| `box`, `circle` | optional `text`; `size` |
+| `image` | `src` (inside the episode folder or the library), `licence`, `alt`; `size` |
+| `counter` | `count` (`from`, `to`, `dur`, `ease`, `at`, `format`), `text` |
+| `bar_chart`, `line_chart` | `data` (`label`, `value`), `max`, `format`, `value_labels`; `size` |
+| `diagram` | `nodes`, `edges`, `layout` (`row`, `column`, `grid`, `ring`, `explicit`); `size` |
+| `timeline` | `events` (`label`, `pos` 0 to 10, `text`); `size` |
+
+Anchors: `{"grid": "top"|"bottom"|"left"|"right"|"center"|"upper_third"|"lower_third"|"top_left"|"top_right"|"bottom_left"|"bottom_right", "x", "y", "pivot"}` (offsets in percent of the frame), or 3D: `{"cast": "ann", "part": "head"|"hand_left"|"hand_right", "dx", "dy", "offscreen": "hold"|"hide"}`, `{"prop": "<set>.<part>"}`. `hide` (default) removes the element while the anchor is off screen, `hold` keeps it where the anchor was last on screen.
+
+`style.graphics` tokens (all optional; defaults are plain): `font` (`family`, `files` of `{file, weight, style, licence, source}`), `weights`, `sizes` (`title`, `label`, `body`, `number`), `colors` (`ink`, `paper`, `accent`, `muted`, `board`), `stroke`, `radius`, `shadow`, `plate`, `ease` (`linear`, `in_quad`, `out_quad`, `in_out_quad`, `in_cubic`, `out_cubic`, `in_out_cubic`, `out_back`), `dur_in`, `dur_out`, `dur_step`, `min_size`, `safe_area`, `offscreen`, `captions_on_top` (default `true`: captions above the graphics), `browser`. `safe_area`, `captions_on_top` and `browser` are episode-wide.
+
+`plate`: `true`, `false` or `"auto"`, per item or as a `style.graphics` token. `auto` adds the standard plate (types that have one) only when the text's worst-case contrast over the rendered 3D frames is below `style.graphics.plate_contrast` (default 4.5); until the frames exist it stays plateless. `style.shadow` (also per item, also on `highlight`) draws a paper-coloured halo around text without a plate. A highlight's band opacity is its `strength` param (default 0.45; `"params": {"strength": 0.8}`). `render`, `mux` and `graphics` warn about every item whose worst-case contrast ends below 3.0; `build/graphics_report.json` has the measurements (contrast over the glyph boxes, item overlaps, caption overlap, text and stroke safe-area, SPEC 12.5). `stickman graphics` shows each item at its first fully shown frame (after its `in` verb), not at `at`. `validate` needs no browser (it only warns); the browser is needed from `graphics`, `render`, `stills`, `animatic` and `mux` on.
+
+Environment: `STICKMAN_CHROME` (browser name or path, wins over `style.graphics.browser`), `STICKMAN_CHROME_NO_SANDBOX` (adds `--no-sandbox`; also added automatically when running as root).
+
+```json
+{
+  "style": { "graphics": { "colors": { "accent": "#c2410c", "board": "#0f172a" }, "sizes": { "title": 80 } } },
+  "graphics": [
+    { "id": "name", "type": "label", "text": "Ann", "at": "line:2", "until": "line:3",
+      "anchor": { "cast": "ann", "part": "head", "dy": -3 }, "in": { "verb": "type_on", "dur": 0.4 } },
+    { "id": "waits", "type": "bar_chart", "data": [{ "label": "Mon", "value": 12 }, { "label": "Tue", "value": 18 }],
+      "format": { "suffix": " min" }, "at": "line:4", "until": "line:4+3s", "anchor": { "grid": "lower_third" },
+      "size": { "w": 80, "h": 22 }, "steps": [{ "at": "line:4+0.5s" }, { "at": "line:4+1.2s" }] },
+    { "id": "recap", "type": "title", "text": "Recap", "mode": "board", "at": "line:5+2.8s", "until": "line:5+4.2s",
+      "anchor": { "grid": "center" } }
+  ]
+}
+```
+
+A complete episode using every element is `tests/fixtures/graphics/episode.json`.
+
 ## Fixed behaviour (not parameters yet)
 
 These choices are built in and have no `style` key:

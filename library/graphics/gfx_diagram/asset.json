@@ -1,0 +1,10 @@
+{
+  "id": "gfx_diagram",
+  "kind": "graphic",
+  "element": "diagram",
+  "version": 1,
+  "label": "Node diagram: boxes with text joined by arrows, laid out as a row, column, grid, ring or explicit positions, revealed step by step",
+  "tags": ["diagram", "plate"],
+  "licence": "MIT (part of stickman-shorts)",
+  "params": {}
+}
