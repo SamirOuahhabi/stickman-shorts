@@ -74,14 +74,14 @@ Everything lives in one `episode.json` ([full reference](docs/CONFIG.md)). Edit 
 | `prep <dir>` | clips to `build/dialogue.wav` and `build/timeline.json` |
 | `plan <dir>` | timeline to `build/scene.json` and `build/captions.ass`; prints the shot table and warnings |
 | `stills <dir> [--draft]` | one still per shot and a contact sheet `build/sheet.png` |
-| `render <dir> [--draft] [--frames A-B]` | render PNG frames (all, or a range) |
+| `render <dir> [--draft] [--frames A-B] [--force] [--workers N]` | render PNG frames by segment: unchanged segments are skipped, an interrupted render resumes, `--workers N` uses N Blender processes (see `segments` in [CONFIG](docs/CONFIG.md)) |
 | `mux <dir> [--draft]` | frames and audio to `out/<slug>.mp4` (draft: `out/<slug>_draft.mp4`) |
 | `still <dir> --at CUE [--profile P] [--out PNG]` | exactly one frame at a cue |
 | `animatic <dir> [--ids] [--out MP4]` | one still per shot held for its duration, with audio, captions and cards (`out/<slug>_animatic.mp4`); `--ids` burns line id and timecode |
 | `resolve <dir>` | `build/resolved.json`: camera and projected head/body boxes per shot, no rendering |
 | `thumb <dir> [--frame N \| --at CUE]` | `out/<slug>_thumb.png` with the title (frame from `--frame`, `--at`, `style.thumb.at`, else the widest mouth in the first close-up) |
 | `strip <dir> --from A --to B [--every K]` | 12-frame motion strip of rendered frames |
-| `all <dir> [--draft]` | prep, plan, render, mux |
+| `all <dir> [--draft]` | prep, plan, render, mux (the render step skips unchanged segments, like `render`) |
 | `doctor` | check Python, ffmpeg, libass, Blender and a headless EEVEE render |
 
 `stills`, `render`, `mux` and `all` run any stale earlier step themselves.

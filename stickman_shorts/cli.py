@@ -1,19 +1,27 @@
 """bin/stickman <cmd> <episode_dir> [options]. Exit codes: 0 ok, 1 runtime failure, 2 config/validation error."""
 import argparse
+import contextlib
 import copy
 import json
+import os
 import platform
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
+try:
+    import fcntl
+except ImportError:  # not on Windows: no render lock there
+    fcntl = None
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import __version__, animatic, audio, caps, config, library, manifest, media, plan
+from . import __version__, animatic, audio, caps, config, library, manifest, media, plan, segments
 from .config import CliError, REPO, preset_file, q
 
 ENGINE = REPO / "blender" / "engine.py"
@@ -367,20 +375,41 @@ def ensure_plan(cfg, tl, draft=False, force=False, show=False, any_quality=False
     return scene
 
 
-def run_blender(cfg, mode, rng=None):
+def run_blender(cfg, mode, rng=None, log=None, env=None):
     if not ENGINE.exists():
         raise CliError(f"{ENGINE} not found -> the Blender engine is missing; update the repo (git pull)", 1)
     if not shutil.which("blender"):
         raise CliError("blender not found on PATH -> run: stickman doctor", 1)
     p = cfg["paths"]
     p["build"].mkdir(parents=True, exist_ok=True)
+    log = log or p["log"]
     cmd = ["blender", "-b", "--factory-startup", "-P", str(ENGINE), "--", str(p["scene"]), mode] + ([rng] if rng else [])
-    out(f"blender {mode} {rng or ''} (log: {p['log']})")
-    with open(p["log"], "w") as log:
-        rc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT).returncode
+    out(f"blender {mode} {rng or ''} (log: {log})")
+    env = dict(env or os.environ, STICKMAN_PARENT_PID=str(os.getpid()))  # the engine kills itself when this process dies (no preexec_fn: unsafe with threads)
+    with open(log, "w") as fh:
+        rc = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT, env=env).returncode
     if rc:
-        tail = "\n".join(p["log"].read_text(errors="replace").splitlines()[-20:])
-        raise CliError(f"blender failed (exit {rc}); last log lines:\n{tail}\n-> full log: {p['log']}; check the tools with: stickman doctor, then re-run this command", 1)
+        tail = "\n".join(Path(log).read_text(errors="replace").splitlines()[-20:])
+        raise CliError(f"blender failed (exit {rc}); last log lines:\n{tail}\n-> full log: {log}; check the tools with: stickman doctor, then re-run this command", 1)
+
+
+def render_ranges(cfg, ranges, workers=1):
+    """Render frame ranges [(a, b)], one Blender process each. With workers > 1 the ranges are cut into pieces of about total/workers frames
+    and at most `workers` processes run at once (each has its own log; only the first saves the .blend)."""
+    if workers > 1:
+        chunk = max(1, -(-sum(b - a + 1 for a, b in ranges) // workers))
+        ranges = [(x, min(x + chunk - 1, b)) for a, b in ranges for x in range(a, b + 1, chunk)]
+    if workers == 1 or len(ranges) == 1:
+        for a, b in ranges:
+            run_blender(cfg, "render", f"{a}-{b}")
+        return
+    p = cfg["paths"]
+
+    def one(i):
+        a, b = ranges[i]
+        run_blender(cfg, "render", f"{a}-{b}", log=p["build"] / f"blender.{i}.log", env=dict(os.environ, **({"STICKMAN_NO_BLEND": "1"} if i else {})))
+    with ThreadPoolExecutor(workers) as ex:
+        list(ex.map(one, range(len(ranges))))
 
 
 def cmd_prep(a):
@@ -402,6 +431,26 @@ def cmd_stills(a):
     out(f"stills: {cfg['paths']['stills']}  sheet: {cfg['paths']['sheet']}")
 
 
+def current_keys(cfg, scene):
+    """the current cache key of every segment (what mux and thumb compare the records with)"""
+    return segments.keys_of(scene, segments.engine_inputs(cfg))
+
+
+@contextlib.contextmanager
+def render_lock(cfg):
+    """one render per episode at a time: a second one would overwrite frames the first is about to record as good"""
+    cfg["paths"]["build"].mkdir(parents=True, exist_ok=True)
+    with open(cfg["paths"]["build"] / ".render.lock", "w") as f:
+        if fcntl:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise CliError(f"another render of this episode is running ({f.name} is locked) -> wait for it to finish, or stop it, then re-run this command", 1)
+            except OSError as e:  # e.g. a file system without locks: render anyway
+                out(f"warning: cannot lock {f.name} ({e}); not protected against a second render of this episode")
+        yield
+
+
 def cmd_render(a, tl=None):
     cfg = config.resolve(a.dir)
     tl = ensure_prep(cfg)
@@ -410,21 +459,69 @@ def cmd_render(a, tl=None):
         raise CliError(f"--frames {a.frames}: expected A-B, e.g. --frames 0-120")
     if a.frames and int(a.frames.split("-")[0]) > int(a.frames.split("-")[1]):
         raise CliError(f"--frames {a.frames}: A must not exceed B, e.g. --frames 0-120")
-    # record which scene.json these frames come from; a full render (or a scene change) clears older frames
-    media.mark_frames(cfg, reset=not a.frames)
-    run_blender(cfg, "render", a.frames)
+    with render_lock(cfg):
+        render_segments(a, cfg, tl, scene)
+
+
+def render_segments(a, cfg, tl, scene):
     lo, hi = map(int, a.frames.split("-")) if a.frames else (0, tl["frames"] - 1)
     hi = min(hi, tl["frames"] - 1)
-    bad = media.bad_frames(cfg, lo, hi)
-    if bad:  # truncated or missing frames: delete and re-render them once
-        out(f"warning: {len(bad)} bad frame(s) ({', '.join(media.frame_ranges(bad))}); re-rendering once")
-        for r in media.frame_ranges(bad):
-            for n in range(int(r.split("-")[0]), int(r.split("-")[1]) + 1):
+    workers, force = max(getattr(a, "workers", 1), 1), getattr(a, "force", False)
+    sd, segs = segments.records_dir(cfg), segments.of(scene)
+    keys = segments.keys_of(scene, segments.engine_inputs(cfg))
+    cfg["paths"]["frames"].mkdir(parents=True, exist_ok=True)
+    sd.mkdir(parents=True, exist_ok=True)
+    for old in sd.glob("*.json*"):  # records of segments that no longer exist, and temp files of a crashed write
+        if old.name.partition(".")[0] not in keys or old.suffix == ".tmp":
+            old.unlink()
+    todo, touched = [], []
+    for s in segs:
+        a0, b0 = max(s["start"], lo), min(s["end"], hi)
+        if a0 > b0:
+            continue
+        span = f"segment {s['id']} [{s['start']}-{s['end']}]"
+        act, miss = segments.decide(segments.load_record(sd, s["id"]), keys[s["id"]], media.bad_frames(cfg, s["start"], s["end"]), force)
+        if act == "render":  # no record, another key or --force: the frames on disk are not trusted
+            if a.frames:
+                out(f"{span}: no current render of it, so its frames outside {a.frames} are stale: deleting the whole segment")
+            for n in range(s["start"], s["end"] + 1):
                 media.frame_path(cfg, n).unlink(missing_ok=True)
-            run_blender(cfg, "render", r)
-        bad = media.bad_frames(cfg, lo, hi)
-    if bad:
-        raise CliError(f"render left bad frames: {', '.join(media.frame_ranges(bad))} -> see {cfg['paths']['log']}, then re-run: "
+            segments.write_record(sd, s, keys[s["id"]], False)
+            miss = list(range(s["start"], s["end"] + 1))
+        frames = list(range(a0, b0 + 1)) if a.frames else miss  # --frames re-renders exactly that range
+        if act == "finalize" and not a.frames:
+            out(f"{span}: all frames present, marking complete")
+            touched.append(s)
+            continue
+        if not frames:
+            out(f"{span}: up to date, skipped")
+            continue
+        for n in frames:
+            media.frame_path(cfg, n).unlink(missing_ok=True)
+        out(f"{span}: rendering {len(frames)} of {s['end'] - s['start'] + 1} frames ({'new or changed' if act == 'render' else 'resuming' if act == 'resume' and not a.frames else 'requested'})")
+        todo += frames
+        touched.append(s)
+    t0, err, bad = time.time(), None, []
+    if todo:
+        try:
+            render_ranges(cfg, [tuple(map(int, r.split("-"))) for r in media.frame_ranges(sorted(todo))], workers)
+            bad = [n for n in sorted(todo) if media.bad_frames(cfg, n, n)]
+            if bad:  # truncated or missing frames: delete and re-render them once
+                out(f"warning: {len(bad)} bad frame(s) ({', '.join(media.frame_ranges(bad))}); re-rendering once")
+                for n in bad:
+                    media.frame_path(cfg, n).unlink(missing_ok=True)
+                render_ranges(cfg, [tuple(map(int, r.split("-"))) for r in media.frame_ranges(bad)], workers)
+                bad = [n for n in bad if media.bad_frames(cfg, n, n)]
+            out(f"rendered {len(todo)} frames in {time.time() - t0:.1f} s ({(time.time() - t0) / len(todo):.2f} s/frame, {workers} worker(s))")
+        except CliError as e:  # one worker failed: the segments the others finished are still recorded below
+            err = e
+    for s in touched:  # complete only when every frame of the range passes the integrity check
+        segments.write_record(sd, s, keys[s["id"]], not media.bad_frames(cfg, s["start"], s["end"]))
+    if err:
+        raise err
+    if todo and bad:
+        free = shutil.disk_usage(cfg["paths"]["frames"]).free / 1e9
+        raise CliError(f"render left bad frames: {', '.join(media.frame_ranges(bad))} (disk free: {free:.1f} GB; a full disk truncates PNGs) -> free space if low, see {cfg['paths']['log']}, then re-run: "
                        + " ; ".join(f"stickman render {q(str(cfg['root']))}{' --draft' if a.draft else ''} --frames {r}" for r in media.frame_ranges(bad)), 1)
     manifest.write(cfg, scene, "render", a.frames or "all")
     out(f"render: frames in {cfg['paths']['frames']}")
@@ -434,7 +531,7 @@ def cmd_mux(a):
     cfg = config.resolve(a.dir)
     tl = ensure_prep(cfg)
     scene = ensure_plan(cfg, tl, draft=a.draft)
-    mp4 = media.mux(cfg, tl, draft=a.draft)
+    mp4 = media.mux(cfg, tl, draft=a.draft, keys=current_keys(cfg, scene))
     manifest.write(cfg, scene, "mux")
     out(f"mux: {mp4} ({mp4.stat().st_size / 1e6:.1f} MB)")
 
@@ -499,7 +596,7 @@ def cmd_resolve(a):
 def cmd_thumb(a):
     cfg = config.resolve(a.dir)
     scene = ensure_plan(cfg, ensure_prep(cfg))
-    path, frame = media.thumb(cfg, scene, a.frame, a.at)
+    path, frame = media.thumb(cfg, scene, a.frame, a.at, keys=current_keys(cfg, scene))
     out(f"thumb: {path} (frame {frame})")
 
 
@@ -726,9 +823,11 @@ def build_parser():
     add("plan", cmd_plan, "timeline -> scene.json + captions.ass")
     p = add("stills", cmd_stills, "one still per shot + contact sheet")
     p.add_argument("--draft", action="store_true")
-    p = add("render", cmd_render, "render PNG frames")
+    p = add("render", cmd_render, "render PNG frames by segment: unchanged segments are skipped, an interrupted one resumes")
     p.add_argument("--draft", action="store_true")
     p.add_argument("--frames", metavar="A-B")
+    p.add_argument("--force", action="store_true", help="re-render every segment")
+    p.add_argument("--workers", type=int, default=1, metavar="N", help="Blender processes to render dirty frames with (default 1)")
     p = add("mux", cmd_mux, "frames + audio -> mp4 (--draft: out/<slug>_draft.mp4 from draft frames)")
     p.add_argument("--draft", action="store_true")
     p = add("thumb", cmd_thumb, "thumbnail with the title (frame: --frame N, or --at <cue>, else style.thumb.at, else the widest mouth in the first close-up)")

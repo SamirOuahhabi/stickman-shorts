@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from helpers import cli, episode, make_clip, make_frames, write_episode
+from helpers import cli, episode, make_clip, make_frames, record_frames, write_episode
 from stickman_shorts import __version__, animatic, config, manifest, plan
 
 FF = shutil.which("ffmpeg") and shutil.which("ffprobe")
@@ -115,6 +115,7 @@ class ManifestTests(unittest.TestCase):
             root = make_episode(td)
             tl = json.loads((root / "build/timeline.json").read_text())
             make_frames(root / "build/frames", tl["frames"])
+            record_frames(root)
             r = cli("mux", root)
             self.assertEqual(r.returncode, 0, r.stderr)
             m = json.loads((root / "build/render_manifest.json").read_text())

@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from helpers import cli, episode, make_clip, make_frames, write_episode
+from helpers import cli, episode, make_clip, make_frames, record_frames, write_episode
 
 OK = shutil.which("ffmpeg") and shutil.which("ffprobe")
 
@@ -36,6 +36,7 @@ class MuxTests(unittest.TestCase):
         tl = self.prep_plan()
         self.assertTrue((self.root / "build/scene.json").exists() and (self.root / "build/captions.ass").exists())
         make_frames(self.root / "build/frames", tl["frames"])
+        record_frames(self.root)
         r = cli("mux", self.root)
         self.assertEqual(r.returncode, 0, r.stderr)
         mp4 = self.root / "out/test-ep.mp4"
@@ -58,6 +59,7 @@ class MuxTests(unittest.TestCase):
     def test_mux_runs_stale_steps_itself(self):
         tl = self.prep_plan()
         make_frames(self.root / "build/frames", tl["frames"])
+        record_frames(self.root)
         (self.root / "build/timeline.json").unlink()
         (self.root / "build/scene.json").unlink()
         r = cli("mux", self.root)
@@ -66,6 +68,7 @@ class MuxTests(unittest.TestCase):
     def test_street_and_none_ambience(self):
         tl = self.prep_plan()
         make_frames(self.root / "build/frames", tl["frames"])
+        record_frames(self.root)
         for amb in ("street", "none"):
             cli("set", self.root, f"audio.ambience={amb}")
             r = cli("mux", self.root)
@@ -78,7 +81,7 @@ class MuxTests(unittest.TestCase):
         (self.root / "build/frames/.scene_sha").write_text(json.dumps(dict(sha="0" * 40)))
         r = cli("mux", self.root)
         self.assertEqual(r.returncode, 1)
-        self.assertIn("frames are stale", r.stderr)
+        self.assertIn("no render record", r.stderr)
         self.assertIn("stickman render", r.stderr)
         self.assertFalse((self.root / "out/test-ep.mp4").exists())
 
@@ -97,12 +100,29 @@ class MuxTests(unittest.TestCase):
     def test_draft_mux_writes_draft_file(self):
         tl = self.prep_plan()
         make_frames(self.root / "build/frames", tl["frames"])
-        r = cli("mux", self.root, "--draft")  # no marker: warning only
+        r = cli("mux", self.root, "--draft")  # frames nothing recorded: refused
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("no render record", r.stderr)
+        record_frames(self.root, draft=True)
+        r = cli("mux", self.root, "--draft")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue((self.root / "out/test-ep_draft.mp4").exists())
         self.assertFalse((self.root / "out/test-ep.mp4").exists())
 
 
+
+    def test_mux_refuses_after_an_edit_that_changes_frames(self):
+        tl = self.prep_plan()
+        make_frames(self.root / "build/frames", tl["frames"])
+        record_frames(self.root)
+        self.assertEqual(cli("mux", self.root).returncode, 0)
+        cli("set", self.root, "audio.ambience=none")  # audio only: frames still valid
+        self.assertEqual(cli("mux", self.root).returncode, 0)
+        cli("set", self.root, "cast.ann.look.top_color=#aa3333")  # a look change: every segment stale
+        r = cli("mux", self.root)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("stale or incomplete", r.stderr)
+        self.assertIn("stickman render", r.stderr)
 
     def test_mux_refuses_truncated_frame(self):
         tl = self.prep_plan()

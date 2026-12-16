@@ -95,3 +95,14 @@ def build_v2(raw, durs=(3, 4, 3, 5), draft=False):
     tl = dict(fps=24, frames=frames, duration=frames / 24, lines=lines, env={c: [0.0] * frames for c in raw.get("cast", {})})
     warns = []
     return plan.build_scene(cfg, tl, draft, warns), cfg, tl, warns
+
+
+def record_frames(root, draft=False):
+    """segment records (SPEC 11.8) for fabricated frames, as `stickman render` would leave them: every segment complete under its current key"""
+    from stickman_shorts import config, plan, segments
+    cfg = config.resolve(root)
+    tl = json.loads(cfg["paths"]["timeline"].read_text())
+    scene = plan.build_scene(cfg, tl, draft)
+    keys = segments.keys_of(scene, segments.engine_inputs(cfg))
+    for s in segments.of(scene):
+        segments.write_record(segments.records_dir(cfg), s, keys[s["id"]], True)

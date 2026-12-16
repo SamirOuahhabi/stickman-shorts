@@ -67,7 +67,7 @@ STYLE_RANGES = {("shots", "preroll"): (0, 2, False), ("shots", "react_cap"): (0,
                 ("audio", "duck_threshold"): (0, 1, True), ("audio", "duck_ratio"): (1, 20, False), ("audio", "true_peak"): (-9, 0, False)}
 CAST_COLORS = ("#ffffff", "#ffe27a", "#9fe8ff")
 TOP_KEYS = ("title", "slug", "format", "fps", "seed", "world", "narrator", "cast", "lines", "beats", "cards", "shots", "shot_rules",
-            "captions", "audio", "grade", "render", "blocking", "style", "engine", "assets", "output")
+            "captions", "audio", "grade", "render", "blocking", "style", "segments", "engine", "assets", "output")
 SCHEMAS = (1, 2)  # schema 1 = no `engine` block; schema 2 = SPEC section 11
 SCHEMA2_KEYS = ("engine", "assets", "output")
 ENGINE_KEYS = ("schema", "requires", "seed")
@@ -84,6 +84,7 @@ CUE_SYNTAXES = ("12.5", "line:3", "line:3+40%", "line:3+1.5s")  # seconds | befo
 CARD_POSITIONS = ("top", "center", "bottom")
 TRANSITIONS = ("cut",)  # the only shot transition today; the validator uses this when `shots[].transition` arrives
 CROWD_SPREADS = ("street", "sidewalks", "around")
+SEGMENT_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 LINE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
 VERSION = re.compile(r"^\d+\.\d+(\.\d+)?\Z")
 
@@ -803,6 +804,42 @@ def validate(raw):
                 except (ValueError, TypeError, IndexError) as e:
                     add(f"{p}.at", f"bad cue {s.get('at')!r}: {e}")
 
+    segs = raw.get("segments")
+    if segs is not None:
+        if not isinstance(segs, list) or not segs:
+            add("segments", "must be a non-empty list of {id, at} -> e.g. [{\"id\": \"s01\", \"at\": 0}, {\"id\": \"s02\", \"at\": \"line:8\"}]")
+        else:
+            seen, ok = set(), True
+            for i, s in enumerate(segs):
+                p = f"segments[{i}]"
+                if not isinstance(s, dict):
+                    add(p, "must be an object {id, at}")
+                    ok = False
+                    continue
+                for k in s:
+                    if k not in ("id", "at"):
+                        add(f"{p}.{k}", "unknown field (valid: id, at)")
+                if not (isinstance(s.get("id"), str) and SEGMENT_ID.match(s["id"])):
+                    add(f"{p}.id", "required slug [a-z0-9][a-z0-9_-]{0,31} (lowercase letters, digits, - and _)")
+                    ok = False
+                elif s["id"] in seen:
+                    add(f"{p}.id", f"\"{s['id']}\" is used twice -> segment ids must be unique")
+                    ok = False
+                else:
+                    seen.add(s["id"])
+                try:
+                    parse_cue(s.get("at"), [{"start": 0, "end": 1}] * nl, 24)
+                except (ValueError, TypeError, IndexError) as e:
+                    add(f"{p}.at", f"bad cue {s.get('at')!r}: {e}")
+                    ok = False
+            if ok and not (_num(segs[0]["at"]) and segs[0]["at"] == 0):
+                add("segments[0].at", "the first segment must start at 0 -> set it to 0")
+            elif ok and all(not _num(s["at"]) for s in segs[1:]):  # cue order across lines needs only line numbers; mixed seconds are checked at plan time
+                try:
+                    segment_ranges(segs, [{"start": 1000 * (j + 1), "end": 1000 * (j + 1) + 900} for j in range(nl)], 24, 1000 * (nl + 2))
+                except ValueError as e:
+                    add(*str(e).split(": ", 1))
+
     blk = raw.get("blocking")
     if blk is not None:
         if not isinstance(blk, list):
@@ -814,6 +851,22 @@ def validate(raw):
             pre = sh.get("preroll") if isinstance(sh, dict) else None
             errs += blocking_track(blk, ids, sets, idx, fake, 24, strict=not numeric, preroll=pre if _num(pre) else STYLE_DEFAULTS["shots"]["preroll"])[1]
     return errs
+
+
+def segment_ranges(segs, lines, fps, frames, preroll=STYLE_DEFAULTS["shots"]["preroll"]):
+    """`segments` ([{id, at}], SPEC 11.8) -> [(id, start, end)] frame ranges that tile 0..frames-1. ValueError names the problem."""
+    starts = []
+    for i, s in enumerate(segs):
+        try:
+            starts.append(max(parse_cue(s["at"], lines, fps, preroll), 0))
+        except (ValueError, TypeError, IndexError) as e:
+            raise ValueError(f"segments[{i}].at: bad cue {s['at']!r}: {e}")
+    for i in range(1, len(starts)):
+        if starts[i] <= starts[i - 1]:
+            raise ValueError(f"segments[{i}].at: starts at frame {starts[i]}, not after segments[{i - 1}] (frame {starts[i - 1]}) -> list segments in time order")
+    if starts and starts[-1] >= frames:
+        raise ValueError(f"segments[{len(starts) - 1}].at: starts at frame {starts[-1]}, past the last frame ({frames - 1}) -> use an earlier cue")
+    return [(s["id"], a, (starts[i + 1] - 1 if i + 1 < len(starts) else frames - 1)) for i, (s, a) in enumerate(zip(segs, starts))]
 
 
 def parse_cue(cue, lines, fps, preroll=STYLE_DEFAULTS["shots"]["preroll"]):
@@ -1049,7 +1102,7 @@ def resolve(root, raw=None):
         c["captions"]["colors"][NARRATOR] = raw.get("captions", {}).get("colors", {}).get(NARRATOR) or "#ffffff"
     c.update(root=root, title=raw["title"], slug=raw.get("slug") or slugify(raw["title"]),
              format=raw.get("format", "vertical"), fps=raw.get("fps", 24), seed=(raw.get("engine") or {}).get("seed", raw.get("seed", 3)),
-             shots=raw.get("shots", "auto"), beats=raw.get("beats", []), cards=raw.get("cards", []))
+             shots=raw.get("shots", "auto"), beats=raw.get("beats", []), cards=raw.get("cards", []), segments=raw.get("segments"))
     c["width"], c["height"] = FORMATS[c["format"]]
     c["profiles"] = {k: {**v, **raw.get("output", {}).get("profiles", {}).get(k, {})}
                      for k, v in default_profiles(c["format"], c["fps"], c["render"]["samples"]).items()}

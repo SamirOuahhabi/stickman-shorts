@@ -1,0 +1,41 @@
+{
+  "title": "Small Cache Fixture",
+  "format": "vertical",
+  "seed": 4,
+  "world": {
+    "preset": "suburb", "time": "afternoon",
+    "sets": {"hall": {"use": "teleporter_hall", "params": {"backdrop": "tower", "label": "HALL"}},
+             "gate": {"use": "airport_gate", "params": {"board_rows": "ONE  7H  BOARDING|TWO  1H  ON TIME"}}}
+  },
+  "narrator": {"name": "Narrator"},
+  "cast": {"ann": {"name": "Ann", "preset": "teal-hoodie"}},
+  "lines": [
+    {"who": "narrator", "text": "The narrator opens the scene."}, {"who": "ann", "text": "Ann answers in the hall."},
+    {"who": "narrator", "text": "The narrator moves on."}, {"who": "ann", "text": "Ann speaks at the gate."},
+    {"who": "narrator", "text": "The narrator closes."}, {"who": "ann", "text": "Ann has the last word."}
+  ],
+  "beats": [
+    {"line": 1, "who": "ann", "face": {"brow": 0.4, "eyes": 1.1, "smile": 0.5}, "span": [0.1, 0.7]},
+    {"line": 2, "who": "ann", "gesture": "wave", "span": [0.1, 0.5]},
+    {"line": 3, "target": "landmark.left", "scale": [0.7, 1.5], "span": [0.1, 0.9]},
+    {"line": 4, "world": {"time": "golden"}, "span": [0.0, 1.0]},
+    {"line": 5, "who": "ann", "gesture": "nod", "span": [0.1, 0.6]}
+  ],
+  "blocking": [
+    {"at": "line:2", "place": {"ann": "hall.booth_front"}},
+    {"at": "line:2+30%", "walk": {"ann": "hall.booth_inside"}, "dur": 1.4},
+    {"at": "line:3+10%", "effect": "teleport_out", "on": "ann", "dur": 0.9},
+    {"at": "line:3+60%", "place": {"ann": "gate.window"}, "effect": "teleport_in", "on": "ann", "dur": 0.9},
+    {"at": "line:5", "place": {"ann": "street.home"}},
+    {"at": "line:5+30%", "pose": {"ann": "sit"}},
+    {"at": "line:6", "pose": {"ann": "stand"}}
+  ],
+  "shots": [
+    {"at": 0, "type": "wide"},
+    {"at": "line:2", "type": "set", "set": "hall", "cam": "booth"},
+    {"at": "line:3+60%", "type": "set", "set": "gate", "cam": "window"},
+    {"at": "line:5", "type": "cu", "on": "ann"},
+    {"at": "line:6", "type": "two", "set": "street"}
+  ],
+  "segments": [{"id": "s01", "at": 0}, {"id": "s02", "at": "line:3"}, {"id": "s03", "at": "line:5"}]
+}

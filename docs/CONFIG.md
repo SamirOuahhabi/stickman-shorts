@@ -28,6 +28,7 @@ Defaults and ranges below come from `stickman_shorts/config.py` and `presets/*.j
 | `audio` | object | see below | |
 | `grade` | object | `{"preset": "warm-film"}` | |
 | `render` | object | see below | |
+| `segments` | list | one implicit segment | long videos: `[{"id": "s01", "at": 0}, {"id": "s02", "at": "line:8"}]`, see [segments](#segments) |
 | `style` | object | see [style](#style) | taste parameters of the engine's own choices; every default equals the built-in behaviour |
 | `engine`, `assets`, `output` | objects | none | schema 2 only, see [Schema 2](#schema-2-the-explicit-contract) |
 
@@ -408,6 +409,10 @@ A file with an `engine` block is **schema 2**: written by a program, checked aga
 | `output.profiles` | `final`, `draft`, `animatic`, `still`, each `{width, height, fps, samples, dof}`. Defaults: `final` format size and `render.samples`, dof on; `draft` half size, 8 samples, no dof; `animatic` half size, 4 samples, no dof; `still` as `final`. Sizes are even and keep the format's aspect; `final`/`draft` `fps` must equal `fps`. `render --draft` uses `draft` |
 
 Related commands: `stickman caps [--json]` (everything the file may contain), `stickman still <dir> --at CUE [--profile P] [--out PNG]`, `stickman animatic <dir> [--ids] [--out MP4]`, `stickman resolve <dir>` (writes `build/resolved.json`: camera and head/body boxes per shot, SPEC 11.5) and `build/render_manifest.json` (written by `render` and `mux`: engine commit, tool versions, GPU, asset versions, input hashes).
+
+## segments
+
+For videos of several minutes. Each entry starts a segment at a cue; the first must be `0`, ids are unique slugs (`[a-z0-9][a-z0-9_-]{0,31}`), cues must be in time order, and each segment ends where the next starts. `stickman render` caches every segment by a hash of what can change its frames: edit a line or a blocking entry and only the segments near it are rendered again; a render that was interrupted resumes with the missing frames; `--force` renders everything. Adding `segments` to an existing episode that has extras changes their head-turn timing once (they draw from their own random stream); after that, the segments you choose do not change the picture beyond the GPU edge-pixel noise that SPEC section 8 measures, so cut them where the story pauses (every 30 to 60 seconds is a good size). Valid in schema 1 and 2. Without it the whole video is one segment. Details: SPEC section 11.8.
 
 ## Editing with `set`
 

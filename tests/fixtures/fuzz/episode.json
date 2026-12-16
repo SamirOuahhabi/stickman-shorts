@@ -1,0 +1,45 @@
+{
+  "title": "Cache Fixture",
+  "format": "vertical",
+  "seed": 3,
+  "world": {
+    "preset": "suburb", "time": "afternoon", "crowd": {"count": 8, "seed": 5},
+    "sets": {"hall": {"use": "teleporter_hall", "params": {"backdrop": "civic", "label": "HALL"}}, "cabin": {"use": "plane_cabin"}}
+  },
+  "cast": {"ann": {"name": "Ann", "preset": "teal-hoodie"}, "bob": {"name": "Bob", "preset": "olive-bomber-cap"}},
+  "lines": [
+    {"who": "ann", "text": "Line one is here."}, {"who": "bob", "text": "Line two follows it."}, {"who": "ann", "text": "Line three goes on."},
+    {"who": "bob", "text": "Line four is next."}, {"who": "ann", "text": "Line five nearly ends."}, {"who": "bob", "text": "Line six is last."}
+  ],
+  "beats": [
+    {"line": 1, "who": "ann", "gesture": "wave", "span": [0.1, 0.6]},
+    {"line": 1, "crowd": "look", "toward": "ann", "span": [0.2, 0.5]},
+    {"line": 2, "crowd": "freeze", "share": 0.5, "span": [0.1, 0.9]},
+    {"line": 3, "who": "bob", "face": {"brow": 0.5, "eyes": 1.2, "smile": 0.3}, "span": [0.1, 0.8]},
+    {"line": 3, "crowd": "gather", "toward": "bob", "share": 0.5, "span": [0.0, 1.0]},
+    {"line": 4, "target": "landmark.right", "scale": [0.6, 1.6], "span": [0.1, 0.9]},
+    {"line": 4, "world": {"time": "dusk"}, "span": [0.0, 1.0]},
+    {"line": 5, "crowd": "return", "span": [0.0, 1.0]},
+    {"line": 5, "who": "ann", "gesture": "shrug", "span": [0.1, 0.8]},
+    {"line": 6, "crowd": "scatter", "share": 0.3, "span": [0.0, 1.0]}
+  ],
+  "blocking": [
+    {"at": "line:2", "place": {"ann": "hall.booth_front"}},
+    {"at": "line:2+20%", "walk": {"ann": "hall.booth_inside"}, "dur": 1.5},
+    {"at": "line:3+30%", "effect": "teleport_out", "on": "ann", "dur": 0.9},
+    {"at": "line:3+65%", "place": {"ann": "cabin.seat_window"}, "effect": "teleport_in", "on": "ann", "dur": 0.9},
+    {"at": "line:4", "place": {"ann": "street.home"}},
+    {"at": "line:5+10%", "pose": {"bob": "sit"}},
+    {"at": "line:6", "pose": {"bob": "stand"}}
+  ],
+  "shots": [
+    {"at": 0, "type": "wide"},
+    {"at": "line:2", "type": "two", "set": "hall"},
+    {"at": "line:3+40%", "type": "cu", "on": "bob"},
+    {"at": "line:3+65%", "type": "set", "set": "cabin", "cam": "window"},
+    {"at": "line:4", "type": "two", "set": "street"},
+    {"at": "line:5", "type": "crowd"},
+    {"at": "line:6", "type": "ots", "on": "bob"}
+  ],
+  "segments": [{"id": "s01", "at": 0}, {"id": "s02", "at": "line:3"}, {"id": "s03", "at": "line:5"}]
+}

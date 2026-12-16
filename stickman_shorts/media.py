@@ -3,7 +3,7 @@ import hashlib
 import json
 import subprocess
 
-from . import audio, captions
+from . import audio, captions, segments
 from .config import STYLE_DEFAULTS, CliError, parse_cue, preset_file, q
 
 
@@ -22,21 +22,22 @@ def marker_path(cfg):
     return cfg["paths"]["frames"] / ".scene_sha"
 
 
-def mark_frames(cfg, reset=False):
-    """Record which scene.json the frames in build/frames come from. With reset (or when the scene changed since
-    the marker was written) frames from older scenes are deleted, so a range render can never mix scenes."""
-    d = cfg["paths"]["frames"]
-    d.mkdir(parents=True, exist_ok=True)
-    m = marker_path(cfg)
-    old = json.loads(m.read_text()).get("sha") if m.exists() else None
-    if reset or old != scene_sha(cfg):
-        for f in d.glob("f_*.png"):
-            f.unlink()
-    m.write_text(json.dumps(dict(sha=scene_sha(cfg))), encoding="utf-8")
-
-
-def check_frames(cfg, what="mux"):
-    """Refuse frames that were rendered from another scene (edited episode, or draft vs final)."""
+def check_frames(cfg, what="mux", keys=None):
+    """Refuse frames that were rendered from another scene (edited episode, or draft vs final). `keys` {segment id: current cache key}
+    (SPEC 11.8) is compared with build/segments/*.json; with no records only an older `.scene_sha` marker that matches the scene exactly passes. Without `keys` the marker alone decides (warning when absent)."""
+    d = segments.records_dir(cfg)
+    if keys is not None and d.is_dir() and any(d.glob("*.json")):
+        stale = segments.stale_ids(keys, {sid: segments.load_record(d, sid) for sid in keys})
+        if stale:
+            raise CliError(f"cannot {what}: segment(s) {', '.join(stale)} are stale or incomplete (the episode changed, or another profile was rendered) -> run: stickman render {q(str(cfg['root']))}"
+                           f"  (for a draft video: stickman render {q(str(cfg['root']))} --draft, then stickman mux {q(str(cfg['root']))} --draft)", 1)
+        return
+    if keys is not None:  # keys can be computed but nothing records which scene these frames come from: only an older marker that matches exactly is trusted
+        m = marker_path(cfg)
+        if not (m.exists() and json.loads(m.read_text()).get("sha") == scene_sha(cfg)):
+            raise CliError(f"cannot {what}: no render record for these frames (build/segments is missing: they were not made by this render, or were made for another scene) "
+                           f"-> run: stickman render {q(str(cfg['root']))}  (for a draft video: stickman render {q(str(cfg['root']))} --draft)", 1)
+        return
     m = marker_path(cfg)
     if not m.exists():
         print(f"warning: {cfg['paths']['frames']} has no render marker (not made by stickman render); assuming the frames match", flush=True)
@@ -119,7 +120,7 @@ def strip(cfg, a, b, every=None):
     return cfg["paths"]["build"] / name
 
 
-def mux(cfg, tl, draft=False):
+def mux(cfg, tl, draft=False, keys=None):
     p = cfg["paths"]
     gap = missing_frames(cfg, tl["frames"])
     if gap:
@@ -128,7 +129,7 @@ def mux(cfg, tl, draft=False):
     if bad:
         raise CliError(f"bad frames: {', '.join(map(str, bad[:20]))}{' ...' if len(bad) > 20 else ''} (truncated or not PNG) -> run: "
                        + " ; ".join(f"stickman render {q(str(cfg['root']))}{' --draft' if draft else ''} --frames {r}" for r in frame_ranges(bad)), 1)
-    check_frames(cfg, "mux")
+    check_frames(cfg, "mux", keys)
     grade = preset_file("styles")["grades"][cfg["grade"]["preset"]]
     vf = []
     if grade["vignette"]:
@@ -159,7 +160,7 @@ def mux(cfg, tl, draft=False):
     return mp4
 
 
-def thumb(cfg, scene, frame=None, at=None):
+def thumb(cfg, scene, frame=None, at=None, keys=None):
     """Thumbnail from `frame`, else from cue `at`, else style.thumb.at, else the loudest frame of the first close-up (the widest mouth)."""
     p = cfg["paths"]
     at = at if at is not None else (cfg.get("style") or STYLE_DEFAULTS)["thumb"]["at"]
@@ -181,7 +182,7 @@ def thumb(cfg, scene, frame=None, at=None):
         frame = (lo + hi) // 2 if env is None else max(range(lo, hi + 1), key=lambda i: env[i])
     if not frame_path(cfg, frame).exists():
         raise CliError(f"{frame_path(cfg, frame)} not rendered -> run: stickman render {q(str(cfg['root']))} --frames {frame}-{frame}", 1)
-    check_frames(cfg, "thumb")
+    check_frames(cfg, "thumb", keys)
     W, H = cfg["width"], cfg["height"]
     k = min(W, H) / 1080
     sty = captions.style_of(cfg)

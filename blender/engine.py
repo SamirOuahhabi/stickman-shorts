@@ -12,6 +12,17 @@ v2 (all optional): crowd + crowd_actions (extras built with build_character), wo
 Places (the street, landmarks) are library assets built through blender/library_rt.py: see docs/LIBRARY.md.
 Axes: Z up, characters are built facing -Y, the street runs along X. No numpy, no external assets.
 """
+import os, sys
+
+if os.environ.get("STICKMAN_PARENT_PID") and sys.platform == "linux":  # die with the CLI, so a killed render leaves no Blender writing frames
+    try:
+        import ctypes
+        # PDEATHSIG is tied to the parent thread that spawned this process, which stays alive for the whole subprocess.run call
+        if ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, 9) == 0 and os.getppid() == 1:  # PR_SET_PDEATHSIG, SIGKILL
+            os._exit(1)  # orphaned before the call. Not compared with the CLI's pid: a launcher script may sit between the two
+    except (OSError, AttributeError, ValueError):
+        pass
+
 import bpy, bmesh, json, math, os, random, re, sys, traceback
 from types import SimpleNamespace
 from bpy_extras import anim_utils
@@ -975,16 +986,19 @@ def walk_cycle(j, f, FPS, sp, hip_z, spine, ra, rf, la, lf):
     return hip_z, ra, rf, la, lf
 
 
-def animate_crowd(ms, frames, N, FPS, seed):
+def animate_crowd(ms, frames, N, FPS, seed, split_turns=False):
+    """split_turns (scenes with `segments`): head turns draw from their own stream, so the video length does not shift them (SPEC 8, determinism);
+    without it they continue the blink stream, as before"""
     for m in ms.values():
         j, ph = m.j, 2 * math.pi * m.phase
         rnd = random.Random(seed * 977 + m.idx)
         blinks, t = set(), rnd.uniform(1, 4)
         while t * FPS < N:
             blinks.update(int(t * FPS) + k for k in range(-1, 3)); t += rnd.uniform(2.4, 5.0)
-        turns, t = [], rnd.uniform(1.5, 5)  # occasional head turns: (clock frame, length, yaw)
+        trn = random.Random(seed * 977 + m.idx + 100003) if split_turns else rnd
+        turns, t = [], trn.uniform(1.5, 5)  # occasional head turns: (clock frame, length, yaw)
         while t * FPS < N:
-            turns.append((int(t * FPS), rnd.randint(18, 40), rnd.choice((-1, 1)) * rnd.uniform(0.35, 0.7))); t += rnd.uniform(3, 8)
+            turns.append((int(t * FPS), trn.randint(18, 40), trn.choice((-1, 1)) * trn.uniform(0.35, 0.7))); t += trn.uniform(3, 8)
         moves = bool(m.moves)
         hide = moves and any(abs(p.x) > OFFSCREEN_X for _, _, a, b in m.moves for p in (a, b))
         smiles = any(g[0] in ("laugh", "cheer") for g in m.gests)
@@ -1346,11 +1360,75 @@ def pick_engine(scn):
     scn.render.engine = "BLENDER_EEVEE_NEXT" if "BLENDER_EEVEE_NEXT" in ids else "BLENDER_EEVEE"
 
 
+def digest_frames(scn, shots, a, b, step, dest, extra=()):
+    """mode `digest` (SPEC 11.6): for every `step`-th frame of a..b write sha1 hashes of the evaluated state that decides the pixels, without
+    rendering: o = object matrices, visibility, text and shape keys, c = the shot's camera (matrix, lens, dof), l = lights, w = animated
+    world and material node values, s = static content (per object: type, vertex count, bounding box, materials with their base colours),
+    d = all of them. The camera is the one the timeline markers select at that frame, as in a real render. `extra`: more frames to digest. tests/fuzz_cache.py compares them to check the segment cache keys."""
+    import hashlib
+    r4 = lambda v: [round(x, 4) + 0.0 for x in v]  # + 0.0: -0.0 and 0.0 are the same pixel
+    sha = lambda x: hashlib.sha1(json.dumps(x, sort_keys=True).encode()).hexdigest()[:16]
+    anim = [d for d in list(bpy.data.worlds) + list(bpy.data.materials) if d.node_tree and d.node_tree.animation_data]
+    out = {}
+    stat = {}  # name -> static entry
+    for ob in sorted(scn.objects, key=lambda o: o.name):
+        if ob.type == "CAMERA" or ob.name.endswith("_tgt"):
+            continue
+        mats = []
+        for sl in ob.material_slots:
+            m = sl.material
+            cols = [r4(n.inputs["Base Color"].default_value) for n in m.node_tree.nodes if "Base Color" in n.inputs and not n.inputs["Base Color"].is_linked] if m and m.node_tree else []
+            mats.append([m.name if m else None, r4(m.diffuse_color) if m else None, cols])
+        stat[ob.name] = ([ob.name, ob.type, len(ob.data.vertices) if ob.type == "MESH" else None, [r4(v) for v in list(ob.bound_box)[::7]], mats])
+    for f in sorted(set(range(a, b + 1, step)) | {x for x in extra if a <= x <= b}):
+        scn.frame_set(f)
+        dg = bpy.context.evaluated_depsgraph_get()
+        cam = scn.camera  # chosen by the timeline markers at frame_set, as in a render
+        objs, lights = [], []
+        for ob in sorted(scn.objects, key=lambda o: o.name):
+            if ob.type == "CAMERA" or ob.name.endswith("_tgt"):  # cameras and their aim empties are named by shot id, which shifts when a shot is added: only the active one counts, below
+                continue
+            if ob.hide_render:  # not in the picture: an effect's objects that are hidden here do not count
+                continue
+            ev = ob.evaluated_get(dg)
+            if max(abs(ev.matrix_world[i][j]) for i in range(3) for j in range(3)) < 1e-5:  # scaled to nothing (an effect between its runs): not in the picture
+                continue
+            ent = [ob.name, [r4(row) for row in ev.matrix_world]]
+            if ob.type == "FONT":
+                ent.append(ob.data.body)
+            if ob.type == "MESH" and ob.data.shape_keys:
+                ent.append([round(k.value, 4) + 0.0 for k in ob.data.shape_keys.key_blocks])
+            if ob.type == "LIGHT":
+                lights.append([ob.name, round(ob.data.energy, 4), r4(ob.data.color), [r4(row) for row in ev.matrix_world]])
+            objs.append(ent)
+        ec = cam.evaluated_get(dg)
+        tgt = cam.data.dof.focus_object
+        camd = [[r4(row) for row in ec.matrix_world], round(cam.data.lens, 4), bool(cam.data.dof.use_dof), round(cam.data.dof.aperture_fstop, 4),
+                [r4(row) for row in tgt.evaluated_get(dg).matrix_world] if tgt else None]
+        world = []
+        for d in anim:
+            for node in d.node_tree.nodes:
+                for inp in node.inputs:
+                    v = getattr(inp, "default_value", None)
+                    if v is not None:
+                        world.append([d.name, node.name, inp.identifier, round(v, 4) if isinstance(v, float) else r4(v) if hasattr(v, "__len__") else v])
+                if node.type == "VALTORGB":
+                    world.append([d.name, node.name, [[round(e.position, 4), r4(e.color)] for e in node.color_ramp.elements]])
+        parts = dict(o=sha(objs), c=sha(camd), l=sha(lights), w=sha(world), s=sha([stat[e[0]] for e in objs]))
+        out[str(f)] = dict(parts, d=sha(parts))
+        if os.environ.get("STICKMAN_DIGEST_OBJECTS"):  # debugging a difference: which objects moved
+            out[str(f)]["objects"] = {e[0]: [sha(e), e[1:]] for e in objs}
+    with open(dest, "w") as fh:
+        json.dump({k: v["d"] for k, v in out.items()}, fh)
+    with open(dest + ".parts", "w") as fh:
+        json.dump(out, fh)
+
+
 def run():
     global COL
     argv = sys.argv[sys.argv.index("--") + 1:]
-    if len(argv) < 2 or argv[1] not in ("stills", "render", "lineup", "frames", "resolve"):
-        raise SystemExit("usage: -- <scene.json> <stills|render|lineup|frames|resolve> [A-B | spec.json | out.json]")
+    if len(argv) < 2 or argv[1] not in ("stills", "render", "lineup", "frames", "resolve", "digest"):
+        raise SystemExit("usage: -- <scene.json> <stills|render|lineup|frames|resolve|digest> [A-B | spec.json | out.json | A-B STEP out.json [F,F,...]]")
     scene = json.load(open(argv[0]))
     mode = argv[1]
     rng = tuple(int(x) for x in argv[2].split("-")) if len(argv) > 2 and mode == "render" else None
@@ -1427,7 +1505,7 @@ def run():
         cuts = {f + d for b in scene.get("blocking", []) if "place" in b or "pose" in b for f in [b["frame"]] for d in (-1, 0)}  # keys either side of an instant change
         frames = sorted(set(range(0, N, 2)) | {N - 1} | {f for f in cuts if 0 <= f < N})
         animate(chars, frames, N, FPS, seed, scene, ct)
-        animate_crowd(crowd, frames, N, FPS, seed)
+        animate_crowd(crowd, frames, N, FPS, seed, bool(scene.get("segments")))
         if WORLD_KEYS:
             animate_world(WORLD_KEYS, N)
         for pr in scene.get("props", []):
@@ -1458,7 +1536,11 @@ def run():
             make_camera(sh["id"], sh["start"], sh["end"], p0, look, lens, p1, fstop, R.get("dof", True))
         scn.camera = bpy.data.objects[shots[0]["id"]]
 
-    if R.get("blend"):
+    if mode == "digest":
+        a, b = (int(x) for x in argv[2].split("-"))
+        digest_frames(scn, shots, a, min(b, N - 1), int(argv[3]), argv[4], [int(x) for x in argv[5].split(",")] if len(argv) > 5 else ())
+        return
+    if R.get("blend") and not os.environ.get("STICKMAN_NO_BLEND"):  # parallel render workers set this: only one process writes the .blend
         os.makedirs(os.path.dirname(R["blend"]), exist_ok=True)
         bpy.ops.wm.save_as_mainfile(filepath=R["blend"])
     if mode in ("stills", "resolve"):

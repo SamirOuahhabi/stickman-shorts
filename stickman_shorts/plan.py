@@ -3,8 +3,8 @@ import json
 import math
 import random
 
-from . import captions, library, shots as shotmod
-from .config import STYLE_DEFAULTS, CliError, blocking_track, preset_file, q, resolve_look, uses_sets
+from . import captions, library, segments as segmentmod, shots as shotmod
+from .config import STYLE_DEFAULTS, CliError, blocking_track, preset_file, q, resolve_look, segment_ranges, uses_sets
 
 # footprint of each landmark kind in its own frame: w across the facade, d deep, h tall (metres, scale 1)
 LANDMARK_BOX = {"hospital": (12, 8, 10), "civic": (14, 9, 10.7), "tower": (9, 9, 30), "school": (14, 8, 7), "shop": (10, 6, 4),
@@ -363,6 +363,13 @@ def build_scene(cfg, tl, draft=False, warns=None):
         scene.update(crowd=crowd, crowd_actions=cacts, world_keys=build_world_keys(cfg, lines))
         if cfg["narrator"]:
             scene["narrator"] = dict(name=cfg["narrator"]["name"])
+    if cfg.get("segments"):  # SPEC 11.8: only when declared, so scenes without segments stay byte-identical
+        try:
+            ranges = segment_ranges(cfg["segments"], lines, fps, frames, cfg["style"]["shots"]["preroll"])
+        except ValueError as e:
+            raise CliError(f"{e} -> fix the cue: stickman set {q(str(cfg['root']))} 'segments[N].at=<cue>'")
+        scene["segments"] = [dict(id=i, start=a, end=e, entry_state=segmentmod.entry_state(scene, a, e, tr, lambda f: crowd_positions(crowd, cacts, f)))
+                             for i, a, e in ranges]
     return scene
 
 
