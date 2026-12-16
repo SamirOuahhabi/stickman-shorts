@@ -27,7 +27,7 @@ CROWD_ACTIONS = ("cheer", "shrug", "nod", "laugh", "point", "look", "freeze", "g
 CARD_STYLES = ("stamp", "banner", "corner", "counter")
 KEYS = dict(world=("preset", "time", "landmarks", "palette", "crowd", "sets"), grade=("preset",), cast=("name", "preset", "look", "voice", "x", "turn", "acting"),
             voice=("voice_id", "label", "model"), line=("who", "text", "gap_after", "audio", "focus", "display", "pause_after", "id"),
-            beat=("line", "span", "gesture", "face", "target", "scale", "who", "crowd", "share", "toward", "world"),
+            beat=("line", "span", "words", "gesture", "face", "target", "scale", "who", "crowd", "share", "toward", "world"),
             narrator=("name", "voice"), crowd=("count", "spread", "looks", "seed"),
             card=("at", "text", "style", "dur", "pos", "from", "to", "prefix", "suffix", "decimals"),
             shot=("at", "type", "on", "target", "lens", "fstop", "set", "cam", "push", *camera.SHOT_FIELDS), landmark=("kind", "label", "color"))
@@ -731,6 +731,17 @@ def validate(raw):
         sp = b.get("span", [0, 1])
         if not (isinstance(sp, list) and len(sp) == 2 and all(_num(x) for x in sp) and 0 <= sp[0] < sp[1] <= 1):
             add(f"{p}.span", "must be [from, to] with 0 <= from < to <= 1")
+        if "words" in b:  # the same window by spoken words: needs the line's alignment
+            wk = b["words"]
+            al = cue_lines(raw)[b["line"] - 1].get("words") if isinstance(b.get("line"), int) and 1 <= b["line"] <= nl else None
+            if "span" in b:
+                add(f"{p}.words", "give span or words, not both")
+            elif not (isinstance(wk, list) and len(wk) in (1, 2) and all(isinstance(x, int) and not isinstance(x, bool) and x >= 1 for x in wk) and wk[0] <= wk[-1]):
+                add(f"{p}.words", "must be [from] or [from, to]: word numbers of the line counted from 1, from <= to")
+            elif al is None:
+                add(f"{p}.words", f"line {b.get('line')} has no alignment -> add lines[{b.get('line', 1) - 1}].alignment, or use span")
+            elif wk[-1] > len(al):
+                add(f"{p}.words", f"line {b['line']} has {len(al)} aligned words, there is no word {wk[-1]}")
         for k in b:
             if k not in KEYS["beat"]:
                 add(f"{p}.{k}", f"unknown field (valid: {', '.join(KEYS['beat'])})")

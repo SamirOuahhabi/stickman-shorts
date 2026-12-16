@@ -26,6 +26,19 @@ def beat_frames(line, span):
     return a, max(a + 1, line["start"] + round(span[1] * n))
 
 
+def words_to_span(b, lines, fps):
+    """a beat timed by `words` [from, to] -> the same beat with the equivalent `span`: from the frame word `from` starts to the frame word `to` ends
+    (no `to`: the line's end). `words` are the line's aligned words as absolute seconds on the timeline, so this is exact where a fraction worked out
+    from the raw clip is not (prep trims the clip's leading silence)."""
+    if "words" not in b:
+        return b
+    ln, k = lines[b["line"] - 1], b["words"]
+    w, n = ln["words"], max(ln["end"] - ln["start"], 1)
+    a = min(max(round(w[k[0] - 1]["s"] * fps) - ln["start"], 0), n - 1)
+    e = min(max(round(w[k[1] - 1]["e"] * fps) - ln["start"], a + 1), n) if len(k) > 1 else n
+    return {**{x: v for x, v in b.items() if x != "words"}, "span": [a / n, e / n]}
+
+
 def scale_windows(lines, beats):
     """[(line_index, target, a, b)] frame windows of scale beats."""
     out = []

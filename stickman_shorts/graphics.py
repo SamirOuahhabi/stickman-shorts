@@ -204,9 +204,12 @@ def _path_errs(path, v):
 
 
 # ---------------------------------------------------------------- validation
+_LINES = []  # validate() fills this from the episode, so a word cue is judged against the line's real alignment
+
+
 def _cue_err(add, path, v, nl=1000):
     try:
-        C.parse_cue(v, [{"start": 0, "end": 1}] * nl, 24)
+        C.parse_cue(v, _LINES + [{"start": 0, "end": 1}] * (nl - len(_LINES)), 24)
         return True
     except (ValueError, TypeError, IndexError) as e:
         add(path, f"bad cue {v!r}: {e}")
@@ -259,6 +262,7 @@ def validate(raw):
     """errors ('path: message -> fix') for the top-level `graphics` list and `style.graphics`: structure, cues, anchors, content. No browser and no file access."""
     errs = []
     add = lambda path, msg: errs.append(f"{path}: {msg}")
+    _LINES[:] = C.cue_lines(raw)
     st = (raw.get("style") or {}).get("graphics") if isinstance(raw.get("style"), dict) else None
     if st is not None:
         errs += validate_tokens(st, "style.graphics")

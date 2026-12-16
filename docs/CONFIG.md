@@ -152,6 +152,7 @@ Each beat targets one line (`line`, 1-based) and does exactly one of `gesture`, 
 | field | type | default | notes |
 |---|---|---|---|
 | `line` | int | required | 1 to the number of lines |
+| `words` | `[from]` or `[from, to]` | none | instead of `span`: the beat runs from the start of the line's word `from` to the end of word `to` (no `to`: the end of the line); word numbers count from 1 and the line needs an `alignment`. Exact to the frame, where a fraction worked out from the audio file is not (the leading silence is trimmed) |
 | `span` | `[from, to]` | `[0, 1]` | fractions of that line's duration, `0 <= from < to <= 1` |
 | `gesture` | string | | `raise_arm`, `point`, `shrug`, `hand_on_heart`, `cross_arms`, `wave`, `laugh`, `nod`. Needs `who` |
 | `face` | object | | `{brow, eyes, smile}` and, for the `bean` design, the keys below; at least one. Needs `who` |

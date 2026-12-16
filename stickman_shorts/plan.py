@@ -308,6 +308,7 @@ def build_scene(cfg, tl, draft=False, warns=None):
     """Scene dict; planning notices (clamped movement spans, crowd that did not fit...) are appended to `warns` when given."""
     warns = [] if warns is None else warns
     fps, frames = cfg["fps"], tl["frames"]
+    cfg = dict(cfg, beats=[shotmod.words_to_span(b, tl["lines"], fps) for b in cfg["beats"]])
     p = cfg["paths"]
     quality = "draft" if draft else cfg["render"]["quality"]
     prof = cfg["profiles"][quality]

@@ -76,6 +76,16 @@ class ValidationTests(unittest.TestCase):
         self.has(self.with_items(item(), item()), "used twice")
         self.has(self.with_items(item(at="soon")), "graphics[0].at")
 
+    def test_a_word_cue_is_judged_against_the_lines_alignment(self):
+        raw = self.with_items(item(at="line:1@word:2", until=30, steps=[dict(at="line:1@word:1+0.2s")]))
+        raw["lines"] = [dict(ln) for ln in raw["lines"]]
+        raw["lines"][0]["alignment"] = [dict(w="a", s=0.0, e=0.2), dict(w="b", s=0.3, e=0.5)]
+        self.assertEqual([e for e in errs(raw) if "bad cue" in e], [])
+        raw["graphics"][0]["at"] = "line:1@word:3"
+        self.has(raw, "graphics[0].at: bad cue 'line:1@word:3': line 1 has 2 aligned words")
+        raw["graphics"][0]["at"] = "line:2@word:1"
+        self.has(raw, "line 2 has no alignment")
+
     def test_cues_use_the_shared_parser(self):
         for cue in config.CUE_SYNTAXES:
             cue = float(cue) if cue[0].isdigit() else cue

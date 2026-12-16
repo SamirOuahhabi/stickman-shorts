@@ -42,6 +42,27 @@ class CueTests(unittest.TestCase):
             self.assertEqual(config.parse_cue("line:1@word:2", self.LINES, fps), round(1.25 * fps))
             self.assertEqual(config.parse_cue("line:1@word:2+0.2s", self.LINES, fps), round(1.45 * fps))
 
+    def test_a_beat_timed_by_words_gets_the_exact_frames(self):
+        from stickman_shorts import shots
+        for fps in (24, 30):
+            for words, want in (([1], (round(0.75 * fps), 274)), ([2], (round(1.25 * fps), 274)), ([1, 1], (round(0.75 * fps), round(1.0 * fps))),
+                                ([1, 2], (round(0.75 * fps), round(1.5 * fps)))):
+                b = shots.words_to_span(dict(line=1, words=words, gesture="shrug", who="ann"), self.LINES, fps)
+                self.assertNotIn("words", b)
+                self.assertEqual(shots.beat_frames(self.LINES[0], b["span"]), want, (fps, words))
+        same = dict(line=1, span=[0.2, 0.4], gesture="shrug", who="ann")
+        self.assertIs(shots.words_to_span(same, self.LINES, 24), same)
+
+    def test_beat_words_are_validated_against_the_alignment(self):
+        raw = lambda **b: episode(lines=[dict(who="ann", text=TEXT, alignment=ALIGN), dict(who="bob", text="Hi.")],
+                                  beats=[dict(dict(line=1, gesture="shrug", who="ann"), **b)])
+        self.assertEqual(config.validate(raw(words=[2, 4])), [])
+        self.assertEqual(config.validate(raw(words=[7])), [])
+        for b, text in ((dict(words=[2, 4], span=[0, 0.5]), "give span or words, not both"), (dict(words=[4, 2]), "from <= to"), (dict(words=[0]), "counted from 1"),
+                        (dict(words=[8]), "there is no word 8"), (dict(words=[1], line=2), "line 2 has no alignment"), (dict(words="2"), "must be [from]")):
+            got = config.validate(raw(**b))
+            self.assertTrue(len(got) == 1 and "beats[0].words" in got[0] and text in got[0], (b, got))
+
     def test_word_cue_errors(self):
         for cue, text in (("line:2@word:1", "line 2 has no alignment"), ("line:1@word:3", "line 1 has 2 aligned words, there is no word 3"),
                           ("line:1@word:0", "no word 0"), ("line:3@word:1", "line 3 does not exist"), ("line:1@word:x", "use \"line:N\"")):
