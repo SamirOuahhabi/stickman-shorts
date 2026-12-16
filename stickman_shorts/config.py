@@ -61,12 +61,13 @@ STYLE_DEFAULTS = dict(
     acting=dict(talk_arms=1.0, talk_body=1.0, listen_nod=1.0, blink_interval=[2.4, 5.0]),
     audio=dict(duck_threshold=0.03, duck_ratio=8, true_peak=-1.0),
     **camera.STYLE_CAMERA,
-    character=dict(design="classic", extras_mute=0.5),
+    character=dict(design="classic", face="round", extras_mute=0.5),
 )
 CHARACTER_DESIGNS = ("classic", "bean")
+CHARACTER_FACES = ("round", "dot", "soft", "pill")  # bean design only; the classic design ignores it
 BROLL_TYPES = ("crowd", "wide", "overhead", "two")
 STYLE_ENUMS = {("shots", "opener"): ("wide", "overhead", "two"), ("shots", "speaker_first"): ("ots", "cu"), ("captions", "title_case"): ("upper", "as-is"),
-               ("character", "design"): CHARACTER_DESIGNS}
+               ("character", "design"): CHARACTER_DESIGNS, ("character", "face"): CHARACTER_FACES}
 # (min, max or None, min is exclusive) of every numeric style parameter
 STYLE_RANGES = {("shots", "preroll"): (0, 2, False), ("shots", "react_cap"): (0, None, True), ("captions", "title_dur"): (0, None, False),
                 ("acting", "talk_arms"): (0, None, False), ("acting", "talk_body"): (0, None, False), ("acting", "listen_nod"): (0, None, False),
@@ -255,7 +256,7 @@ def validate_style(st):
             elif (g, k) == ("acting", "blink_interval"):
                 if not (v is None or isinstance(v, list) and len(v) == 2 and all(_num(x) for x in v) and 0 < v[0] <= v[1]):
                     add(f"{g}.{k}", "must be [min, max] seconds between blinks (0 < min <= max), or null for no blinking")
-            elif (g, k) == ("character", "design"):
+            elif (g, k) in (("character", "design"), ("character", "face")):
                 enum(g, k, STYLE_ENUMS[g, k])
             elif (g, k) == ("character", "extras_mute"):
                 lo, hi, _ = STYLE_RANGES[g, k]
