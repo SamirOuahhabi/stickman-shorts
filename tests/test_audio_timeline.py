@@ -222,6 +222,15 @@ class TimelineMixTests(Fixture):
             self.assertLessEqual(peak, tp + 0.05)
             self.assertAlmostEqual(dur, tl["frames"] / tl["fps"])
 
+    def test_a_loud_effect_stays_under_the_ceiling_and_the_mix_on_target(self):
+        cfg, tl = self.build(sfx=[dict(file="click.wav", at=f"line:2+{t}s", gain=12) for t in (0.5, 1, 1.5)])
+        dur = tl["frames"] / tl["fps"]
+        m = audio.measure_loudness(cfg, dur)
+        self.assertGreater(m["makeup_db"], 0.1)  # the limiter works here, and what it takes off is given back
+        i, peak, _ = soundtrack.measure_file(self.mix(cfg, tl)[0])
+        self.assertAlmostEqual(i, -14, delta=0.5)
+        self.assertLessEqual(peak, -0.95)
+
     def test_sfx_onset_lands_on_the_cue_frame(self):
         cfg, tl = self.build(sfx=[dict(file="click.wav", at=4.4, gain=-6)])  # the click file has 0.1 s of silence before the tone
         cue = config.parse_cue(4.4, tl["lines"], tl["fps"])

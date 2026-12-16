@@ -107,6 +107,17 @@ def cli_env(path, *args):
         return cli(*args)
 
 
+class LabelFontTests(unittest.TestCase):
+    def test_first_existing_font_or_none(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "b.ttf"
+            f.touch()
+            with mock.patch.object(library, "LABEL_FONTS", (d + "/a.ttf", str(f))):
+                self.assertEqual(library.label_font(), f)
+            with mock.patch.object(library, "LABEL_FONTS", (d + "/a.ttf",)):
+                self.assertIsNone(library.label_font())
+
+
 @unittest.skipUnless(shutil.which("blender") and shutil.which("ffmpeg"), "blender/ffmpeg not on PATH")
 class Preview(unittest.TestCase):
     def test_prop_and_scaffold_effect_previews(self):

@@ -14,6 +14,14 @@ PARAM_NAME = re.compile(r"[a-z][a-z0-9_]*")
 COLOR = re.compile(r"#[0-9a-fA-F]{6}")
 PTYPES = ("str", "int", "float", "bool", "color", "enum", "object")
 
+LABEL_FONTS = ("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf", "~/Library/Fonts/LiberationSans-Bold.ttf", "/Library/Fonts/LiberationSans-Bold.ttf",
+               "/System/Library/Fonts/Supplemental/Arial Bold.ttf")  # the font of 3D labels and signs: the first that exists (Arial has the same metrics)
+
+
+def label_font():
+    """path of the font file the engine loads for 3D labels, or None (Blender's built-in font)"""
+    return next((p for f in LABEL_FONTS if (p := Path(f).expanduser()).is_file()), None)
+
 
 def roots():
     """built-in library first, then STICKMAN_LIBRARY_PATH (':'-separated) in order"""

@@ -1332,8 +1332,16 @@ def blocking_track(blocking, cast_ids, sets, index, lines, fps, strict=True, pre
         # a cast placed or posed at line:1 is the opening picture: on screen from frame 0, not after the lead-in (a hide, walk or effect keeps its cue)
         ent["opening"] = e.get("at") == "line:1" and bool(ent["place"] or ent["pose"]) and not {"walk", "effect"} & e.keys() and None not in ent["place"].values()
         ents.append(ent)
-    for ent in [t for t in ents if t["opening"] and all(o["frame"] >= t["frame"] for o in ents if o is not t)]:  # not past an entry that comes before it (an earlier explicit state)
-        ent["frame"] = 0
+    op = [t["frame"] for t in ents if t["opening"]]
+    if op and not errs and op[0] == min(t["frame"] for t in ents):  # not past an entry that comes before line 1 (an earlier explicit state)
+        # who keeps the cue: anyone an effect acts on there (a teleport_in must not show them standing there first), and anyone an earlier entry in the list hides or walks there
+        kept = {t["on"] for t in ents if "effect" in t and t["frame"] == op[0]}
+        for t in [t for t in ents if t["frame"] == op[0]]:
+            who = {*t["place"], *t["walk"], *t["pose"]}
+            if t["opening"] and not who & kept:
+                t["frame"] = 0
+            else:
+                kept |= who
     if errs or not strict:
         return tr, errs
 

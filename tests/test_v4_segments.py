@@ -1,6 +1,7 @@
 """Unit A3: render segments (SPEC 11.8): validation, frame ranges, entry state, cache keys, skip/resume decisions, mux staleness."""
 import contextlib
 import copy
+import errno
 import io
 import json
 import os
@@ -206,6 +207,20 @@ class HistoryKeyTests(unittest.TestCase):
         a, b = crowd_ep(dict(crowd="freeze"), **cut("line:1+20%")), crowd_ep(dict(crowd="freeze"), **cut("line:1+30%"))
         self.assertTrue(self.later_changed(a, b))
 
+    def test_a_held_face_counts_until_the_next_one(self):
+        def key(brow, smile=0.2):  # ann's face in line 1 holds through the middle segment until her next one in line 5
+            return segments.keys_of(build(ep(beats=[dict(line=1, who="ann", face=dict(brow=brow), span=[0, 0.2]), dict(line=5, who="ann", face=dict(smile=smile), span=[0.5, 1])])), EXTRA)
+        base, edited = key(0.5), key(-0.5)
+        self.assertTrue(all(base[s] != edited[s] for s in base))
+        self.assertEqual(base["s01"], key(0.5, 0.9)["s01"])  # the next face itself is far outside the first segment
+
+    def test_the_last_second_without_blinks_counts(self):
+        sc = build(ep())
+        longer = copy.deepcopy(sc)
+        longer["render"]["frames"] += 48
+        a, b = segments.keys_of(sc, EXTRA), segments.keys_of(longer, EXTRA)
+        self.assertEqual([s for s in a if a[s] != b[s]], ["s03"])
+
     def test_next_world_key_counts_even_after_the_window(self):
         """the sky is keyed at transitions and interpolated up to the next key: a world beat two segments later reaches the first segment"""
         plain = segments.keys_of(build(ep()), EXTRA)
@@ -255,7 +270,7 @@ class LockTests(unittest.TestCase):
     def test_other_lock_errors_warn_and_render_without_the_lock(self):
         with tempfile.TemporaryDirectory() as d:
             cfg = dict(paths=dict(build=Path(d)))
-            with mock.patch.object(cli.fcntl, "flock", side_effect=OSError(37, "no locks available")), mock.patch.object(cli, "out") as say:
+            with mock.patch.object(cli.fcntl, "flock", side_effect=OSError(errno.ENOLCK, "no locks available")), mock.patch.object(cli, "out") as say:
                 with cli.render_lock(cfg):
                     pass
             self.assertIn("warning: cannot lock", say.call_args[0][0])

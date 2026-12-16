@@ -14,9 +14,9 @@ def _rgb(hexc):
     return [int(hexc[i:i + 2], 16) for i in (1, 3, 5)]
 
 
-def blend_filter(spec, d):
-    """the ffmpeg `blend` expression (planes G, B, R of gbrp; A = outgoing, B = incoming, N = frame in the window) of one transition of d frames"""
-    p = f"((N+1)/{d + 1})"
+def blend_filter(spec, d, fps):
+    """the ffmpeg `blend` expression (planes G, B, R of gbrp; A = outgoing, B = incoming, T = seconds into the window) of one transition of d frames"""
+    p = f"((round(T*{fps})+1)/{d + 1})"  # not N: it counts from 0 in older ffmpeg and from 1 in 9.1
     t = spec["type"]
     if t == "dissolve":
         return f"all_expr='A*(1-{p})+B*{p}'"
@@ -35,7 +35,7 @@ def window_args(win, fps, src_pattern, out_pattern):
     out = ["-frames:v", str(d), "-pix_fmt", "rgb24", "-start_number", str(f - h1), out_pattern]
     if kind == "transition":
         graph = (f"[0:v]setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop={h2},format=gbrp[a];"
-                 f"[1:v]setpts=PTS-STARTPTS,tpad=start_mode=clone:start={h1},format=gbrp[b];[a][b]blend={blend_filter(spec, d)}")
+                 f"[1:v]setpts=PTS-STARTPTS,tpad=start_mode=clone:start={h1},format=gbrp[b];[a][b]blend={blend_filter(spec, d, fps)}")
         return [*clip(f - h1, h1), *clip(f, h2), "-filter_complex", graph, *out]
     color = spec["color"].replace("#", "0x")
     fade = f"fade=t={'in' if kind == 'fade_in' else 'out'}:s=0:n={d}:color={color}"

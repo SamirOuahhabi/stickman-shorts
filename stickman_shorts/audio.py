@@ -191,10 +191,27 @@ def loudnorm_extra(m):
             f":measured_thresh={m['input_thresh']}:offset={m['target_offset']}:linear=true")
 
 
+def limiter(m, true_peak):
+    """The peak limiter after the second loudnorm pass, whose linear mode does not limit peaks (a loud effect went 1.4 dB over); nothing on the first pass.
+    `makeup_db` is what the limiter takes off this mix, measured by measure_loudness: 0 for an ordinary mix."""
+    if m is None:
+        return ""
+    # shortcut: a sample-peak limiter 1.6 dB under the true-peak limit (inter-sample and AAC overshoot measured 1.1 dB); use a true-peak limiter if a file still exceeds it
+    return f"volume={m.get('makeup_db', 0)}dB,alimiter=limit={10 ** ((true_peak - 1.6) / 20):.4f}:level=false:attack=1:release=50,"
+
+
 def measure_loudness(cfg, duration):
-    """First loudnorm pass over the mix only; returns the measured values (single-pass loudnorm misses -14 by ~1 LU)."""
-    ins, chains = mix_args(cfg, duration, base=0)
-    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", *ins, "-filter_complex", ";".join(chains), "-map", "[aout]", "-f", "null", "-"],
+    """The values the final mix needs: a first loudnorm pass over the mix (single-pass loudnorm misses -14 by ~1 LU), then the loudness the limited mix
+    really has, as `makeup_db`, the gain that brings it back to the target (0 to 3 dB)."""
+    m = loudness_pass(*mix_args(cfg, duration, base=0))
+    ins, chains = mix_args(cfg, duration, base=0, measured=m)
+    got = loudness_pass(ins, [*chains, "[aout]loudnorm=print_format=json[chk]"], "[chk]")
+    return dict(m, makeup_db=round(min(max(cfg["audio"]["lufs"] - float(got["input_i"]), 0), 3), 2))
+
+
+def loudness_pass(ins, chains, label="[aout]"):
+    """run a mix graph that ends in a measuring loudnorm -> the values it prints"""
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", *ins, "-filter_complex", ";".join(chains), "-map", label, "-f", "null", "-"],
                        capture_output=True, text=True)
     m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", r.stderr, re.S)
     if r.returncode or not m:
@@ -208,9 +225,7 @@ def mix_args(cfg, duration, base, measured=None):
     ins, chains, mix = stems_args(cfg, duration, base)
     chains.append("".join(mix) + f"amix=inputs={len(mix)}:normalize=0:duration=longest,"
                   f"loudnorm=I={a['lufs']}:TP={sty['true_peak']}:LRA=11{loudnorm_extra(measured)},aformat=channel_layouts=stereo:sample_rates=48000,"
-                  # loudnorm's linear second pass does not limit peaks (a loud effect went 1.4 dB over), so a limiter follows it.
-                  # shortcut: a sample-peak limiter 2 dB under the true-peak limit (inter-sample and AAC overshoot measured 1.1 dB); use a true-peak limiter if a file still exceeds it
-                  f"volume=1dB,alimiter=limit={10 ** ((sty['true_peak'] - 1.6) / 20):.4f}:level=false:attack=1:release=50,"  # +1 dB first: the two-pass loudnorm lands about 1 LU low once the limiter has worked
+                  f"{limiter(measured, sty['true_peak'])}"
                   f"atrim=duration={duration:.3f}[aout]")
     return ins, chains
 

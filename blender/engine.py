@@ -22,6 +22,17 @@ if os.environ.get("STICKMAN_PARENT_PID") and sys.platform == "linux":  # die wit
             os._exit(1)  # orphaned before the call. Not compared with the CLI's pid: a launcher script may sit between the two
     except (OSError, AttributeError, ValueError):
         pass
+elif os.environ.get("STICKMAN_PARENT_PID") and sys.platform == "darwin":  # no PDEATHSIG here: look for the CLI once a second
+    import threading, time
+
+    def die_with_parent(pid=int(os.environ["STICKMAN_PARENT_PID"])):
+        while True:
+            try:
+                os.kill(pid, 0)
+            except (ProcessLookupError, PermissionError):  # gone, or its pid now belongs to another user
+                os._exit(1)
+            time.sleep(1)
+    threading.Thread(target=die_with_parent, daemon=True).start()
 
 import bpy, bmesh, json, math, os, random, re, sys, traceback
 from types import SimpleNamespace
@@ -30,7 +41,7 @@ from mathutils import Euler, Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import library_rt  # noqa: E402
-from stickman_shorts import camera, walk as gait  # noqa: E402  (pure python: the framing tables and the walking gait; library_rt put the repo on the path)
+from stickman_shorts import acting, camera, library, walk as gait  # noqa: E402  (pure python: held faces, the framing tables and the walking gait; library_rt put the repo on the path)
 
 
 def warn(msg):
@@ -281,7 +292,7 @@ def prism(w, d, h, z0=0.0):
     return b
 
 
-BOLD = "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"
+BOLD = library.label_font()
 
 
 def text(name, body, size, mat, parent=None, loc=(0, 0, 0), maxw=None, extrude=0.04):
@@ -291,8 +302,8 @@ def text(name, body, size, mat, parent=None, loc=(0, 0, 0), maxw=None, extrude=0
     cu = bpy.data.curves.new(name, "FONT")
     cu.body, cu.size, cu.extrude = body, size, extrude
     cu.align_x, cu.align_y = "CENTER", "CENTER"
-    if os.path.exists(BOLD):
-        cu.font = bpy.data.fonts.load(BOLD, check_existing=True)
+    if BOLD:
+        cu.font = bpy.data.fonts.load(str(BOLD), check_existing=True)
     ob = bpy.data.objects.new(name, cu)
     ob.data.materials.append(mat)
     COL.objects.link(ob)
@@ -1203,12 +1214,7 @@ def animate(chars, frames, N, FPS, seed, scene, cast=None):
         arms_amt, body_amt, nod_amt, blink_gap = act_amt["talk_arms"], act_amt["talk_body"], act_amt["listen_nod"], act_amt["blink_interval"]
         envv = scene.get("env", {}).get(cid) or []
         gests = [g for g in scene.get("gestures", []) if g.get("who") == cid]
-        faces = sorted((dict(g) for g in scene.get("faces", []) if g.get("who") == cid), key=lambda g: g["start"])
-        for a, b in zip(faces, faces[1:]):  # a face holds until the character's next one instead of dropping to the resting face in between
-            if b["start"] >= a["end"]:
-                a["end"] = b["start"] + b.get("ramp", 8)
-        if faces:
-            faces[-1]["end"] = max(faces[-1]["end"], 10 ** 9)  # and the last one holds to the end of the video
+        faces = acting.held_faces(scene.get("faces", []), cid)
         rnd = random.Random(seed * 131 + ci)
         blinks, t = set(), rnd.uniform(1, 3)
         while blink_gap and t * FPS < N:
@@ -1226,7 +1232,7 @@ def animate(chars, frames, N, FPS, seed, scene, cast=None):
             starts = [ln["start"] for ln in scene.get("lines", []) if ln.get("who") == cid and gr_.random() < 0.5]  # now and then a line starts with a blink
             for f0 in starts + [g[0] for g in gl]:  # ... and so does a glance
                 blinks.update(f0 + k for k in range(-1, 3))
-        blinks = {b for b in blinks if b < N - FPS}  # nobody blinks in the last second: the video must not end on shut eyes
+        blinks = {b for b in blinks if b < acting.blink_end(N, FPS)}
         fs = j["fs"]
         trk, poses = (cast["ms"].get(cid), cast["poses"].get(cid, [])) if cast else (None, [])
 

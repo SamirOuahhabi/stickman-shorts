@@ -61,6 +61,12 @@ class OpeningPictureTests(Base):
         self.assertEqual(self.frames([dict(at="line:1", walk=dict(ann="street.home"), dur=1)]), [start])
         self.assertEqual(self.frames([dict(at="line:1+10%", place=dict(ann="london.booth_front"))])[0] > start, True)  # not a bare line:1
         self.assertEqual(self.frames([dict(at="line:1", place=dict(ann="london.booth_inside"), effect="teleport_in", on="ann", dur=1)]), [start, start])
+        arrive = [dict(at="line:1", place=dict(ann="london.booth_inside")), dict(at="line:1", effect="teleport_in", on="ann", dur=1)]
+        self.assertEqual(self.frames(arrive), [start, start])  # the effect in its own entry: nobody stands in the booth before they teleport in
+        swap = [dict(at="line:1", place=dict(ann=None)), dict(at="line:1", place=dict(ann="london.booth_front"))]
+        self.assertEqual(self.frames(swap), [start, start])  # same cue: list order holds, the later place wins
+        self.assertTrue(track(swap)[0].visible_at("ann", start + 5))
+        self.assertEqual(self.frames([dict(at="line:1", place=dict(bob="london.booth_side")), *arrive]), [0, start, start])  # the others still open the picture
         self.assertEqual(self.frames([dict(at=0, place=dict(ann=None)), dict(at="line:1", place=dict(ann="london.booth_front"))]), [0, start])  # an earlier explicit state at 0 stays first
         self.assertEqual(self.frames([dict(at=0.3, place=dict(ann=None)), dict(at="line:1", place=dict(ann="london.booth_front"))]), [7, start])  # earlier explicit state
 

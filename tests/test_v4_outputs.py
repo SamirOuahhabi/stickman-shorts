@@ -85,7 +85,7 @@ class AnimaticAssembleTests(unittest.TestCase):
 class ManifestTests(unittest.TestCase):
     def test_manifest_fields(self):
         with tempfile.TemporaryDirectory() as td:
-            root = make_episode(td, world=dict(sets=dict(hall=dict(use="teleporter_hall"))),
+            root = make_episode(Path(td).resolve(), world=dict(sets=dict(hall=dict(use="teleporter_hall"))),
                                 blocking=[dict(at="line:1", place=dict(ann="hall.booth_inside"), effect="teleport_in", on="ann", dur=0.5)])
             cfg = config.resolve(root)
             scene = json.loads(cfg["paths"]["scene"].read_text())

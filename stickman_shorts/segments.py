@@ -4,14 +4,14 @@ import datetime
 import hashlib
 import json
 import os
-import re
 from pathlib import Path
 
-from . import camera, library, manifest
+from . import acting, camera, library, manifest
 from .config import PRESETS, REPO
 
 AUTO_WALK_S = 30.0  # a walk without dur ends when the engine has measured it: for the key it counts as running this long
 MARGIN_S = 2.0  # seconds of neighbouring timed entries hashed on each side of a segment (anticipation, settle, easing, the +-10 frame talk window)
+BLINK = 4  # frames of one blink
 GLOBAL = ("version", "seed", "world", "cast", "sets", "style", "crowd")  # fields that shape every frame (not "narrator": the engine never builds it)
 RENDER = ("width", "height", "fps", "samples", "dof")  # scene["render"] minus frame count, directories and "quality" (the engine never reads it)
 
@@ -99,6 +99,7 @@ def segment_key(scene, seg, extra):
     inw = lambda s, e: hit(s, e) or any(s <= y and e >= x for x, y in dep)
     keys_in = lambda ks, ahead: sorted({tuple(k) for x, y in [(lo, hi)] + dep for k in _near(ks, x, y, ahead)})
     reach = max([hi] + mids)
+    top = max([hi] + [y for _, y in dep])
     acts = [e for e in scene.get("crowd_actions", []) if e["start"] <= reach]  # the extras' walk, yaw and idle-clock chain is history: all of it
     freezes = [(e["start"], e["end"]) for e in acts if e["action"] == "freeze"]
     # the idle clock of a frozen extra ticks once per animated frame, and place/pose cuts add frames: hash the cuts inside freeze spans
@@ -107,7 +108,10 @@ def segment_key(scene, seg, extra):
         shots=[{k: v for k, v in s.items() if k not in camera.MUX_ONLY} for s in scene["shots"] if hit(s["start"], s["end"])],  # transitions and fades are mux-only
         blocking=[e for e in scene.get("blocking", []) if near(e["frame"], e.get("end", e["frame"] + (AUTO_WALK_S * fps if "walk" in e else 0)))],
         crowd_actions=acts, freeze_cuts=cuts,
-        **{k: [e for e in scene.get(k, []) if inw(e["start"], e.get("end", e["start"]))] for k in ("gestures", "faces")},
+        gestures=[e for e in scene.get("gestures", []) if inw(e["start"], e.get("end", e["start"]))],
+        # faces as the engine holds them; an end past every window cannot show, so where it lies does not count
+        faces=[dict(e, end=min(e["end"], top + e.get("ramp", 8))) for c in scene["cast"] for e in acting.held_faces(scene.get("faces", []), c["id"]) if inw(e["start"], e["end"])],
+        blink_end=end if b >= (end := acting.blink_end(scene["render"]["frames"], fps)) - BLINK else None,
         # the sun, sky and ambient are keyed at the transitions only and Blender interpolates up to the next key, so the first key after the window counts too
         world_keys=[e for e in scene.get("world_keys", []) if hit(e["start"], e["end"]) or e["start"] == min([k["start"] for k in scene.get("world_keys", []) if k["start"] > hi], default=-1)],
         props=[dict(target=p["target"], keys=_near(p["keys"], lo, hi, True) if not dep else keys_in(p["keys"], True)) for p in scene.get("props", []) if p.get("keys")],
@@ -123,13 +127,13 @@ def segment_key(scene, seg, extra):
 def engine_inputs(cfg):
     """the non-scene inputs of a key: engine files, library assets the episode uses, Blender version"""
     idx = library.scan()[0]
-    font = re.search(r'^BOLD = "(.+)"', (REPO / "blender" / "engine.py").read_text(encoding="utf-8"), re.M)  # the label font the engine loads
-    font = Path(font.group(1)) if font else None
+    font = library.label_font()
     return dict(engine=manifest.tree_sha256(sorted((REPO / "blender").glob("*.py")), REPO / "blender"),
                 library_py=manifest.sha256(REPO / "stickman_shorts" / "library.py"),  # the index library_rt imports into Blender
+                acting_py=manifest.sha256(REPO / "stickman_shorts" / "acting.py"),  # how long faces hold and when blinks stop
                 walk_py=manifest.sha256(REPO / "stickman_shorts" / "walk.py"),  # the gait the engine animates and the limits it is checked against
                 presets=manifest.tree_sha256(sorted(PRESETS.glob("*.json")), PRESETS),  # the engine reads characters.json and worlds.json
-                font=manifest.sha256(font) if font and font.exists() else None,
+                font=manifest.sha256(font) if font else None,
                 assets={i: manifest.dir_sha256(idx[i]["dir"]) for i in manifest.asset_ids(cfg) if i in idx},
                 blender=manifest.first_line(["blender", "--version"]))
 
