@@ -301,10 +301,11 @@ def text(name, body, size, mat, parent=None, loc=(0, 0, 0), maxw=None, extrude=0
 
 # ---------------------------------------------------------------- look resolution
 DEFAULT_LOOK = dict(top="hoodie", top_color="#d9503f", accent=None, bottom="pants", bottom_color="#2c3346", shoes="#f1ede6",
-                    hat="none", hat_color="#f1e9d6", hair="none", scarf=None, glasses=False, build=1.0, height=1.0, face_scale=1.45)
+                    hat="none", hat_color="#f1e9d6", hair="none", scarf=None, glasses=False, build=1.0, height=1.0, face_scale=1.45,
+                    hair_color=None, skin_color=None)  # hair_color, skin_color: bean only (the classic head is ink); None = the design's own
 CHOICES = dict(top=("hoodie", "coat", "jacket", "tee"), bottom=("pants", "shorts", "skirt"),
                hat=("none", "cap", "beanie", "headband", "beret"), hair=("none", "bun", "ponytail"))
-COLOR_KEYS = ("top_color", "accent", "bottom_color", "shoes", "hat_color", "scarf")
+COLOR_KEYS = ("top_color", "accent", "bottom_color", "shoes", "hat_color", "scarf", "hair_color", "skin_color")
 RANGES = dict(build=(0.85, 1.2), height=(0.9, 1.1), face_scale=(1.0, 1.8))
 
 
@@ -404,7 +405,9 @@ def build_glasses(name, head, fs):
         obj(name + "_temple", capsule(0.1, 0.0024, hang=False), g, head, (k * 0.2, -0.065, 0.0), (math.pi / 2, 0, 0))
 
 
-def build_character(cid, o, pos, facing):
+def build_character(cid, o, pos, facing, extra=False):
+    if CHAR["design"] == "bean":
+        return build_bean(cid, o, pos, facing, extra)
     j = {}
     b, fs = o["build"], o["face_scale"]
     h = o["height"]
@@ -496,6 +499,338 @@ def build_character(cid, o, pos, facing):
         j[side] = dict(sh=sh, el=el, th=th, kn=kn, base=Vector((sx * 0.15 * b, 0, TORSO - 0.07)), sx=sx)
         th.rotation_euler = (0.06 * -sx, -0.05 * -sx, 0)
         kn.rotation_euler = (0.04, 0, 0)
+    j["d"] = CLASSIC
+    return j
+
+
+# ---------------------------------------------------------------- character design "bean" (style.character.design)
+CHAR = dict(design="classic", extras_mute=0.5)  # scene["style"]["character"], filled in run()
+# metres at height 1.0. Hand targets of the arm gestures are in limb-length units (bean_arm_pose), so the arms can be changed here alone.
+BEAN = dict(head=(0.33, 0.305, 0.295), head_col="#fbe9d2", extra_head="#ddd2c3", hat_dark="#3d4a5c", head_shade=0.95, head_outline=0.012, outline=0.011,
+            head_seat=0.88, neck=-0.04, hat_lift=0.1, torso_len=0.56, torso_r=0.225, torso_sy=0.84, below=0.12, sh_w=0.2, sh_drop=0.14, hip_w=0.105,
+            uarm=0.30, farm=0.30, arm_r=0.07, thigh=0.27, shin=0.27, leg_r=0.085, ankle=0.07, hand=(0.062, 0.07, 0.076),
+            foot=(0.17, 0.27, 0.11), hair_color="#5b3424", sit_hip=0.59, sit_drop=0.12,
+            bob=(0.0, 0.0),  # walk: extra hip bob and drop (m) on top of the hips following the legs
+            sole=0.0055,  # the shoe outline hangs this far below the ankle (tuned so the lowest shoe point stays within 1.5 cm of the ground over a walk)
+            ots_edge=0.3,  # the most of the frame width the over-the-shoulder foreground head may cover (classic: None, no swing: its framing stays as it always was)
+            cu_clear=True)  # a close-up swings round to the front until no neighbour's head is in frame (classic: never, its framing stays as it always was)
+BEAN_FACE = dict(el=-0.18, sep=0.34, ew=0.17, eh=0.225, ot=0.022, pr=0.125, hl=0.03, brow=(0.12, 0.07, 0.065), mouth=(0.43, 0.20, 0.052, 0.16),
+                 white="#ffffff", pupil="#17141a", stroke="#17141a", tongue="#e8735f", blush="#f3a79c", smile0=0.15)
+FACE_NEW = dict(gaze_x=0.0, gaze_y=0.0, brow_l=0.0, brow_r=0.0, tilt_l=0.0, tilt_r=0.0, lid=0.0, lid_l=0.0, lid_r=0.0,
+                mouth_open=0.0, mouth_round=0.0, mouth_smile=0.0, mouth_skew=0.0, shut=0.0, shut_l=0.0, shut_r=0.0, happy=0.0)  # face beat keys only the bean face has, with their neutral values
+
+
+def bean_design(P=BEAN):
+    rx, ry, rz = P["head"]
+    hip_h = P["ankle"] + P["sole"] + P["thigh"] * math.cos(0.06) + P["shin"] * math.cos(0.02)  # standing: the legs' rest angles (animate) put the soles on z = 0
+    head_z = P["torso_len"] + P["neck"] + rz * P["head_seat"]  # hips -> head centre
+    return SimpleNamespace(name="bean", hip_h=hip_h, head_z=head_z, head_rx=rx, head_rz=rz, uarm=P["uarm"], reach=P["farm"], sit_hip=P["sit_hip"],
+                           ka=(P["uarm"] + P["farm"]) / 0.59, thigh=P["thigh"], shin=P["shin"], ankle=P["ankle"], sole=P["sole"], kd=rz / HEAD_R, lk=(THIGH + SHIN) / (P["thigh"] + P["shin"]), bob=P["bob"],
+                           top=hip_h + head_z + rz, T=P["torso_len"], chest=P["torso_r"] * P["torso_sy"], sh_drop=P["sh_drop"], sit_drop=P["sit_drop"],
+                           ots_edge=P["ots_edge"], cu_clear=P["cu_clear"])
+
+
+def luma(h):
+    """0..1 lightness of a #rrggbb"""
+    h = h.lstrip("#")
+    return sum(w * int(h[i:i + 2], 16) for w, i in ((0.3, 0), (0.59, 2), (0.11, 4))) / 255
+
+
+def mute(h, k):
+    """crowd extras: pull a colour toward a mid grey of its own lightness by k (0 = unchanged)"""
+    h = h.lstrip("#")
+    r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+    y = 0.3 * r + 0.59 * g + 0.11 * b
+    y += (160 - y) * 0.3
+    return "#%02x%02x%02x" % tuple(round(c + (y - c) * k) for c in (r, g, b))
+
+
+def skin(h, shade_=0.95):
+    """light toon for heads and hands. The outline hull shadows what it wraps, so the shadow band is what shows: keep it near 1"""
+    return cached("skin", h, lambda: toon("skin" + h, hexc(h), bands=(shade_, 1.0), cut=0.55))
+
+
+# face: strips laid on the head ellipsoid, each of fixed topology so every feature is one mesh with shape keys
+def face_point(R3, el0):
+    """-> hp(u, v, layer): head-space point at azimuth u and elevation v (radians) above the eye line el0, pushed `layer` steps off the surface"""
+    rx, ry, rz = R3
+    eps = 0.004 * rz
+
+    def hp(u, v, layer):
+        el = el0 + v
+        d = Vector((math.sin(u) * math.cos(el), -math.cos(u) * math.cos(el), math.sin(el)))
+        return d * (1 / math.sqrt((d.x / rx) ** 2 + (d.y / ry) ** 2 + (d.z / rz) ** 2) + layer * eps)
+    return hp
+
+
+N_STROKE = 20
+
+
+def cosx(w, n=N_STROKE):
+    return [-w * math.cos(math.pi * i / n) for i in range(n + 1)]
+
+
+def ellipse(cx, cy, w, h, p=2.0, n=N_STROKE):
+    w = max(w, 1e-6)  # a collapsed shape key keeps its topology
+    f = lambda x: h * max(0.0, 1 - abs(x / w) ** p) ** (1 / p)
+    xs = cosx(w, n)
+    return [(cx + x, cy + f(x)) for x in xs], [(cx + x, cy - f(x)) for x in xs]
+
+
+def stroke(cx, cy, w, th, f, up=0.0, dn=0.0):
+    """ribbon along y = f(t), t in -1..1 (x = w t), thickness th, rounded ends; up/dn bulge it open (mouths)"""
+    top, bot = [], []
+    for i in range(N_STROKE + 1):
+        t = -math.cos(math.pi * i / N_STROKE)
+        e, a = th / 2 * math.sqrt(max(0.0, 1 - t ** 6)), math.sqrt(max(0.0, 1 - t * t))
+        top.append((cx + w * t, cy + f(t) + e + up * a))
+        bot.append((cx + w * t, cy + f(t) - e - dn * a))
+    return top, bot
+
+
+def eye_shapes(cx, k, ew, eh, lid, lb, slant, ot, px, py, pr):
+    """-> (outline, white, pupil) strips of one eye: an ellipse cut by an upper lid line (lid, slant) and a lower lid (lb); the pupil is a disc
+    at (px, py) clipped to that opening"""
+    def opening(x, grow=0.0):
+        a = (eh + grow) * math.sqrt(max(0.0, 1 - (x / (ew + grow)) ** 2))
+        t = max(-a, min(a, eh * (1 - 2 * lid) + slant * k * x + grow))
+        b = min(a, max(-a, -eh * (1 - 2 * lb) + 0.5 * lb * eh * (1 - (x / ew) ** 2) - grow))
+        return (t, b) if t > b else ((t + b) / 2,) * 2
+
+    def pup(x):
+        a = math.sqrt(max(0.0, pr * pr - (x - px) ** 2))
+        t, b = opening(x) if abs(x) < ew else (0.0, 0.0)
+        t2, b2 = min(py + a, t), max(py - a, b)
+        return (t2, b2) if t2 > b2 else (min(max(py, b), t),) * 2
+
+    def strip(xs, f):
+        tb = [f(x) for x in xs]
+        return [(cx + x, v[0]) for x, v in zip(xs, tb)], [(cx + x, v[1]) for x, v in zip(xs, tb)]
+    return strip(cosx(ew + ot), lambda x: opening(x, ot)), strip(cosx(ew), opening), strip([px + x for x in cosx(pr)], pup)
+
+
+def face_strip(name, parent, mat, hp, layer, gen, keys, fk, ny=6):
+    """a filled strip between the upper and lower curve of gen(**params) -> (top, bottom), laid on the head. keys: {channel: (params, unit)} adds
+    a shape key per channel, the strip at those params; its value is (channel value) / unit, so channels are in the units of the params.
+    {channel: [(params, level), ...]} (levels rising) adds a chain of keys, each relative to the one before: the strip passes exactly through the
+    shapes at those levels and is linear between them (a lid is not linear in its closing).
+    fk[channel] collects (key block, 1 / unit, lo, hi) for fkey(): value = (clamp(c, lo, hi) - lo) / (hi - lo), or c / unit when lo is None."""
+    pts = lambda **p: [hp(a[0] + (c[0] - a[0]) * i / ny, a[1] + (c[1] - a[1]) * i / ny, layer) for a, c in zip(*gen(**p)) for i in range(ny + 1)]
+    base = pts()
+
+    def b(bm):
+        vs = [bm.verts.new(p) for p in base]
+        for c in range(len(vs) // (ny + 1) - 1):
+            for i in range(ny):
+                bm.faces.new((vs[c * (ny + 1) + i], vs[c * (ny + 1) + i + 1], vs[(c + 1) * (ny + 1) + i + 1], vs[(c + 1) * (ny + 1) + i]))
+    ob = obj(name, b, mat, parent)
+    if keys:
+        ob.shape_key_add(name="Basis")
+        for ch, spec in keys.items():
+            chain = isinstance(spec, list)
+            prev, lo = ob.data.shape_keys.key_blocks[0], 0.0
+            for params, unit in (spec if chain else [spec]):
+                kb = ob.shape_key_add(name=f"{ch}{unit}", from_mix=False)
+                kb.slider_min, kb.slider_max = -3.0, 3.0
+                for v, p in zip(kb.data, pts(**params)):
+                    v.co = p
+                if chain:
+                    kb.relative_key = prev
+                    fk.setdefault(ch, []).append((kb, 1.0 / (unit - lo), lo, unit))
+                    prev, lo = kb, unit
+                else:
+                    fk.setdefault(ch, []).append((kb, 1.0 / unit, None, None))
+    return ob
+
+
+def build_bean_face(cid, skull, R3, F, fk, extra):
+    """eyes, brows, mouth (and blush) on the head. Channels (fk): per side S in R, L: lidS, lbS, slS (upper lid slant), szS (eye size), brS, btS
+    (brow raise, tilt), hlS; shared: gx, gy (pupils), msm, msk, mop, mrd, mto (mouth smile, skew, open, round, tongue); extras: blink, msm."""
+    F = SimpleNamespace(**F)
+    hp = face_point(R3, F.el)
+    ink, L0 = ink_flat(F.stroke), 1
+    S = lambda k: "R" if k < 0 else "L"
+    if not extra:
+        for k in (-1, 1):
+            face_strip(f"{cid}_blush", skull, ink_flat(F.blush), hp, L0, lambda k=k: ellipse(k * (F.sep + F.ew * 0.75), -F.eh * 1.2, F.ew * 0.55, F.eh * 0.24), {}, fk)
+    for k in (-1, 1):
+        cx, s_ = k * F.sep, S(k)
+        if extra:  # a dot that closes to a slit in a blink
+            face_strip(f"{cid}_eye", skull, ink_flat(F.pupil), hp, L0 + 1, lambda h=1.0, cx=cx: ellipse(cx, 0, F.ew * 0.4, F.eh * 0.45 * h),
+                       {"blink": (dict(h=0.12), 1.0)}, fk)
+            continue
+        base = eye_shapes(cx, k, F.ew, F.eh, 0, 0, 0, F.ot, 0, 0, F.pr)
+        for which, nm, mat, layer in ((0, "eyeo", ink, L0), (1, "eyew", ink_flat(F.white), L0 + 1), (2, "pupil", ink_flat(F.pupil), L0 + 2)):
+            def gen(lid=0.0, lb=0.0, slant=0.0, gx=0.0, gy=0.0, s=1.0, hs=0.0, which=which, cx=cx, k=k):
+                ew, eh = F.ew * s, F.eh * s
+                o_, w_, p_ = eye_shapes(cx, k, ew, eh, lid, lb, slant, F.ot, gx * (ew - F.pr), gy * (eh - F.pr), F.pr)
+                if which == 0:  # the outline keeps its thickness around the white: its y follows the white's change, its x the eye size
+                    res = tuple([(cx + (a[0] - cx) * s, a[1] + (c[1] - b[1])) for a, b, c in zip(base[0][i], base[1][i], w_[i])] for i in (0, 1))
+                else:
+                    res = (o_, w_, p_)[which]
+                return tuple([(x, y * (1 - hs)) for x, y in side] for side in res)  # hs 1: flat, no area (the eye is shut: the line `eyec` shows instead)
+            keys = {"lid" + s_: [(dict(lid=l), l) for l in (0.25, 0.5, 0.75, 1.0)], "lb" + s_: [(dict(lb=l), l) for l in (0.5, 1.0)],
+                    "sl" + s_: (dict(slant=1.0), 1.0), "sz" + s_: (dict(s=1.4), 0.4), "sh" + s_: (dict(hs=1.0), 1.0)}
+            if which == 2:
+                keys.update(gx=(dict(gx=1.0), 1.0), gy=(dict(gy=1.0), 1.0))
+            face_strip(f"{cid}_{nm}", skull, mat, hp, layer, gen, keys, fk)
+
+        def hl(lid=0.0, gx=0.0, gy=0.0, hs=0.0, cx=cx):  # the catch light goes out when the lid covers it
+            px, py, r = gx * (F.ew - F.pr), gy * (F.eh - F.pr), F.hl * max(0.0, 1 - lid / 0.35)
+            return tuple([(x, y * (1 - hs)) for x, y in side] for side in ellipse(cx + px - F.pr * 0.36, py + F.pr * 0.36, r, r))
+        face_strip(f"{cid}_hl", skull, ink_flat("#ffffff"), hp, L0 + 3, hl,
+                   {"hl" + s_: (dict(lid=0.35), 0.35), "gx": (dict(gx=1.0), 1.0), "gy": (dict(gy=1.0), 1.0), "sh" + s_: (dict(hs=1.0), 1.0)}, fk)
+
+        def shut(th=0.0, arc=0.0, cx=cx):  # a shut eye: one clean line, sagging (relaxed, a blink) or arched (-> `happy`)
+            return stroke(cx, -F.eh * 0.2, F.ew * 0.95, th * F.ot * 2.4, lambda t: arc * F.eh * 0.55 * (1 - t * t))
+        face_strip(f"{cid}_eyec", skull, ink, hp, L0 + 3, shut, {"sh" + s_: (dict(th=1.0), 1.0), "ar" + s_: (dict(arc=1.0), 1.0)}, fk)
+        bl, bt, by = F.brow
+
+        def brow(up=0.0, tilt=0.0, arch=0.0, cx=cx, k=k):
+            return stroke(cx + k * bl * 0.08, F.eh + by + up * F.eh * 0.45, bl, bt, lambda t: tilt * bl * k * t + arch * bl * (1 - t * t))
+        face_strip(f"{cid}_brow", skull, ink, hp, L0 + 4, brow, {"br" + s_: (dict(up=1.0, arch=0.35), 1.0), "bt" + s_: (dict(tilt=0.5), 0.5)}, fk)
+    md, mw, mt, mh = F.mouth
+
+    def mouth(w=1.0, smile=F.smile0, open=0.0, up=0.0, skew=0.0):
+        W, dep = mw * w * (0.45 if extra else 1.0), open * mh
+        return stroke(skew * W * 0.2, -md, W, mt, lambda t: W * (0.5 * smile * (t * t - 0.4) + 0.3 * skew * t), up=dep * up, dn=dep)
+    keys = {"msm": (dict(smile=F.smile0 + 1.0), 1.0)}
+    if not extra:
+        keys.update(msk=(dict(skew=1.0), 1.0), mop=(dict(open=1.0, up=0.2), 1.0), mrd=(dict(w=0.42, open=0.85, up=1.0), 1.0))
+    face_strip(f"{cid}_mouth", skull, ink, hp, L0 + 1, mouth, keys, fk, 8)
+    if not extra:
+        def tongue(open=0.0):
+            dep = open * mh
+            return ellipse(0, -md - dep * 0.68, mw * 0.5, dep * 0.27)
+        face_strip(f"{cid}_tongue", skull, ink_flat(F.tongue), hp, L0 + 2, tongue, {"mto": (dict(open=1.0), 1.0)}, fk)
+
+
+def build_bean(cid, o, pos, facing, extra=False):
+    """the bean design: capsule torso in the outfit colour, big ellipsoid head with a shape-keyed face, short sturdy limbs, light mitten hands.
+    Same joints as the classic character (plus the ankles `ft` and the neck pivot `head`), so animate() drives both."""
+    P = SimpleNamespace(**BEAN)
+    o = dict(o)
+    mm = CHAR["extras_mute"] if extra else 0.0
+    if o["hat_color"] == DEFAULT_LOOK["hat_color"]:  # no hat colour chosen: one that contrasts with the skin (light skin: dark slate, dark skin: the cream default)
+        o["hat_color"] = P.hat_dark if luma(o["skin_color"] or P.head_col) > 0.45 else o["hat_color"]
+    if mm:
+        for k in COLOR_KEYS:
+            if o[k]:
+                o[k] = mute(o[k], mm)
+    hair_col = o["hair_color"] or P.hair_color
+    if mm:
+        hair_col = mute(hair_col, mm * 0.7)
+    b, h, ol = o["build"], o["height"], P.outline
+    d = bean_design()
+    j = {}
+    j["root"] = root = empty(cid, loc=pos, rot=(0, 0, math.radians(facing)))
+    root.scale = (h, h, h)
+    root["base_scale"] = h
+    root["char_top"] = d.top + 0.2  # effects size themselves from this (metres at height 1.0; the classic figure uses 1.95)
+    j["hips"] = hips = empty(cid + "_hips", root, (0, 0, d.hip_h))
+    j["spine"] = spine = empty(cid + "_spine", hips)
+    top, acc, bot = cloth(o["top_color"]), cloth(o["accent"]), cloth(o["bottom_color"])
+    topn, botn = o["top"], o["bottom"]
+    T, tr, sy = P.torso_len, P.torso_r, P.torso_sy
+    kr = tr / 0.167  # the classic outfit pieces, rescaled to this torso
+    z0, z1 = -P.below, T + 0.03
+    obj(cid + "_body", capsule(z1 - z0 - 2 * tr, tr, hang=False), top, spine, (0, 0, (z0 + z1) / 2), scale=(b, sy, 1), outline=ol)
+    zb = z0 + tr  # where the capsule's bottom cap starts: the belt sits there, the cap below it is the trousers
+    cap = [(0.0, z0)] + [(tr * 1.004 * math.cos(math.radians(a)), zb + tr * 1.004 * math.sin(math.radians(a))) for a in range(-80, 1, 10)]
+    obj(cid + "_seat", lathe(cap, n=1), bot, spine, scale=(b, sy, 1))
+    obj(cid + "_hem", torus(tr * 0.995, 0.022, sides=8, axis="Z"), acc, spine, (0, 0, zb), scale=(b, sy + 0.01, 1), outline=0.004)
+    if topn == "coat":
+        obj(cid + "_tail", lathe([(0, -0.42 * 0.62), (0.2 * kr, -0.41 * 0.62), (0.215 * kr, -0.37 * 0.62), (0.19 * kr, -0.15 * 0.62), (0.168 * kr, 0.02), (0.15 * kr, 0.1), (0, 0.105)], sy=sy),
+            top, hips, scale=(b, 1, 1), outline=ol)
+        for i in range(3):
+            obj(cid + "_btn", ellipsoid(0.018, 0.011, 0.018, 12), acc, spine, (0.045, -tr * sy - 0.004, 0.44 - i * 0.15))
+    elif botn == "skirt":
+        sk = [(0, -0.3), (0.245, -0.3), (0.25, -0.285), (0.2, -0.15), (0.165, -0.02), (0.155, 0.05), (0, 0.06)]
+        obj(cid + "_skirt", lathe([(r * kr, z * 0.7) for r, z in sk], sy=sy), bot, hips, scale=(b, 1, 1), outline=ol)
+        obj(cid + "_skirthem", torus(0.249 * kr, 0.018, sides=8, axis="Z"), acc, hips, (0, 0, -0.29 * 0.7), scale=(b, sy, 1), outline=ol * 0.7)
+    if topn == "hoodie":
+        obj(cid + "_hood", torus(0.125 * kr, 0.048 * kr, axis="Z"), top, spine, (0, 0.05 * kr, T - 0.03), (0.35, 0, 0), (b * 0.95, 0.9, 1), outline=ol * 0.8)
+        for k in (-1, 1):
+            obj(cid + "_str", capsule(0.14, 0.008), ink_flat("#f6f2ff"), spine, (k * 0.05, -tr * sy - 0.002, T - 0.12), (-0.1, 0, 0))
+    else:
+        obj(cid + "_collar", torus(0.125 * kr, 0.04 * kr, axis="Z"), top, spine, (0, 0.02, T - 0.035), (0.15, 0, 0), (b * 0.95, 0.82, 1), outline=ol * 0.8)
+    if topn == "jacket":
+        obj(cid + "_zip", box(0.024, 0.01, T * 0.8), acc, spine, (0, -tr * sy - 0.002, 0.04))
+    if o["scarf"]:
+        sc, ns = cloth(o["scarf"]), max(tr * 0.75, 0.085)
+        obj(cid + "_scarf", torus(ns, ns * 0.42, axis="Z"), sc, spine, (0, 0.0, T - 0.02), (0.1, 0, 0), (b, 0.85, 1), outline=ol)
+        obj(cid + "_scarftail", box(0.07, 0.035, 0.2, -0.2, bevel=0.012), sc, spine, (ns * 0.6, -ns * 0.95, T - 0.02), (0.12, 0.22, 0.0), outline=ol * 0.8)
+
+    rx, ry, rz = P.head
+    j["head"] = neck = empty(cid + "_head", spine, (0, 0, T + P.neck))  # the head pivots at the neck
+    sk = empty(cid + "_skull", neck, (0, 0, rz * P.head_seat))
+    head_col = o["skin_color"] or (P.extra_head if mm else P.head_col)
+    obj(cid + "_headball", ellipsoid(rx, ry, rz, 48), skin(head_col, P.head_shade), sk, outline=P.head_outline)
+    fk = j["fk"] = {}
+    j["fl"] = {}
+    q = o["face_scale"] / DEFAULT_LOOK["face_scale"]  # face_scale resizes the features (1.0 at its default)
+    F = dict(BEAN_FACE, ew=BEAN_FACE["ew"] * q, eh=BEAN_FACE["eh"] * q, pr=BEAN_FACE["pr"] * q, hl=BEAN_FACE["hl"] * q,
+             brow=tuple(v * q for v in BEAN_FACE["brow"]), mouth=tuple(v * q for v in BEAN_FACE["mouth"]))
+    build_bean_face(cid, sk, P.head, F, fk, extra)
+    if o["glasses"]:
+        g = SimpleNamespace(**F)
+        r, hp = max(g.ew, g.eh) * 1.25 * rx, face_point(P.head, g.el)
+        for k in (-1, 1):
+            p = hp(k * g.sep, 0, 9)
+            obj(cid + "_lens", torus(r, 0.02 * rx, seg=28, sides=6), INK, sk, p, p.normalized().to_track_quat("-Y", "Z").to_euler())
+        obj(cid + "_bridge", box(max(0.01, 2 * (g.sep * rx - r)), 0.012 * rx, 0.03 * rx), INK, sk, hp(0, 0, 9) - Vector((0, 0, 0.015 * rx)))
+    # the classic hats and hair are modelled for HEAD_R: scale them onto this head, a little higher (room for the brows)
+    anchor = empty(cid + "_hat", sk, (0, 0, P.hat_lift * rz))
+    anchor.scale = (rx / HEAD_R, ry / HEAD_R, rz / HEAD_R)
+    if o["hair"] != "none":  # a coloured cap tilted back, plus the classic bun / ponytail shapes
+        hm = cloth(hair_col)
+        obj(cid + "_hair", lathe(dome_profile(HEAD_R * 1.045, HEAD_R * 0.2, 1.0, 12), n=1), hm, anchor, rot=(-0.52, 0, 0), outline=0.007)
+        if o["hair"] == "bun":
+            obj(cid + "_bun", ellipsoid(0.085, 0.085, 0.085, 32), hm, anchor, (0, 0.11, 0.205), outline=0.007)
+        else:
+            obj(cid + "_tail", lathe([(0, -0.32), (0.02, -0.29), (0.045, -0.2), (0.05, -0.1), (0.035, -0.02), (0, 0.01)]), hm, anchor,
+                (0, 0.215, 0.04), (0.45, 0, 0), outline=0.007)
+    if o["hat"] != "none":
+        build_hat(cid, o, anchor)
+        if o["hat"] == "beanie":  # a light head shows the dome's hull rim under the cuff: lower the cuff over it
+            bpy.data.objects[cid + "_cuff"].location.z -= 0.012
+
+    hand_col = head_col  # hands follow the head
+    hmat, hx, hy, hz = skin(hand_col), *P.hand
+    kh = hz / 0.05
+    tee, arm_mat = topn == "tee", top
+    for side, sx in (("R", -1), ("L", 1)):
+        base = Vector((sx * P.sh_w * b, 0, T - P.sh_drop))
+        sh = empty(f"{cid}_sh{side}", spine, base)
+        if tee:  # short sleeve over bare arms
+            obj(cid + "_uarm", capsule(P.uarm, P.arm_r), hmat, sh, outline=ol)
+            obj(cid + "_sleeve", capsule(0.13, P.arm_r + 0.012), top, sh, outline=ol)
+        else:
+            obj(cid + "_uarm", capsule(P.uarm, P.arm_r), top, sh, outline=ol)
+        el = empty(f"{cid}_el{side}", sh, (0, 0, -P.uarm))
+        obj(cid + "_farm", capsule(P.farm - hz * 0.6, P.arm_r * 0.94), hmat if tee else top, el, outline=ol)
+        if not tee:
+            obj(cid + "_cuff", torus(P.arm_r * 0.95, 0.014, sides=8, axis="Z"), acc, el, (0, 0, -P.farm + hz * 0.6 + 0.03), outline=ol * 0.4)
+        obj(cid + "_hand", ellipsoid(hx, hy, hz), hmat, el, (0, -0.006, -P.farm), outline=ol * 0.8)
+        obj(cid + "_thumb", capsule(0.035 * kh, 0.016 * kh), hmat, el, (-sx * hx * 0.65, -hy * 0.67, -P.farm + 0.02 * kh), (0.6, -sx * 0.5, 0), outline=ol * 0.6)
+        th = empty(f"{cid}_th{side}", hips, (sx * P.hip_w, 0, 0))
+        kn = empty(f"{cid}_kn{side}", th, (0, 0, -P.thigh))
+        bare = botn != "pants"  # shorts and skirt: skin legs (shorts add a short leg tube)
+        lm = hmat if bare else bot
+        obj(cid + "_thigh", capsule(P.thigh, P.leg_r), lm, th, outline=ol)
+        obj(cid + "_shin", capsule(P.shin - max(0.0, P.leg_r - P.ankle + 0.005), P.leg_r * 0.94), lm, kn, outline=ol)
+        if botn == "shorts":
+            obj(cid + "_shortleg", capsule(0.14, P.leg_r + 0.014), bot, th, outline=ol)
+            obj(cid + "_shorthem", torus(P.leg_r + 0.014, 0.014, sides=8, axis="Z"), acc, th, (0, 0, -0.14), outline=ol * 0.4)
+        ft = empty(f"{cid}_ft{side}", kn, (0, 0, -P.shin))
+        fw, fl, fh = P.foot
+        obj(cid + "_shoe", ellipsoid(fw / 2, fl / 2, fh / 2), cloth(o["shoes"]), ft, (0, -fl * 0.22, -P.ankle + fh / 2), outline=ol * 0.8)
+        j[side] = dict(sh=sh, el=el, th=th, kn=kn, ft=ft, base=base, sx=sx)
+        th.rotation_euler = (0.06 * -sx, -0.05 * -sx, 0)
+        kn.rotation_euler = (0.04, 0, 0)
+        ft.rotation_euler = (-(0.06 * -sx + 0.04), 0, 0)  # the sole stays level
+    j["skull"] = sk  # the head centre (j["head"] pivots at the neck)
+    j["eyes"], j["mouth"], j["brows"], j["fs"], j["bean"], j["d"] = [], None, [], o["face_scale"], True, d
     return j
 
 
@@ -567,6 +902,15 @@ def setup_world(world):
 # ---------------------------------------------------------------- asset library (SPEC 10.1)
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SIT_HIP = 0.535  # hip joint height when seated: feet flat on the floor, seat top at ~0.47 m
+CLASSIC = SimpleNamespace(name="classic", hip_h=HIP_H, head_z=HEAD_Z, head_rx=HEAD_R, head_rz=HEAD_R, uarm=UARM, reach=HAND_REACH, sit_hip=SIT_HIP,
+                          ka=1.0, kd=1.0, lk=1.0, bob=(0.02, 0.03), top=1.95, sit_drop=0.0, sole=0.0,
+                          ots_edge=None, cu_clear=False)  # the per-design numbers the engine reads from j["d"]
+
+
+def sit_legs(d):
+    """(thigh, shin) euler of a seated figure: thighs forward, shins down (bean: the thighs tip down a little, the pelvis rests on the seat)"""
+    a = math.pi / 2 - d.sit_drop
+    return (-a, 0, 0), (a, 0, 0)
 
 
 def make_lib(seed, fps, world):
@@ -588,12 +932,14 @@ def make_lib(seed, fps, world):
                         top_color=rr.choice(colors), bottom_color=rr.choice(colors), accent=None)
             figs[0] += 1
             cid = f"{set_id}_fig{figs[0]}"
-            j = build_character(cid, resolve_look(cid, look), Vector(loc), facing_deg)
+            j = build_character(cid, resolve_look(cid, look), Vector(loc), facing_deg, extra=True)
             j["root"].parent = parent
             if pose == "sit":
-                j["hips"].location.z = SIT_HIP
+                j["hips"].location.z = j["d"].sit_hip
                 for side in "RL":
-                    j[side]["th"].rotation_euler, j[side]["kn"].rotation_euler = (-math.pi / 2, 0, 0), (math.pi / 2, 0, 0)
+                    j[side]["th"].rotation_euler, j[side]["kn"].rotation_euler = sit_legs(j["d"])
+                    if "ft" in j[side]:
+                        j[side]["ft"].rotation_euler = (0, 0, 0)
             return j
 
         ctx = SimpleNamespace(
@@ -667,6 +1013,8 @@ def arm_pose(kind, side, j, t, point_dir):
     sx = j[side]["sx"]
     S = j[side]["base"]
     V = lambda x, y, z: Vector((x * -sx, y, z))  # right-arm coordinates -> this side
+    if j["d"].name != "classic":
+        return bean_arm_pose(kind, side, j, t, point_dir)
     if kind == "raise_arm" and side == "R":
         T, pole, lift = V(-0.47, -0.08, 0.80), V(-0.2, 0.6, -1), 0.0  # high to the side, clear of the head
     elif kind == "wave" and side == "R":
@@ -687,6 +1035,88 @@ def arm_pose(kind, side, j, t, point_dir):
     return sh, el, lift
 
 
+BEAN_ARMS = dict(  # kind -> (hand target, elbow pole, shoulder lift); right-arm coordinates (outward = -x), mirrored for the left
+    raise_arm=("sh", (-0.50, -0.10, 0.85), (-0.2, 0.6, -1), 0.04),  # in limb lengths from the shoulder
+    wave=("sh", (-0.36, -0.22, 0.62), (-0.6, 0.3, -1), 0.0),
+    shrug=("sh", (-0.34, -0.42, -0.10), (-1, 0.3, -0.7), 0.06),
+    cheer=("sh", (-0.34, -0.10, 0.80), (-0.3, 0.6, -1), 0.04),
+    hand_on_heart=("chest", (0.10, -0.06, 0.62), (-0.5, 0.2, -1), 0.0),  # chest: x in half shoulder widths (+ across), y in limb lengths off the chest, z in torso lengths
+    cross_arms_R=("chest", (0.60, -0.10, 0.52), (-0.4, -0.5, -0.8), 0.0),
+    cross_arms_L=("chest", (0.60, -0.30, 0.64), (-0.4, -0.6, -0.8), 0.0))
+
+
+def bean_arm_pose(kind, side, j, t, point_dir):
+    """bean arms: hand targets in limb-length units (so they follow the arm length and are never clamped short) or on the chest surface"""
+    d, sx, S = j["d"], j[side]["sx"], j[side]["base"]
+    A = d.uarm + d.reach
+    V = lambda x, y, z: Vector((x * -sx, y, z))
+    if kind == "point":
+        if side != "R":
+            return None
+        sp, T, pole, lift = "sh", point_dir * 0.97, V(-0.4, 0.3, -1), 0.0
+    else:
+        key = kind + "_" + side if kind == "cross_arms" else kind
+        if key not in BEAN_ARMS or (kind in ("raise_arm", "wave", "hand_on_heart") and side != "R"):
+            return None
+        sp, T, pole, lift = BEAN_ARMS[key][0], Vector(BEAN_ARMS[key][1]), V(*BEAN_ARMS[key][2]), BEAN_ARMS[key][3]
+        if kind == "wave":
+            T = Vector((T.x + 0.12 * math.sin(2 * math.pi * 2.6 * t), T.y, T.z))
+        elif kind == "cheer":
+            T = Vector((T.x + 0.09 * math.sin(t * 9 + (side == "L")), T.y, T.z))
+        if sp == "sh":
+            T = V(*T)
+    if sp == "chest":  # the hand just off the chest: x across (1 = the opposite shoulder), y in front of the surface, z up the torso
+        T = Vector((-sx * T.x * abs(S.x), -d.chest - 0.06 + T.y * A, T.z * d.T))
+    else:
+        T = S + T * A
+    sh, el = solve_arm(S, T, pole, d.uarm, d.reach)
+    return sh, el, lift
+
+
+def fkey(j, ch, f, v):
+    """key one face channel of a bean (j["fk"]) only where its value changes: a held value costs no keys"""
+    v = round(v, 4) + 0.0
+    last = j["fl"].get(ch)
+    if last is not None and last[0] == v:
+        last[1] = f
+        return
+    for fr, val in ([(last[1], last[0])] if last is not None and last[1] > last[2] else []) + [(f, v)]:  # close the hold, then the change
+        for kb, m, lo, hi in j["fk"][ch]:
+            kb.value = val * m if lo is None else (min(max(val, lo), hi) - lo) * m
+            kb.keyframe_insert("value", frame=fr)
+    j["fl"][ch] = [v, f, f]
+
+
+def bean_face(j, f, brow, eyes, smile, mouth_e, closed, fx):
+    """the classic face controls (brow, eyes, smile, mouth opening from the audio envelope, blink) and the bean-only keys (fx) -> shape key channels.
+    A blink, `shut` and a laugh turn each eye into one line (sh: the eye collapses, the line grows; ar: its arc, a sag when relaxed, an arch when happy)"""
+    qs = []
+    for S, s in (("R", "r"), ("L", "l")):
+        sh = clamp(max(float(closed), fx["shut"], fx["shut_" + s]))
+        k = 1 - sh  # the other eye shape channels fade out as the eye shuts, so a shut eye has no area left
+        lid = clamp(max(0.0, 1.0 - eyes) + fx["lid"] + fx["lid_" + s]) * k
+        qs.append((1 - lid) * k)
+        fkey(j, "lid" + S, f, lid)
+        fkey(j, "hl" + S, f, min(lid, 0.35))
+        fkey(j, "lb" + S, f, 0.2 * max(0.0, smile) * (1 - lid) * k)  # a smile pushes the lower lids up
+        fkey(j, "sl" + S, f, -0.7 * brow * k)
+        fkey(j, "sz" + S, f, clamp(eyes - 1.0, 0.0, 0.4) * k)
+        fkey(j, "sh" + S, f, sh)
+        fkey(j, "ar" + S, f, -0.5 + 1.5 * fx["happy"])
+        fkey(j, "br" + S, f, 0.4 * brow + 1.5 * (eyes - 1.0) + fx["brow_" + s])
+        fkey(j, "bt" + S, f, 0.5 * (fx["tilt_" + s] - brow))  # radians: a worried brow (> 0) lifts its inner end
+    q = sum(qs) / 2
+    fkey(j, "gx", f, fx["gaze_x"] * q ** 0.5)  # the pupils stay inside a narrowed opening
+    fkey(j, "gy", f, fx["gaze_y"] * (q if fx["gaze_y"] < 0 else q * q))
+    r = clamp(fx["mouth_round"])
+    o = clamp(0.9 * mouth_e + fx["mouth_open"])
+    fkey(j, "msm", f, clamp(0.85 * smile + fx["mouth_smile"], -1.15, 1.0))
+    fkey(j, "msk", f, fx["mouth_skew"])
+    fkey(j, "mop", f, o * (1 - r))
+    fkey(j, "mrd", f, r)
+    fkey(j, "mto", f, clamp((o - 0.5) * 2) * (1 - r))
+
+
 ACTING = dict(talk_arms=1.0, talk_body=1.0, listen_nod=1.0, blink_interval=[2.4, 5.0])  # mirrors STYLE_DEFAULTS["acting"] in config.py
 
 
@@ -696,6 +1126,7 @@ def animate(chars, frames, N, FPS, seed, scene, cast=None):
     for ci, cid in enumerate(order):
         c = chars[cid]
         j = c["j"]
+        d = j["d"]
         act_amt = {**base_amt, **c.get("acting", {})}  # cast.<id>.acting overrides
         arms_amt, body_amt, nod_amt, blink_gap = act_amt["talk_arms"], act_amt["talk_body"], act_amt["listen_nod"], act_amt["blink_interval"]
         envv = scene.get("env", {}).get(cid) or []
@@ -726,7 +1157,7 @@ def animate(chars, frames, N, FPS, seed, scene, cast=None):
                 w = blend_in(f, g["start"], g["end"], g.get("ramp", 12))
                 if w > 0:
                     act[g["gesture"]] = (w, (f - g["start"]) / max(1, g["end"] - g["start"]))
-            hip_z = HIP_H + 0.008 * math.sin(t * 1.7 + ph) - 0.012 * tb * abs(math.sin(t * 4.5 + ph))
+            hip_z = d.hip_h + 0.008 * math.sin(t * 1.7 + ph) - 0.012 * tb * abs(math.sin(t * 4.5 + ph))
             spine = [0.04 + tb * (0.05 + 0.04 * g1) + 0.015 * math.sin(t * 0.9 + ph), 0.02 * math.sin(t * 0.7 + ph), tb * 0.06 * g2]
             nod = nod_amt * lis * 0.14 * max(0, math.sin(t * 0.8 + ph)) ** 10
             head = [-0.04 + nod + tb * 0.07 * math.sin(t * 3.0 + ph), 0.06 * math.sin(t * 0.6 + ph) + lis * 0.05,
@@ -737,7 +1168,7 @@ def animate(chars, frames, N, FPS, seed, scene, cast=None):
             la = (-(0.06 + ta * 0.3 * max(0, g2)), -(0.12 + ta * 0.12 * max(0, g1)), 0.0)
             lf = (-(0.15 + ta * 0.8 * max(0, -g1)), 0.0, 0.0)
             lift = 0.0
-            mouth_e, smile_add = e, 0.0
+            mouth_e, smile_add, laugh_w = e, 0.0, 0.0
             if "nod" in act:
                 w, u = act["nod"]
                 head[0] += 0.24 * w * (0.5 - 0.5 * math.cos(4 * math.pi * u))
@@ -748,7 +1179,7 @@ def animate(chars, frames, N, FPS, seed, scene, cast=None):
                 spine[0] += -0.05 * w + 0.03 * w * bounce
                 hip_z += 0.02 * w * bounce
                 mouth_e = max(e, w * (0.4 + 0.35 * bounce))
-                smile_add = 0.9 * w
+                smile_add, laugh_w = 0.9 * w, w
             for kind in ARM_GESTURES:
                 if kind not in act:
                     continue
@@ -756,7 +1187,7 @@ def animate(chars, frames, N, FPS, seed, scene, cast=None):
                 pd = Vector((0, -1, 0.1))
                 if kind == "point" and others:
                     tgt = min(others, key=lambda o: abs(o["pos"].x - c["pos"].x))
-                    S_w = c["pos"] + Vector((0, 0, (HIP_H + j["R"]["base"].z) * c["look"]["height"]))
+                    S_w = c["pos"] + Vector((0, 0, (d.hip_h + j["R"]["base"].z) * c["look"]["height"]))
                     dv = tgt["head"] - S_w
                     dv.z *= 0.5
                     dv = Matrix.Rotation(-math.radians(c["facing"]), 3, "Z") @ dv
@@ -782,11 +1213,19 @@ def animate(chars, frames, N, FPS, seed, scene, cast=None):
                 eyes += w * (fe.get("eyes", 1.0) - eyes)
                 smile += w * (fe.get("smile", 0.0) - smile)
             smile = clamp(smile + smile_add, -1, 1)
+            fx = dict(FACE_NEW)  # the face keys only the bean face has (the classic face ignores them)
+            for fe in faces:
+                w = blend_in(f, fe["start"], fe["end"], fe.get("ramp", 8))
+                for k, v0 in FACE_NEW.items():
+                    fx[k] += w * (fe.get(k, v0) - fx[k])
             if trk or poses:  # SPEC 10: blocking drives where the cast stands, walks and sits
                 if cast_pose(poses, f) == "sit":  # seated: thighs forward, shins down; sway may sink the hips but never lift them off the seat
-                    hip_z = SIT_HIP + min(0.0, hip_z - HIP_H)
+                    hip_z = d.sit_hip + min(0.0, hip_z - d.hip_h)
+                    th_r, kn_r = sit_legs(d)
                     for side in ("R", "L"):
-                        kf(j[side]["th"], "rotation_euler", f, (-math.pi / 2, 0, 0)); kf(j[side]["kn"], "rotation_euler", f, (math.pi / 2, 0, 0))
+                        kf(j[side]["th"], "rotation_euler", f, th_r); kf(j[side]["kn"], "rotation_euler", f, kn_r)
+                        if "ft" in j[side]:
+                            kf(j[side]["ft"], "rotation_euler", f, (0, 0, 0))
                 else:
                     hip_z, ra, rf, la, lf = walk_cycle(j, f, FPS, trk.speed(f, FPS) if trk else 0.0, hip_z, spine, ra, rf, la, lf)
             if trk:
@@ -801,8 +1240,13 @@ def animate(chars, frames, N, FPS, seed, scene, cast=None):
             kf(j["L"]["sh"], "rotation_euler", f, la); kf(j["L"]["el"], "rotation_euler", f, lf)
             for side in ("R", "L"):
                 kf(j[side]["sh"], "location", f, j[side]["base"] + Vector((0, 0, lift)))
-            kf(j["mouth"], "scale", f, ((1 - 0.15 * mouth_e) * (1 + 0.45 * smile), 1, (0.14 + 1.05 * mouth_e) * (1 - 0.25 * smile)))
             bl = 0.12 if f in blinks or f + 1 in blinks else 1.0
+            if j.get("bean"):
+                if laugh_w:  # a laugh shuts the eyes into happy arcs
+                    fx = dict(fx, shut=max(fx["shut"], laugh_w), happy=max(fx["happy"], laugh_w))
+                bean_face(j, f, brow, eyes, smile, mouth_e, bl < 1.0, fx)
+                continue
+            kf(j["mouth"], "scale", f, ((1 - 0.15 * mouth_e) * (1 + 0.45 * smile), 1, (0.14 + 1.05 * mouth_e) * (1 - 0.25 * smile)))
             for ob in j["eyes"]:
                 kf(ob, "scale", f, (1 + 0.3 * (eyes - 1), 1, eyes * bl))
             vis = clamp(max(abs(brow) * 4, (eyes - 1.0) * 4))
@@ -970,19 +1414,29 @@ def walk_cycle(j, f, FPS, sp, hip_z, spine, ra, rf, la, lf):
     amp = clamp(sp / 0.9) ** 0.7
     phi = 2 * math.pi * 0.95 * (f / FPS)  # 1.9 steps/s
     A = 0.3 + 0.1 * clamp(sp / 2.2)
-    hip_z += amp * (0.02 * math.cos(2 * phi) - 0.03)
+    d = j["d"]
+    if d.lk != 1.0:  # shorter legs swing wider for the same stride
+        A = math.asin(min(0.9, math.sin(A) * d.lk))
+    hip_z += amp * (d.bob[0] * math.cos(2 * phi) - d.bob[1])
     spine[0] += 0.08 * amp
     spine[2] += 0.04 * amp * math.sin(phi)
+    drop = []  # bean: how far below the hips each foot's sole hangs
     for side in ("R", "L"):
         ph_ = phi if side == "R" else phi + math.pi
         th_rest = (-0.06 * j[side]["sx"], 0.05 * j[side]["sx"], 0)
         kf(j[side]["th"], "rotation_euler", f, (th_rest[0] - amp * A * math.sin(ph_), th_rest[1], 0))
         kf(j[side]["kn"], "rotation_euler", f, (0.04 + amp * 0.55 * max(0.0, math.cos(ph_)), 0, 0))
+        if "ft" in j[side]:  # the ankle keeps the sole level
+            tx, kx = th_rest[0] - amp * A * math.sin(ph_), 0.04 + amp * 0.55 * max(0.0, math.cos(ph_))
+            kf(j[side]["ft"], "rotation_euler", f, (-(tx + kx), 0, 0))
+            drop.append(d.thigh * math.cos(tx) + d.shin * math.cos(tx + kx) + d.ankle + d.sole)
         swing = amp * 0.45 * math.sin(ph_)  # arm opposite its own-side leg: back when that leg is forward
         if side == "R":
             ra = (ra[0] + swing, ra[1], 0.0); rf = (rf[0] - 0.25 * amp, 0.0, 0.0)
         else:
             la = (la[0] + swing, la[1], 0.0); lf = (lf[0] - 0.25 * amp, 0.0, 0.0)
+    if drop:  # the lower foot stays on the ground: the hips follow the legs, at any speed (the classic walk keeps its fixed bob)
+        hip_z += max(drop) - d.hip_h
     return hip_z, ra, rf, la, lf
 
 
@@ -1004,9 +1458,11 @@ def animate_crowd(ms, frames, N, FPS, seed, split_turns=False):
         smiles = any(g[0] in ("laugh", "cheer") for g in m.gests)
         lifts = any(g[0] == "shrug" for g in m.gests)
         h = j["root"].scale.x
+        d = j["d"]
         for ob, _ in j["brows"]:
             ob.scale = (0, 0, 0)
-        j["mouth"].scale = (1, 1, 0.14)
+        if not j.get("bean"):
+            j["mouth"].scale = (1, 1, 0.14)
         closed = lambda f: f in blinks or f + 1 in blinks
         frozen = 0.0  # frames of idle clock held so far
         for f in frames:
@@ -1016,7 +1472,7 @@ def animate_crowd(ms, frames, N, FPS, seed, split_turns=False):
             t = fc / FPS
             g1 = math.sin(t * 2.1 + ph) * 0.6 + math.sin(t * 3.3 + 2 * ph) * 0.4
             g2 = math.sin(t * 1.6 + 0.7 + ph) * 0.6 + math.sin(t * 4.0 + ph) * 0.4
-            hip_z = HIP_H + 0.008 * math.sin(t * 1.7 + ph)
+            hip_z = d.hip_h + 0.008 * math.sin(t * 1.7 + ph)
             spine = [0.04 + 0.015 * math.sin(t * 0.9 + ph), 0.02 * math.sin(t * 0.7 + ph), 0.0]
             head = [-0.04 + 0.03 * g2, 0.06 * math.sin(t * 0.6 + ph) + sum(
                 y * blend_in(fc, a, a + n, 6) for a, n, y in turns if a - 1 <= fc <= a + n + 1), 0.08 * math.sin(t * 0.5 + 2 * ph)]
@@ -1075,6 +1531,10 @@ def animate_crowd(ms, frames, N, FPS, seed, split_turns=False):
             if lifts:
                 for side in ("R", "L"):
                     kf(j[side]["sh"], "location", f, j[side]["base"] + Vector((0, 0, lift)))
+            if j.get("bean"):  # extras: dot eyes that close, a mouth that smiles (held values cost no keys)
+                fkey(j, "blink", f, 1.0 if closed(f) else 0.0)
+                fkey(j, "msm", f, clamp(smile, -1, 1) if smiles else 0.0)
+                continue
             if smiles:
                 sm = clamp(smile, -1, 1)
                 kf(j["mouth"], "scale", f, (1.0 * (1 + 0.45 * sm), 1, 0.14 * (1 - 0.25 * sm) + 0.35 * sm))
@@ -1165,6 +1625,37 @@ def make_camera(name, start, end, p0, look, lens, p1, fstop, dof):
     return c
 
 
+CLAMPED = {}  # shot id -> messages: limits the framing ran into (camera held back by the set, lens widened); resolve reports them
+
+
+def is_figure(ob):
+    """a cast member, extra or set figure (their meshes never block a camera)"""
+    while ob is not None:
+        if ob.get("base_scale") is not None:
+            return True
+        ob = ob.parent
+    return False
+
+
+def first_hit(a, b, update=True):
+    """distance from a toward b to the first surface of the set or world (figures are see-through), None when the way is clear"""
+    d = b - a
+    if d.length < 1e-6:
+        return None
+    L, d = d.length, d.normalized()
+    if update:
+        bpy.context.view_layer.update()
+    dg, o = bpy.context.evaluated_depsgraph_get(), a.copy()
+    for _ in range(200):
+        ok, loc, _n, _i, ob, _m = bpy.context.scene.ray_cast(dg, o, d, distance=L - (o - a).length)
+        if not ok:
+            return None
+        if not is_figure(ob):
+            return (loc - a).length
+        o = loc + d * 0.02
+    return None
+
+
 def shot_geometry(sh, chars, layout, aspect, crowd=None):
     """-> (pos0, look, pos1, lens, fstop). Default framings per SPEC section 6."""
     typ = sh.get("type") or "two"
@@ -1173,13 +1664,14 @@ def shot_geometry(sh, chars, layout, aspect, crowd=None):
         typ = "two"
     lens0, f0 = SHOT_DEFAULTS[typ]
     lens, fstop = sh.get("lens") or lens0, sh.get("fstop") or f0
-    cl = list(chars.values()) or [dict(pos=Vector((0, 0, 0)), head=Vector((0, 0, 1.5)))]  # narrator-only scenes may have no cast
+    cl = list(chars.values()) or [dict(pos=Vector((0, 0, 0)), head=Vector((0, 0, 1.5)), d=CLASSIC)]  # narrator-only scenes may have no cast
     me_c = chars.get(sh.get("on")) or cl[0]
     li_c = chars.get(sh.get("listener"))
     if li_c is None:
         oth = [c for c in cl if c is not me_c]
         li_c = min(oth, key=lambda c: abs(c["pos"].x - me_c["pos"].x)) if oth else None
     me = me_c["head"]
+    kd = me_c["d"].kd  # the head's size relative to the classic one: close framings keep the same share of the frame
     # alone: a virtual listener in front (camera side), so cu frames the face, not the profile
     other = li_c["head"] if li_c else me + Vector((0.35, -1.2, 0))
     xs = [c["pos"].x for c in cl]
@@ -1190,20 +1682,83 @@ def shot_geometry(sh, chars, layout, aspect, crowd=None):
     def dist(base):  # keep wide groups (3 people) in frame
         return max(base, (span + 1.1) / (2 * hfov_t))
 
+    yo = Vector((0, sum(c["pos"].y for c in cl) / len(cl), 0)) if sh.get("set") and typ in ("wide", "two", "outro") else Vector((0, 0, 0))  # set_shot_geometry's depth shift
+
+    def held(at, aim, want, base):
+        """retreat distance for a camera at at(retreat) looking at aim: `want`, unless a wall of the set is in the way (then the nearest clear
+        distance, never under `base`); the lens widens to keep the group in frame. -> retreat"""
+        nonlocal lens
+        base = max(base, (2.4 * 1.1 + 1.1) / (2 * hfov_t))  # up to 3 people (spacing 1.2 m) keep their framing as it always was: only a bigger cast is held back
+        if want <= base + 1e-9:
+            return want
+        got = want
+        for dz in (0.0, 0.3 - aim.z):  # at the head's height, and low (hedges and walls that stand below the camera but fill the bottom of a wide frame)
+            a, b = aim + yo + Vector((0, 0, dz)), at(want) + yo + Vector((0, 0, dz))
+            h = first_hit(a, b)
+            if h is not None and h - 0.5 < (b - a).length:
+                q = a + (b - a).normalized() * max(0.0, h - 0.5)
+                got = min(got, max(base, -(q.y - yo.y)))
+        if got >= want:
+            return want
+        msg = f"{typ}: camera held at {got:.1f} m instead of {want:.1f} m (the set is behind it)"
+        if not sh.get("lens"):
+            lens = max(14.0, min(lens, sens * got / (span + 2.5)))  # 2.5: the camera sits off to the side of the group, so more width than dist() allows
+            msg += f", lens widened to {lens:.0f} mm to keep the cast in frame"
+        CLAMPED.setdefault(sh.get("id"), []).append(msg)
+        warn(f"shot {sh.get('id')}: {msg}")
+        return got
+
+    def x01(p, lk, pt):  # where a world point lands across a camera at p aimed at lk (0 = left edge, 1 = right edge) and its depth
+        fw = (lk - p).normalized()
+        rt = fw.cross(Vector((0, 0, 1))).normalized()
+        v = pt - p
+        dep = max(v.dot(fw), 1e-3)
+        return 0.5 + 0.5 * v.dot(rt) / dep / hfov_t, dep
+
     push, p1 = sh.get("push"), None
     if typ == "wide":
         p0, look, dpush = Vector((cx - 4.5, -7.5, 2.3)), Vector((cx + 0.4, 0.5, 1.2)), 2.0
-        p0.y = -max(7.5, dist(7.5))
+        p0.y = -held(lambda d: Vector((cx - 4.5, -d, 2.3)), look, dist(7.5), 7.5)
     elif typ in ("two", "outro"):
         d, hh = (4.6, 1.25) if typ == "two" else (5.5, 1.6)
-        p0, look = Vector((cx + 0.15, -dist(d), hh)), Vector((cx, 0.4, 1.12))
+        look = Vector((cx, 0.4, 1.12))
+        p0 = Vector((cx + 0.15, -held(lambda r_: Vector((cx + 0.15, -r_, hh)), look, dist(d), d), hh))
         dpush = 0.3 if typ == "two" else -2.2
     elif typ == "ots":
-        p0 = toward(other, me, -0.62) + Vector((0, -0.42, 0.05))
-        look, dpush = me + Vector((0, 0, -0.12)), 0.12
+        look, dpush = me + Vector((0, 0, -0.12 * kd)), 0.12
+        back = toward(other, me, -0.62 * (li_c or me_c)["d"].kd ** 2)  # behind the listener's bigger head: clear of it
+        ots_cam = lambda s_: back + Vector((0, -0.42 * kd * s_, 0.05))
+        if li_c is not None and li_c["d"].ots_edge:  # swing out to the side until the foreground head covers no more of the frame than the design allows
+            s_ = 1.0
+            while s_ < 3.0:
+                xl, dl = x01(ots_cam(s_), look, other)
+                xm, _ = x01(ots_cam(s_), look, me)
+                hw = 0.5 * li_c["d"].head_rx / (dl * hfov_t)
+                if (xl + hw if xl < xm else 1 - (xl - hw)) <= li_c["d"].ots_edge:
+                    break
+                s_ += 0.1
+        else:
+            s_ = 1.0
+        p0 = ots_cam(s_)
     elif typ in ("cu", "react"):
-        p0 = toward(me, other, 1.55) + Vector((0, -0.75, -0.12))
-        look, dpush = me + Vector((0, 0, -0.2)), 0.12
+        look, dpush = me + Vector((0, 0, -0.2 * kd)), 0.12
+        t_ = 1.55 * kd
+        cu_cam = lambda t: toward(me, other, t) + Vector((0, -0.75 * kd, -0.12 * kd))
+        R_, ph0 = math.hypot(t_, 0.75 * kd), math.atan2(t_, 0.75 * kd)
+        # only the subject's head: swing round to the front, keeping the distance, until no neighbour's head reaches into the frame
+        swing = lambda ph: (toward(me, other, R_ * math.sin(ph)) + Vector((0, -R_ * math.cos(ph), -0.12 * kd))) if ph < ph0 else cu_cam(t_)
+        ph = ph0
+        while ph > 0 and me_c["d"].cu_clear:
+            seen = False
+            for c in cl:
+                if c is not me_c:
+                    xc, dc = x01(swing(ph), look, c["head"])
+                    hw = 0.5 * c["d"].head_rx / (dc * hfov_t)
+                    seen = seen or (xc - hw < 1.04 and xc + hw > -0.04 and dc > 0.2)
+            if not seen:
+                break
+            ph = max(0.0, ph - 0.05)
+        p0 = swing(ph)
     elif typ == "crowd":  # 9 m back, 4.5 m up, on the centroid of the visible extras at the middle frame, lateral dolly
         mid = (sh["start"] + sh["end"]) // 2
         pts = [p for p in (m.pos(mid) for m in (crowd or {}).values()) if abs(p.x) < OFFSCREEN_X]
@@ -1269,8 +1824,8 @@ def set_shot_geometry(sh, chars, ct, cams, layout, aspect, crowd):
         if cid in chars:
             m, c = ct["ms"].get(cid), chars[cid]
             pos = Vector(m.pos(mid)) if m else c["pos"]
-            z = SIT_HIP if cast_pose(ct["poses"].get(cid, []), mid) == "sit" else HIP_H
-            fch[cid] = dict(c, pos=pos, head=pos + Vector((0, 0, (z + HEAD_Z) * c["look"]["height"])))
+            z = c["d"].sit_hip if cast_pose(ct["poses"].get(cid, []), mid) == "sit" else c["d"].hip_h
+            fch[cid] = dict(c, pos=pos, head=pos + Vector((0, 0, (z + c["d"].head_z) * c["look"]["height"])))
     want = sh.get("cam") or "establish"
     cam = cams.get(st, {}).get(want)
     if cam is None and (sh["type"] == "set" or not fch and sh["type"] not in ("crowd", "overhead", "landmark", "landmark_wide")):
@@ -1852,6 +2407,9 @@ def resolve_report(scene, scn, chars, ct, sets, shots, every=6):
     toward frame right), active gesture and pose."""
     R = scene["render"]
     meshes = {cid: [(o, hull_points(o)) for o in c["j"]["root"].children_recursive if o.type == "MESH"] for cid, c in chars.items()}
+    sph = [Vector((math.sin(a) * math.cos(b), math.sin(a) * math.sin(b), math.cos(a))) for a in (0.3, 0.7, 1.1, 1.57, 2.04, 2.44, 2.84) for b in [i * math.pi / 6 for i in range(12)]]
+    balls = {cid: next(((o, [Vector((v.x * o.dimensions.x / 2 / o.scale.x, v.y * o.dimensions.y / 2 / o.scale.y, v.z * o.dimensions.z / 2 / o.scale.z)) for v in sph])
+                        for o, _ in ms if o.name == cid + "_headball"), None) for cid, ms in meshes.items()}  # bean: points on the head ball itself (hats excluded)
     out = dict(version=1, fps=R.get("fps", 24), frames=R.get("frames", 1), width=R.get("width"), height=R.get("height"), shots=[])
     for sh in shots:
         cam, tgt = bpy.data.objects[sh["id"]], bpy.data.objects[sh["id"] + "_tgt"]
@@ -1868,13 +2426,21 @@ def resolve_report(scene, scn, chars, ct, sets, shots, every=6):
                 root = j["root"]
                 pos = root.matrix_world.translation
                 row = dict(set=min(sets, key=lambda st: abs(pos.x - st["origin"][0]))["id"], visible=root.matrix_world.to_scale().x > 1e-3,
-                           head_box=None, body_box=None, on_screen=0.0, facing_yaw_deg=None,
+                           head_box=None, body_box=None, on_screen=0.0, facing_yaw_deg=None, occluded=False,
                            gesture=next((g["gesture"] for g in sorted(scene.get("gestures", []), key=lambda g: -g["start"])
                                          if g.get("who") == cid and g["start"] <= f <= g["end"]), None),
                            pose=cast_pose(ct["poses"].get(cid, []), f))
+                row["present"] = row["set"] == sh.get("set", "street")  # false: standing in another set than the shot's (only `occluded` means geometry in the way)
                 if row["visible"]:
-                    hc, hr = j["head"].matrix_world.translation, HEAD_R * root.matrix_world.to_scale().x
-                    row["head_box"], _ = project_box(scn, cam, [hc + right * a * hr + up * b * hr for a in (-1, 1) for b in (-1, 1)])
+                    sc_, dd = root.matrix_world.to_scale().x, j["d"]
+                    hc, hx, hz = j["skull"].matrix_world.translation if "skull" in j else j["head"].matrix_world.translation, dd.head_rx * sc_, dd.head_rz * sc_
+                    hit = first_hit(cam.matrix_world.translation, hc, update=False) if row["present"] else None  # a wall or prop between the camera and the head
+                    if hit is not None and hit < (hc - cam.matrix_world.translation).length - hz:
+                        row["visible"], row["occluded"] = False, True
+                        cast_rows[cid] = row
+                        continue
+                    row["head_box"], _ = project_box(scn, cam, [balls[cid][0].matrix_world @ k for k in balls[cid][1]] if balls[cid] else
+                                                     [hc + right * a * hx + up * b * hz for a in (-1, 1) for b in (-1, 1)])
                     pts = [o.matrix_world @ k for o, hull in meshes[cid] for k in hull]
                     row["body_box"], row["on_screen"] = project_box(scn, cam, pts)
                     face = root.matrix_world.to_3x3() @ Vector((0, -1, 0))  # characters are built facing -Y
@@ -1883,7 +2449,7 @@ def resolve_report(scene, scn, chars, ct, sets, shots, every=6):
             rows.append(dict(frame=f, camera=dict(location=[round(v, 3) for v in cam.matrix_world.translation], aim=[round(v, 3) for v in tgt.matrix_world.translation],
                                                   lens=round(cam.data.lens, 2)), cast=cast_rows))
         out["shots"].append(dict(id=sh["id"], type=sh["type"], set=sh.get("set", "street"), on=sh.get("on"), start=sh["start"], end=sh["end"],
-                                 camera=rows[0]["camera"], samples=rows, **shot_report(scene, scn, sh, chars, ct, sets)))
+                                 camera=rows[0]["camera"], warnings=CLAMPED.get(sh["id"], []), samples=rows, **shot_report(scene, scn, sh, chars, ct, sets)))
     out["warnings"] = CAM_WARN
     return out
 
@@ -2023,6 +2589,7 @@ def run():
     FPS, N = R.get("fps", 24), R.get("frames", 1)
     seed = scene.get("seed", 0)
     random.seed(seed)
+    CHAR.update((scene.get("style") or {}).get("character") or {})
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scn = bpy.context.scene
@@ -2057,14 +2624,14 @@ def run():
         look = resolve_look(c["id"], c.get("look"))
         pos = Vector((c.get("x", 0.0), 0.0, 0.0))
         j = build_character(c["id"], look, pos, c.get("facing_deg", 0.0))
-        chars[c["id"]] = dict(j=j, look=look, pos=pos, facing=c.get("facing_deg", 0.0), acting=c.get("acting") or {},
-                              head=pos + Vector((0, 0, (HIP_H + HEAD_Z) * look["height"])))
+        chars[c["id"]] = dict(j=j, look=look, pos=pos, facing=c.get("facing_deg", 0.0), acting=c.get("acting") or {}, d=j["d"],
+                              head=pos + Vector((0, 0, (j["d"].hip_h + j["d"].head_z) * look["height"])))
 
     rest_bounds(chars)  # the cast's own measures at rest, before any animation (camera framing)
     built = []  # crowd extras: same builder as the cast, no lip-sync
     for c in ([] if mode == "lineup" else scene.get("crowd", [])):
         look = resolve_look(c["id"], c.get("look"))
-        built.append((c, build_character(c["id"], look, Vector((c["x"], c["y"], 0.0)), c.get("facing_deg", 0.0)), look))
+        built.append((c, build_character(c["id"], look, Vector((c["x"], c["y"], 0.0)), c.get("facing_deg", 0.0), extra=True), look))
     crowd = plan_crowd(built, scene.get("crowd_actions", []), chars)
 
     pick_engine(scn)

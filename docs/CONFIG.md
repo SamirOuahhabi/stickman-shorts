@@ -17,7 +17,7 @@ Defaults and ranges below come from `stickman_shorts/config.py` and `presets/*.j
 | `seed` | int | `3` | any int. Same episode + seed gives the same street layout and frames |
 | `world` | object | see below | |
 | `narrator` | object | none | off-screen narrator, see [narrator](#narrator) |
-| `cast` | object | required | 1 to 3 characters (0 to 3 with a `narrator`) |
+| `cast` | object | required | 1 to 6 characters (0 to 6 with a `narrator`) |
 | `lines` | list | required | non-empty |
 | `beats` | list | `[]` | gestures, faces, landmark scaling, crowd actions, time-of-day changes |
 | `cards` | list | `[]` | on-screen cards, see [cards](#cards) |
@@ -81,7 +81,7 @@ With a `narrator`, `lines[].who` may be `"narrator"` (a reserved id: not a cast 
 
 ## cast
 
-An object of `<id>: {...}`. The id (lowercase is safest: it appears in `set` paths and in `lines[].who`) is any key except `narrator` and `x01`-style ids. Order matters: characters stand left to right in the order listed. Without a `narrator` the cast has 1 to 3 characters; with one, 0 to 3.
+An object of `<id>: {...}`. The id (lowercase is safest: it appears in `set` paths and in `lines[].who`) is any key except `narrator` and `x01`-style ids. Order matters: characters stand left to right in the order listed. Without a `narrator` the cast has 1 to 6 characters; with one, 0 to 6. Default positions are 1.2 m apart, so six characters stand 6 m wide in either design. The `wide`, `two` and `outro` shots back off to keep the cast in frame, but never through the set: the engine ray-tests from the aim point toward the wanted camera position and stops 0.5 m short of the first wall or prop (people are see-through), never closer than the 3-person framing; the lens then widens to keep the group in frame (an explicit `lens` on the shot is kept). `resolve` lists such a clamp in the shot's `warnings`.
 
 | field | type | default | allowed |
 |---|---|---|---|
@@ -107,13 +107,15 @@ Resolved in this order: built-in defaults, then the preset's `look`, then `cast.
 | `bottom_color` | `#rrggbb` | `#2c3346` | |
 | `shoes` | `#rrggbb` | `#f1ede6` | |
 | `hat` | string | `none` | `none`, `cap`, `beanie`, `headband`, `beret` |
-| `hat_color` | `#rrggbb` | `#f1e9d6` | keep it light: dark hats vanish against the black head |
+| `hat_color` | `#rrggbb` | `#f1e9d6` | classic: keep it light, dark hats vanish against the black head. On `bean`, while it is still this default, the hat is drawn dark slate (`#3d4a5c`) on light skin (lightness above 0.45) and stays cream on dark skin, so it always contrasts with the head; set a colour to override |
 | `hair` | string | `none` | `none`, `bun`, `ponytail` |
 | `scarf` | `#rrggbb` or null | null | null = no scarf |
 | `glasses` | bool | `false` | |
 | `build` | number | `1.0` | 0.85 to 1.2 (body width) |
 | `height` | number | `1.0` | 0.9 to 1.1 |
-| `face_scale` | number | `1.45` | 1.0 to 1.8 (feature size; 1.45 reads on phones) |
+| `face_scale` | number | `1.45` | 1.0 to 1.8 (feature size; 1.45 reads on phones). On `bean` it scales the eyes, brows and mouth around their designed size (1.45 = as designed) |
+| `skin_color` | `#rrggbb` or null | not set | `bean` only: colour of the head and hands (unset = a light warm tone). Extras keep a muted version of their own: with `world.crowd.looks: mixed` the planner gives each extra one of six plain tones (`stickman caps --json`: `presets.looks.skin_tones`) from its own seeded stream. Like `hair_color` it is not in the defaults, so classic scene files do not change |
+| `hair_color` | `#rrggbb` or null | not set | `bean` only (the classic head is black, its hair too): colour of `bun`, `ponytail` and the hair cap; unset = dark brown. Not part of the defaults, so classic scene files are unchanged |
 
 ### voice
 
@@ -152,7 +154,7 @@ Each beat targets one line (`line`, 1-based) and does exactly one of `gesture`, 
 | `line` | int | required | 1 to the number of lines |
 | `span` | `[from, to]` | `[0, 1]` | fractions of that line's duration, `0 <= from < to <= 1` |
 | `gesture` | string | | `raise_arm`, `point`, `shrug`, `hand_on_heart`, `cross_arms`, `wave`, `laugh`, `nod`. Needs `who` |
-| `face` | object | | `{brow, eyes, smile}`, at least one. Needs `who` |
+| `face` | object | | `{brow, eyes, smile}` and, for the `bean` design, the keys below; at least one. Needs `who` |
 | `target` | string | | `landmark.left` or `landmark.right`. Needs `scale` |
 | `scale` | `[from, to]` | | two positive numbers. Scale is animated linearly across the span, then holds the end value. Before the first scale beat the landmark holds that beat's `from` |
 | `who` | string | | a cast id (required for `gesture` and `face`) |
@@ -162,6 +164,8 @@ Each beat targets one line (`line`, 1-based) and does exactly one of `gesture`, 
 | `world` | object | | `{"time": <time>}`, see [world beats](#world-beats) |
 
 `face` fields: `brow` -1 (angry) to 1 (worried), `eyes` 0.6 (squint) to 1.4 (wide), `smile` -1 to 1. Omitted fields default to `brow` 0, `eyes` 1, `smile` 0 for the span. Gestures blend in and out over 12 frames, faces over 8.
+
+Bean-only `face` keys (`l` / `r` are the character's own left and right; all optional, neutral default 0; ranges in `stickman caps --json` under `face`): `gaze_x`, `gaze_y` -1 to 1 (pupils: + is screen right / up), `brow_l`, `brow_r` -1 (lowered) to 1 (raised) per side, `tilt_l`, `tilt_r` -1 to 1 (+ lowers the inner end: angry; - raises it: sad), `lid` 0 to 1 and `lid_l`, `lid_r` 0 to 1 (upper lids, 1 = shut), `mouth_open` 0 to 1 (added to the lip sync, which follows the audio envelope), `mouth_round` 0 to 1 (an "O"), `mouth_smile` -1 to 1 (added to `smile`), `mouth_skew` -1 to 1 (one-sided), `shut`, `shut_l`, `shut_r` 0 to 1 (the eyes turn into one clean line: both, or one for a wink; a blink is the same shape), `happy` 0 to 1 (the shut-eye line curves from a relaxed sag (0) to a happy upward arc (1); the `laugh` gesture drives `shut` and `happy` to 1 on its own). The classic `brow`, `eyes` and `smile` also move the bean face (`brow` tilts and raises both brows, `eyes` > 1 widens, < 1 narrows the lids). On the classic design the bean keys are accepted and ignored: `stickman validate` warns, never errors, so one file can switch design.
 
 `raise_arm` and `wave` during the speaker's own close-up make `plan` print a warning (the hand may cross the face).
 
@@ -463,6 +467,8 @@ Optional. Every choice the engine makes by itself is a named parameter here; eac
 | `acting.talk_body` | number >= 0 | `1.0` | idle spine, head and hip movement while talking |
 | `acting.listen_nod` | number >= 0 | `1.0` | the listener's idle nods |
 | `acting.blink_interval` | `[min, max]` or null | `[2.4, 5.0]` | seconds between blinks; null = none |
+| `character.design` | string | `classic` | `classic` or `bean`: the body and face design of every cast member and extra (see [character designs](#character-designs)) |
+| `character.extras_mute` | number | `0.5` | `bean` only: how far the extras' colours are pulled toward grey (0 = unchanged, 1 = grey), so the cast stands out; extras also get simple dot eyes |
 | `audio.duck_threshold` | number | `0.03` | unused since the duck became a gain envelope; accepted for old episodes, 0 to 1 |
 | `audio.duck_ratio` | number | `8` | unused, see `duck_threshold`; 1 to 20 |
 | `audio.true_peak` | number | `-1.0` | loudness true-peak ceiling in dBTP, -9 to 0 |
@@ -476,6 +482,10 @@ Optional. Every choice the engine makes by itself is a named parameter here; eac
 | `captions.break_before` | list | conjunctions and prepositions (see SPEC 12.4) | words a caption chunk may break before on aligned lines |
 
 Gestures and face beats are explicit cues and are not affected by `acting`. Acting changes need a render; caption, card, thumbnail and audio keys need only `stickman mux` (or `thumb`).
+
+### Character designs
+
+`style.character.design` is part of the scene (`scene.json` carries `style.character` only when it is not `classic`) and of every segment's cache key. `classic` is the original thin figure with a black head and a small cream face. `bean` is a 1.68 m figure with a head about a third of its height, a capsule torso in the outfit colour, short limbs, light mitten hands and a large ink face with pupils, brows and a shaped mouth. Both designs take the same presets, looks, gestures, poses, seats and shots; the framing of close-ups and over-the-shoulder shots follows the head size. Switching the design needs stills and a render. Close-ups and over-the-shoulder shots are placed from the head size: an `ots` swings the camera out to the side until the foreground (listener's) head covers at most 30 % of the frame width (bean; classic 45 %, never reached), and a `cu` turns toward the front until no other cast member's head is in the frame.
 
 ```json
 "style": { "shots": { "two_every": 0, "preroll": 0 }, "acting": { "talk_arms": 0, "listen_nod": 0 }, "captions": { "title_case": "as-is" } }
@@ -562,7 +572,7 @@ A file with an `engine` block is **schema 2**: written by a program, checked aga
 | `assets` | `{asset id: version}`; an id the library lacks or a version that differs is an error naming both versions; unpinned library assets the file uses are `validate` warnings |
 | `output.profiles` | `final`, `draft`, `animatic`, `still`, each `{width, height, fps, samples, dof}`. Defaults: `final` format size and `render.samples`, dof on; `draft` half size, 8 samples, no dof; `animatic` half size, 4 samples, no dof; `still` as `final`. Sizes are even and keep the format's aspect; `final`/`draft` `fps` must equal `fps`. `render --draft` uses `draft` |
 
-Related commands: `stickman caps [--json]` (everything the file may contain), `stickman still <dir> --at CUE [--profile P] [--out PNG]`, `stickman animatic <dir> [--ids] [--out MP4]`, `stickman resolve <dir>` (writes `build/resolved.json`: camera and head/body boxes per shot, SPEC 11.5) and `build/render_manifest.json` (written by `render` and `mux`: engine commit, tool versions, GPU, asset versions, input hashes).
+Related commands: `stickman caps [--json]` (everything the file may contain), `stickman still <dir> --at CUE [--profile P] [--out PNG]`, `stickman animatic <dir> [--ids] [--out MP4]`, `stickman resolve <dir>` (writes `build/resolved.json`: camera, `warnings` and head/body boxes per shot, SPEC 11.5) and `build/render_manifest.json` (written by `render` and `mux`: engine commit, tool versions, GPU, asset versions, input hashes).
 
 ## segments
 

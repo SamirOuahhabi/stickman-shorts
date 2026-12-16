@@ -58,7 +58,10 @@ def build():
         shot_rules={k: dict(type=_type(v), default=v, **({"min": camera.SHOT_RULE_RANGES[k][0], "max": camera.SHOT_RULE_RANGES[k][1]} if k in camera.SHOT_RULE_RANGES else {}))
                     for k, v in C.DEFAULTS["shot_rules"].items()},
         blocking=dict(kinds=list(C.BLOCK_KINDS), fields=list(C.BLOCK_KEYS), poses=list(C.POSES)),
-        gestures=list(C.GESTURES), face={k: dict(min=lo, max=hi) for k, (lo, hi) in C.FACE_RANGES.items()},
+        gestures=list(C.GESTURES),
+        face={**{k: dict(min=lo, max=hi, designs=list(C.CHARACTER_DESIGNS)) for k, (lo, hi) in C.FACE_RANGES.items()},
+              **{k: dict(min=lo, max=hi, designs=["bean"]) for k, (lo, hi) in C.BEAN_FACE_RANGES.items()}},
+        character=dict(designs=list(C.CHARACTER_DESIGNS), max_cast=C.MAX_CAST),
         crowd=dict(actions=list(C.CROWD_ACTIONS), spreads=list(C.CROWD_SPREADS)),
         cards=dict(styles=list(C.CARD_STYLES), positions=list(C.CARD_POSITIONS), fields=list(C.KEYS["card"])),
         captions=dict(styles=list(styles["captions"]), line_fields=["display", "alignment", "emphasis"], subtitles=["srt", "vtt"],
@@ -74,7 +77,7 @@ def build():
                    landmark_kinds=dict(C.KIND_COLORS)),
         style=style_params(), graphics=graphics.caps(),
         presets=dict(characters={k: dict(label=v["label"], look=v["look"]) for k, v in chars.items()},
-                     looks=dict(defaults=C.DEFAULT_LOOK, enums={k: list(v) for k, v in C.LOOK_ENUMS.items()}, colors=list(C.LOOK_COLORS),
+                     looks=dict(defaults=C.DEFAULT_LOOK, enums={k: list(v) for k, v in C.LOOK_ENUMS.items()}, colors=list(C.LOOK_COLORS), optional=list(C.OPTIONAL_LOOK), skin_tones=list(C.SKIN_TONES),
                                 ranges={k: dict(min=lo, max=hi) for k, (lo, hi) in C.LOOK_RANGES.items()})),
         assets=[asset_entry(i) for i in sorted(library.scan()[0].values(), key=lambda i: (i["kind"], i["id"]))],
     )

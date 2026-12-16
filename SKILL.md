@@ -69,6 +69,7 @@ Fields and rules: `docs/CONFIG.md` (Camera), `stickman caps --json` (`camera`, `
 |---|---|
 | time of day | `stickman set <ep> world.time=golden`, stills, render, mux |
 | a look (hat, glasses, colours) | `stickman set <ep> cast.<id>.look.hat=beanie`, stills, render, mux |
+| character design | `stickman set <ep> style.character.design=bean` (`classic` is the default; the choice applies to the whole cast and the extras, and switching needs stills, render, mux). `style.character.extras_mute` (bean) sets how grey the extras are. On `bean` a `face` beat also takes `gaze_x`, `gaze_y` (-1 to 1), `brow_l`, `brow_r`, `tilt_l`, `tilt_r`, `lid`, `lid_l`, `lid_r`, `mouth_open`, `mouth_round`, `mouth_smile`, `mouth_skew`, `shut`, `shut_l`, `shut_r`, `happy` (closed eyes: wink, happy arcs) next to `brow`, `eyes`, `smile`; the classic design ignores them (`validate` warns). The look fields `hair_color` and `skin_color` colour bean hair, head and hands. `stickman resolve` lists camera clamps in `warnings` and marks `occluded` cast. Up to 6 cast members. Ranges: `stickman caps --json` |
 | format | `stickman set <ep> format=horizontal`, stills (framing changes: check them), render, mux |
 | line text | `stickman set <ep> 'line:3.text="..."'`, `stickman lines <ep> --changed`, re-voice only that line (needs the user's OK for credits), then stills, render, mux |
 | card text or timing | edit `cards[N]`, mux only |

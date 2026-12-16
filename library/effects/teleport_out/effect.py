@@ -27,6 +27,7 @@ def marker(ctx, root, name, builder, color):
 def apply(ctx, target, start, end, params):
     root = root_of(target)
     b = base_scale(root)
+    top = float(root.get("char_top") or 1.95)  # the figure's height at scale 1 (set by the engine for the bean design)
     col, bright = params["color"], ctx.shade(params["color"], 0.75)
     ring = marker(ctx, root, "out_ring", ctx.torus(0.5, 0.03, 40, 8, axis="Z"), col)
     beam = marker(ctx, root, "out_column", ctx.cylinder(0.55, 2.0, 32), bright)
@@ -39,7 +40,7 @@ def apply(ctx, target, start, end, params):
     for f in range(start - 1, end + 2):
         t = (f - start) / n
         s_ring = b if 0 <= t <= 0.45 else 0.0
-        ctx.kf(ring, "location", f, (0, 0, (1.95 - 1.95 * min(t / 0.45, 1.0)) * b))
+        ctx.kf(ring, "location", f, (0, 0, (top - top * min(t / 0.45, 1.0)) * b))
         ctx.kf(ring, "scale", f, (s_ring,) * 3)
         if t < 0.45 or t > 1.0:
             k = z = 0.0

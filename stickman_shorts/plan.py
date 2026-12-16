@@ -4,7 +4,7 @@ import math
 import random
 
 from . import camera, captions, library, segments as segmentmod, shots as shotmod
-from .config import STYLE_DEFAULTS, CliError, blocking_track, preset_file, q, resolve_look, segment_ranges, uses_sets
+from .config import SKIN_TONES, STYLE_DEFAULTS, CliError, blocking_track, preset_file, q, resolve_look, segment_ranges, uses_sets
 
 # footprint of each landmark kind in its own frame: w across the facade, d deep, h tall (metres, scale 1)
 LANDMARK_BOX = {"hospital": (12, 8, 10), "civic": (14, 9, 10.7), "tower": (9, 9, 30), "school": (14, 8, 7), "shop": (10, 6, 4),
@@ -98,6 +98,8 @@ def place_crowd(cfg, cast, warns):
     taken = {c["look"]["top_color"].lower() for c in cfg["cast"]}  # extras are background: never reuse a cast member's look
     colors = [c for c in colors if c.lower() not in taken] or colors
     cast_presets = {c["preset"] for c in cfg["cast"]}
+    skin_rng = random.Random(f"{cr['seed']}:skins")  # its own stream: the extras' presets and colours are the same in either design
+    bean = cfg["style"]["character"]["design"] == "bean"
     pool = ([p for p in chars if p not in cast_presets] or list(chars)) if cr["looks"] == "mixed" else [cr["looks"]] if isinstance(cr["looks"], str) else cr["looks"]
     out, prev = [], None
     for i, (x, y) in enumerate(pts):
@@ -107,6 +109,8 @@ def place_crowd(cfg, cast, warns):
             over = dict(build=round(look_rng.uniform(0.9, 1.1), 2), height=round(look_rng.uniform(0.92, 1.06), 2))
             if mixed:
                 over.update(top_color=look_rng.choice(colors), bottom_color=look_rng.choice(colors), accent=None)
+                if bean:
+                    over["skin_color"] = skin_rng.choice(SKIN_TONES)
             key = (pid, over.get("top_color"), over.get("bottom_color"))
             if not mixed or key != prev:
                 break
@@ -374,6 +378,8 @@ def build_scene(cfg, tl, draft=False, warns=None):
         scene["style"] = dict(acting=acting)
     if (cam := camera.scene_style(cfg, shots)):  # only what the file uses: scenes without camera fields stay byte-identical
         scene.setdefault("style", {}).update(cam)
+    if cfg["style"]["character"]["design"] != "classic":  # same rule: the classic design adds nothing to scene.json
+        scene.setdefault("style", {})["character"] = dict(cfg["style"]["character"])
     if v2:
         scene.update(crowd=crowd, crowd_actions=cacts, world_keys=build_world_keys(cfg, lines))
         if cfg["narrator"]:

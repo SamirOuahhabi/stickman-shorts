@@ -24,7 +24,7 @@ class NarratorTests(unittest.TestCase):
         self.assertEqual(errs(ok), [])
         no_nar = episode(cast={})
         self.assertTrue(any(x.startswith("cast:") for x in errs(no_nar)))
-        self.assertTrue(any(x.startswith("cast:") for x in errs(narrated(cast={f"c{i}": {} for i in range(4)}))))
+        self.assertTrue(any(x.startswith("cast:") for x in errs(narrated(cast={f"c{i}": {} for i in range(7)}))))
 
     def test_narrator_line_needs_narrator(self):
         raw = episode()
