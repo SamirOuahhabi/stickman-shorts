@@ -32,7 +32,7 @@ Fields and options: `docs/CONFIG.md`. Parameters that change how the engine beha
 
 1. Show the user the lines to voice (speaker, text, direction tags as written) and the credit estimate: call `creative_generate_speech` with `estimate_only: true` for one line to get the rate, then scale by characters (`stickman lines <episode> --json` gives counts). Get one OK for all lines.
 2. `creative_create_flow` once (name = title); pass its `flow_id` to every call.
-3. For each line from `stickman lines <episode> --changed --json`: `creative_generate_speech` with the line's exact text (tags included), the speaker's `voice_id`, `model_id` `eleven_v4`. Leave `generations_count` at its default. Fire all calls in one message. **Never repeat a call to retry**: it charges again.
+3. For each line from `stickman lines <episode> --changed --json`: `creative_generate_speech` with the line's exact text (tags included), the speaker's `voice_id`, `model_id` `eleven_v4`. Pass `generations_count` explicitly (1 unless told otherwise; the tool defaults to 2 and charges for each). Fire all calls in one message. **Never repeat a call to retry**: it charges again.
 4. `creative_get_generations` (at most 4 ids per call) returns `full_res_url`s; use the first take of each line unless the user picked another.
 5. `stickman fetch <episode> 1=<url> 2=<url> ...` copies or downloads each clip and records a hash, so later text edits mark only the changed lines stale.
 

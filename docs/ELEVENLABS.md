@@ -21,7 +21,7 @@ Example voices (ids as returned by the tool):
 ## Generating
 
 1. `creative_create_flow` once per episode; pass its `flow_id` to every speech call so all takes sit together on the user's canvas.
-2. One `creative_generate_speech` per line, all in one message: `prompt` = the line text with its `[direction]` tags, `voice_id`, `model_id: "eleven_v4"` (supports inline direction tags), `flow_id`. Leave `generations_count` at its default (2 takes). Use the first take unless the user picks another.
+2. One `creative_generate_speech` per line, all in one message: `prompt` = the line text with its `[direction]` tags, `voice_id`, `model_id: "eleven_v4"` (supports inline direction tags), `flow_id`. Always pass `generations_count` explicitly: the tool defaults to 2 and charges for every take. Use 1 unless the user or the calling workflow asks for more.
 3. The call returns at once; the speech view tracks progress. Don't poll `creative_get_flow_run_status`.
 4. `creative_get_generations` with up to 4 generation ids per call returns `full_res_url` (MP3). Use the URL without the `response-content-disposition` part if the full one fails to download.
 5. `stickman fetch <episode> 1=<url> 2=<url> …`.
@@ -30,7 +30,7 @@ Example voices (ids as returned by the tool):
 
 ## Cost
 
-Measured: about 0.5 credits per character per take with `eleven_v4`, so ~1 credit per character with the default 2 takes. A 60 s dialogue (~900 characters) costs about 900–1,100 credits. Get the current rate with `estimate_only: true` on one line before asking the user to approve.
+Measured: about 0.5 credits per character per take with `eleven_v4`, so a 60 s dialogue (~900 characters) costs about 450–550 credits with 1 take per line, twice that with the tool's default of 2. Get the current rate with `estimate_only: true` on one line before asking the user to approve.
 
 ## Direction tags the model accepts
 

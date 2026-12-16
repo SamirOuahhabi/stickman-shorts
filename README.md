@@ -161,7 +161,7 @@ Per-line voice clips give exact timing and let a script edit re-voice only the l
 
 ## Costs
 
-ElevenLabs voices cost about 1 credit per character with the default 2 takes per line; a 60 s dialogue (~900 characters) is roughly 900 to 1,100 credits. Claude shows an estimate and asks before spending anything. Everything else (Blender, ffmpeg) runs locally and is free.
+ElevenLabs voices cost about 0.5 credits per character per take; a 60 s dialogue (~900 characters) is roughly 450 to 550 credits with one take per line. Claude shows an estimate and asks before spending anything. Everything else (Blender, ffmpeg) runs locally and is free.
 
 ## Development
 
