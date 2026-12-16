@@ -134,6 +134,9 @@ A non-empty list. Lines are 1-numbered when you refer to them (`beats[].line`, c
 | `gap_after` | number | `audio.gap` | seconds of silence after this line, >= 0 |
 | `pause_after` | number | `audio.gap` | same as `gap_after` (schema 2 name); not both |
 | `display` | string | `text` | caption text when it should differ from what is spoken (`"2026"` for "twenty twenty six"); needs words |
+| `gain` | number | none | dB applied to this line's clip in `dialogue.wav`, -60 to 24 |
+| `alignment` | list | none | `[{"w": "Hello", "s": 0.4, "e": 0.78}, ...]`: words with start and end in seconds, relative to the line's audio file (before `prep` trims its leading silence). Starts in order, `e >= s`, words may not overlap by more than 0.05 s, none may end more than 0.1 s past the clip. Enables `line:N@word:K` cues and word-timed captions, see [word timing](#word-timing-and-captions) |
+| `emphasis` | list | none | words of the caption text (`display`, else `text`) to set in `style.captions.emphasis_color` / `emphasis_scale`; words not in the line are errors |
 | `id` | string | `L01`, `L02`... | unique name `[A-Za-z0-9][A-Za-z0-9_-]{0,31}`; shown by `stickman animatic --ids` |
 | `audio` | string | `audio/NN.<ext>` (NN = 2-digit line number) | path relative to the episode folder; no `..`, not absolute |
 | `focus` | string | none | narrator lines only. What the camera opens on: `town` (overhead), `crowd`, `landmark.left`, `landmark.right`, `set:<set id>[.<cam>]` (v3), or a cast id (close-up if that character has a gesture or face beat on the line or is the only cast member, else a two-shot). Unset: the planner rotates through overhead, wide, crowd (if any) and two-shot, with a crowd or world beat on the line steering it |
@@ -253,6 +256,8 @@ Rules:
 | `"line:3"` | `style.shots.preroll` (default 0.12 s) before line 3 starts |
 | `"line:3+40%"` | 40 % into line 3 |
 | `"line:3+1.5s"` | 1.5 s after line 3 starts |
+| `"line:3@word:5"` | the start of the 5th word of line 3's `alignment` (words count from 1); an error when line 3 has no alignment |
+| `"line:3@word:5+0.2s"` | 0.2 s after that word starts |
 | `12.5` | 12.5 seconds from the start (a plain number) |
 
 Anything else is rejected. Line numbers are 1-based. Explicit shots are sorted by time and each runs until the next one starts. An establishing `wide` shot is added at 0 unless one of your shots lands on frame 0 (`style.shots.explicit_opener`: false starts your first shot at 0 instead). Two cues on the same frame, or a cue past the end of the video, is an error.
@@ -293,6 +298,7 @@ Used only with `shots: "auto"`.
 | `style` | string | `pop` | `pop`, `clean`, `karaoke` |
 | `max_words` | int | `4` | >= 1, words per chunk |
 | `max_chars` | int | `20` | >= 1, characters per chunk |
+| `word_highlight` | bool | `false` | move a highlight from word to word at each aligned onset (lines with an `alignment`), see [Word timing and captions](#word-timing-and-captions) |
 | `uppercase` | bool | `true` | |
 | `title` | bool | `true` | opening title card, first `style.captions.title_dur` seconds (default 3.2) |
 | `colors` | object | first three cast members: `#ffffff`, `#ffe27a`, `#9fe8ff`; `narrator` `#ffffff` | `{cast id: #rrggbb}`; ids must be in `cast`, or be `narrator` when a `narrator` is set |
@@ -303,7 +309,21 @@ Used only with `shots: "auto"`.
 | `clean` | smaller chunks, no pop, soft shadow, size 64 |
 | `karaoke` | three-chunk pages, the current chunk highlighted, size 64 |
 
-Chunk timing is proportional to characters, so it can drift a few hundred ms on 4-word chunks.
+Chunk timing is proportional to characters, so it can drift a few hundred ms on 4-word chunks, unless the line has an `alignment`.
+
+### Word timing and captions
+
+With `lines[].alignment` (see [lines](#lines)) a line's chunks start when their first word is spoken (within one frame) and end where the next chunk starts; the last chunk ends with the line's audio. Chunks still obey `max_words` / `max_chars` and end after `, . ! ? …`; when a chunk is full, the break moves back before the last word of `style.captions.break_before` (conjunctions and prepositions, listed in the table below) if the rest still fits. Lines without an alignment are chunked and timed as before.
+
+`display` text with other words than the spoken text: if it has as many words as the alignment, each display word takes the time of the aligned word at the same position; otherwise the span from the first aligned start to the last aligned end is divided over the display words in proportion to their length in characters (so `"2026"` for "twenty twenty six" shows from the start of "twenty" to the end of "six").
+
+Without `captions.word_highlight` the inner words of a chunk appear together at the chunk start. With `"captions": {"word_highlight": true}` (default false, the output is then unchanged) the chunk stays on screen and a highlight in `style.captions.highlight_color` (`#ffd84a`) moves to each word at its aligned onset (within one frame); it needs an alignment, works with `display` text (proportional onsets as above) and keeps `emphasis` words in their own colour.
+
+`lines[].emphasis` highlights words of the line; the colour and size come from `style.captions.emphasis_color` (`#ffd84a`) and `emphasis_scale` (percent of the size, `100` = colour only).
+
+In `.vtt`, `&`, `<` and `>` in cue text are escaped (`&amp;` `&lt;` `&gt;`); `.srt` text is written as is.
+
+`stickman captions <ep> [--srt [FILE]] [--vtt [FILE]]` writes `.srt` / `.vtt` files (default `out/<slug>.srt`, `out/<slug>.vtt`, both when no flag) with one cue per caption chunk, the same times as `captions.ass`, in natural case.
 
 ## audio
 
@@ -314,12 +334,52 @@ Chunk timing is proportional to characters, so it can drift a few hundred ms on 
 | `tail` | number | `1.2` | seconds after the last line, >= 0 |
 | `ambience` | string | `park` | `park` (noise and bird chirps), `street` (low rumble), `none` |
 | `ambience_db` | number | `-34` | level of the ambience bed |
-| `music` | string or null | `null` | audio file path, absolute or relative to the episode folder; checked at `mux` |
-| `music_db` | number | `-20` | |
-| `duck` | bool | `true` | duck music under dialogue |
+| `music` | string, list or null | `null` | a file path (absolute or relative to the episode folder, checked at `mux`) for music under the whole video, or a list of [music cues](#music-cues) |
+| `music_db` | number | `-20` | level of the single-file music; default `gain` of a music cue |
+| `duck` | bool | `true` | duck music under dialogue (single file and cues alike: a gain envelope, `style.audio.duck_depth` dB with a 20 ms attack and 300 ms release by default; the default depth `style.audio.duck_depth`, false = 0) |
 | `lufs` | number | `-14` | loudness target (true peak: `style.audio.true_peak`, default -1 dB) |
+| `sfx` | list | `[]` | [sound effect cues](#sfx-cues) |
+| `beds` | list | `[]` | [ambience and room-tone beds](#beds) |
 
-Audio-only changes need just `stickman mux`, and so do caption, grade and [card](#cards) changes.
+Audio-only changes need just `stickman mux`, and so do caption, grade and [card](#cards) changes. `mux` also writes `build/audio_report.json` (see below).
+
+All sound files in cues are paths relative to the episode folder (no `..`, not absolute) and must exist: a missing file is a validation error with its path. Cue times (`at`, `until`) are [cues](#cue-syntax): seconds, `line:N...`, `line:N@word:K`. Using any of the three lists switches the mix to the cue graph; without them the mix is the single-file one, unchanged.
+
+### Music cues
+
+`audio.music` as a list of objects:
+
+| field | type | default | notes |
+|---|---|---|---|
+| `file` | string | required | |
+| `at` | cue | required | where the music starts |
+| `until` | cue | end of the video | must be later than `at` |
+| `offset` | number | `0` | seconds into the file where the music starts, >= 0 |
+| `fade_in`, `fade_out` | number | `0` | seconds, >= 0; together not longer than the cue. Overlapping cues with opposite fades make a crossfade |
+| `loop` | bool | `false` | repeat from `offset` to the end of the file until `until`; without it the cue ends with the file |
+| `gain` | number | `audio.music_db` | dB, -120 to 24 |
+| `duck` | number | `style.audio.duck_depth` (10) if `audio.duck` else 0 | dB the music drops under every dialogue line; 0 = none; 0 to 60 |
+
+### SFX cues
+
+`audio.sfx`: `file`, `at` (required), `gain` (dB, default 0), `pan` (-1 left to 1 right, default 0; equal power, 0 dB at the centre), `offset` (seconds into the file, default 0). The audible onset lands on the cue frame: leading silence below `style.audio.onset_threshold` (default -50 dB, `null` = keep) is trimmed.
+
+### Beds
+
+`audio.beds`: `file` or `ambience` (`park` or `street`: the built-in beds; exactly one), `at` (default 0) and `until` (default end), or `segment` (a declared segment id; not with `at`/`until`), `gain` (dB, default `audio.ambience_db`), `fade_in`, `fade_out`. A file bed loops to its length. The top-level `audio.ambience` is still a bed over the whole video: set it to `none` to use `beds` alone.
+
+### Audio report
+
+`build/audio_report.json`, written by `mux`, measurements only: `mix.integrated_lufs`, `mix.true_peak_dbtp` and `mix.longest_digital_silence` (`{start_s, end_s, seconds}` or null; the longest stretch of at least 10 ms below 0.00002 of full scale, about -94 dBFS) of the final mix; `cues` (`kind`, `source` such as `audio.sfx[0]`, `file`, `start_s`, `end_s`, `start_frame`, `end_frame`); `lines` (`index`, `id`, `who`, `start_s`, `end_s`, `dialogue_db`, `others_db`, `masking_db` = dialogue minus everything else, in dB over the line).
+
+```json
+"audio": {
+  "ambience": "none", "lufs": -16,
+  "music": [{ "file": "sound/theme.wav", "at": 0, "loop": true, "fade_in": 1, "fade_out": 2, "gain": -18, "duck": 10 }],
+  "sfx": [{ "file": "sound/door.wav", "at": "line:3@word:2", "pan": -0.4, "gain": -6 }],
+  "beds": [{ "ambience": "street", "at": 0, "gain": -30, "fade_in": 0.5 }]
+}
+```
 
 ## grade
 
@@ -363,9 +423,17 @@ Optional. Every choice the engine makes by itself is a named parameter here; eac
 | `acting.talk_body` | number >= 0 | `1.0` | idle spine, head and hip movement while talking |
 | `acting.listen_nod` | number >= 0 | `1.0` | the listener's idle nods |
 | `acting.blink_interval` | `[min, max]` or null | `[2.4, 5.0]` | seconds between blinks; null = none |
-| `audio.duck_threshold` | number | `0.03` | music ducking sidechain threshold, 0 to 1 |
-| `audio.duck_ratio` | number | `8` | music ducking ratio, 1 to 20 |
+| `audio.duck_threshold` | number | `0.03` | unused since the duck became a gain envelope; accepted for old episodes, 0 to 1 |
+| `audio.duck_ratio` | number | `8` | unused, see `duck_threshold`; 1 to 20 |
 | `audio.true_peak` | number | `-1.0` | loudness true-peak ceiling in dBTP, -9 to 0 |
+| `audio.duck_depth` | number | `10` | dB a music cue without its own `duck` drops under dialogue, 0 to 60 |
+| `audio.duck_attack` | number | `0.02` | seconds the cue ducking takes to reach full depth (ends at the line start), 0 to 2 |
+| `audio.duck_release` | number | `0.3` | seconds it takes to come back after the line, 0 to 5 |
+| `audio.onset_threshold` | number or null | `-50` | dB below which the start of an sfx file counts as silence and is trimmed, -90 to -10; null = no trim |
+| `captions.emphasis_color` | `#rrggbb` | `#ffd84a` | colour of `lines[].emphasis` words |
+| `captions.emphasis_scale` | number | `100` | size of emphasis words in percent, 50 to 200 |
+| `captions.highlight_color` | `#rrggbb` | `#ffd84a` | colour of the current word with `captions.word_highlight` |
+| `captions.break_before` | list | conjunctions and prepositions (see SPEC 12.4) | words a caption chunk may break before on aligned lines |
 
 Gestures and face beats are explicit cues and are not affected by `acting`. Acting changes need a render; caption, card, thumbnail and audio keys need only `stickman mux` (or `thumb`).
 
@@ -577,5 +645,29 @@ No `wide` is listed at frame 0, so an establishing wide is inserted. Check the r
     { "at": "line:4+10%", "style": "counter", "from": 0, "to": 12, "suffix": " stalls", "dur": 3.0 }
   ],
   "captions": { "colors": { "mayor": "#ffe27a", "nurse": "#9fe8ff", "narrator": "#ffffff" } }
+}
+```
+
+### Music cues, sound effects, beds and word timing
+
+Two lines, the first with a word alignment. A looping music cue ducked under both lines, a door sound on the third word of line 1, a street bed for the whole video, and a caption emphasis. Sound files live in the episode folder.
+
+```json
+{
+  "title": "Door",
+  "cast": { "ann": { "preset": "teal-hoodie" }, "bob": { "preset": "olive-bomber-cap" } },
+  "lines": [
+    { "who": "ann", "text": "Did you hear that, Bob?", "gain": -2, "emphasis": ["hear"],
+      "alignment": [ { "w": "Did", "s": 0.10, "e": 0.25 }, { "w": "you", "s": 0.27, "e": 0.40 }, { "w": "hear", "s": 0.42, "e": 0.70 },
+                     { "w": "that,", "s": 0.72, "e": 0.98 }, { "w": "Bob?", "s": 1.10, "e": 1.45 } ] },
+    { "who": "bob", "text": "Only the wind.", "pause_after": 0.8 }
+  ],
+  "shots": [ { "at": 0, "type": "wide" }, { "at": "line:1@word:3", "type": "cu", "on": "ann" } ],
+  "audio": {
+    "ambience": "none", "lufs": -16,
+    "music": [ { "file": "sound/theme.wav", "at": 0, "loop": true, "fade_in": 1, "fade_out": 2, "gain": -18, "duck": 10 } ],
+    "sfx": [ { "file": "sound/door.wav", "at": "line:1@word:3+0.1s", "pan": -0.4, "gain": -6 } ],
+    "beds": [ { "ambience": "street", "gain": -30 } ]
+  }
 }
 ```

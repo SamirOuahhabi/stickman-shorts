@@ -96,9 +96,12 @@ def build(cfg, scene, stage, frames="all"):
             files[str(ap.relative_to(cfg["root"])) if ap.is_relative_to(cfg["root"]) else str(ap)] = sha256(ap)
     a, paths = cfg["audio"], cfg["paths"]
     music = None
-    if a["music"]:
+    if isinstance(a["music"], str) and a["music"]:
         mp = cfg["root"] / a["music"]
         music = dict(file=a["music"], sha256=sha256(mp) if mp.exists() else None)
+    sound = lambda cues: [dict(file=c["file"], sha256=sha256(cfg["root"] / c["file"]) if (cfg["root"] / c["file"]).is_file() else None) for c in cues if c.get("file")]
+    if isinstance(a["music"], list):  # SPEC 12.1: the cue form lists every sound file with its hash, like sfx and beds
+        music = sound(a["music"])
     fam, font = font_file(cfg["style"]["captions"]["font"])
     quality = scene["render"].get("quality")
     ids = asset_ids(cfg)
@@ -111,7 +114,7 @@ def build(cfg, scene, stage, frames="all"):
         gpu=first_line(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"]),
         assets=[dict(id=i, version=idx[i]["meta"]["version"] if i in idx else None) for i in ids],
         library_sha256={i: dir_sha256(idx[i]["dir"]) for i in ids if i in idx},
-        inputs=dict(audio=files, music=music, ambience=dict(preset=a["ambience"], file=None),
+        inputs=dict(audio=files, music=music, sfx=sound(a["sfx"]), beds=sound(a["beds"]), ambience=dict(preset=a["ambience"], file=None),
                     fonts=[dict(family=cfg["style"]["captions"]["font"], resolved=fam, file=font, sha256=sha256(font) if font else None)]),
         episode_sha256=opt(paths["episode"]), timeline_sha256=opt(paths["timeline"]),
         presets_sha256=tree_sha256(sorted(PRESETS.glob("*.json")), PRESETS),

@@ -1,11 +1,12 @@
 """Unit A1: the optional top-level `style` block (validation, defaults, and each parameter's effect on the plan/captions/mux strings)."""
 import copy
+import array
 import json
 import tempfile
 import unittest
 from pathlib import Path
 
-from helpers import episode, narrated, synth_timeline, write_episode
+from helpers import episode, make_tone, narrated, synth_timeline, write_episode
 from stickman_shorts import audio, captions, config, media, plan, shots as shotmod
 from stickman_shorts.config import STYLE_DEFAULTS, CliError
 
@@ -464,27 +465,40 @@ class ActingSceneTests(unittest.TestCase):
 class AudioStyleTests(unittest.TestCase):
     def chains(self, style=None, **aud):
         with tempfile.TemporaryDirectory() as d:
-            music = Path(d) / "m.mp3"
-            music.write_bytes(b"x")
+            music = Path(d) / "m.wav"
+            make_tone(music, 1)
             raw = episode(audio=dict(ambience="none", music=str(music), **aud))
             if style is not None:
                 raw["style"] = style
             cfg = config.resolve(write_episode(Path(d) / "ep", raw))
-            return "\n".join(audio.mix_args(cfg, 10.0, 0)[1])
+            cfg["paths"]["build"].mkdir()  # the duck envelope follows the lines of the timeline
+            cfg["paths"]["timeline"].write_text(json.dumps(dict(fps=24, frames=240, lines=[dict(start=14, end=100)])))
+            out = "\n".join(audio.mix_args(cfg, 10.0, 0)[1])
+            env = cfg["paths"]["build"] / "duck_music.wav"
+            if env.is_file():  # float samples after the "data" chunk header
+                b = env.read_bytes()
+                self.env_min = min(array.array("f", b[b.index(b"data") + 8:]))
+            return out
+
+    def test_duck_depth_reaches_the_single_file_envelope(self):
+        for db in (6, 12):
+            self.chains(dict(audio=dict(duck_depth=db)))
+            self.assertAlmostEqual(self.env_min, 10 ** (-db / 20), places=3)
 
     def test_defaults_in_filter(self):
         c = self.chains()
-        self.assertIn("sidechaincompress=threshold=0.03:ratio=8:", c)
+        self.assertIn("amultiply", c)  # SPEC 12.1: the duck is a computed gain envelope (the sidechain compressor was not reproducible)
+        self.assertNotIn("sidechaincompress", c)
         self.assertIn("loudnorm=I=-14:TP=-1.0:", c)
 
     def test_custom_values_in_filter(self):
-        c = self.chains(dict(audio=dict(duck_threshold=0.1, duck_ratio=4, true_peak=-2.5)))
-        self.assertIn("sidechaincompress=threshold=0.1:ratio=4:", c)
+        c = self.chains(dict(audio=dict(duck_depth=6, true_peak=-2.5)))
+        self.assertIn("amultiply", c)
         self.assertIn("TP=-2.5:", c)
 
     def test_no_duck_means_no_sidechain_but_true_peak_still_applies(self):
         c = self.chains(dict(audio=dict(true_peak=-3)), duck=False)
-        self.assertNotIn("sidechaincompress", c)
+        self.assertNotIn("amultiply", c)
         self.assertIn("TP=-3:", c)
 
     def test_true_peak_applies_without_music(self):

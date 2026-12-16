@@ -89,7 +89,7 @@ class CapsTests(unittest.TestCase):
         for k, r in CAPS["presets"]["looks"]["ranges"].items():
             self.assertTrue(ok(ep(cast=dict(ann=dict(name="A", look={k: r["max"]}), bob=dict(name="B")))), k)
         for cue in CAPS["cues"]:
-            self.assertTrue(ok(ep(lines=[dict(who="ann", text="Hi.")] * 4, cards=[dict(at=float(cue) if cue[0].isdigit() else cue, style="stamp", text="X")])), cue)
+            self.assertTrue(ok(ep(lines=[dict(who="ann", text="Hi.", alignment=[dict(w="Hi", s=0.1 * i, e=0.1 * i + 0.05) for i in range(6)])] * 4, cards=[dict(at=float(cue) if cue[0].isdigit() else cue, style="stamp", text="X")])), cue)
         for p in CAPS["blocking"]["poses"]:
             self.assertTrue(ok(ep(blocking=[dict(at="line:1", pose=dict(ann=p))])), p)
 

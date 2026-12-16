@@ -15,6 +15,7 @@ SR = 24000
 TRIM = ("silenceremove=start_periods=1:start_threshold=-45dB,areverse,"
         "silenceremove=start_periods=1:start_threshold=-45dB,areverse")
 AUDIO_EXTS = (".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac")
+ALIGN_SLACK = 0.1  # seconds an aligned word may end after the clip file does (aligners round)
 
 
 def strip_directions(text):
@@ -89,6 +90,27 @@ def decode(path):
     return pcm
 
 
+def gained(pcm, db):
+    """`pcm` scaled by `db` decibels, rounded and clipped to 16 bit (lines[].gain)"""
+    k = 10 ** (db / 20)
+    return array.array("h", (max(-32768, min(32767, round(s * k))) for s in pcm))
+
+
+def aligned_words(path, alignment, t0, dur, where):
+    """lines[].alignment ({w, s, e} seconds relative to the clip file) -> [{w, s, e}] in seconds on the timeline (SPEC 12.2). prep trims leading
+    silence, so the offset it removed is measured (clip decoded with and without the first silenceremove) and subtracted. `t0`: where the trimmed
+    clip starts on the timeline, `dur`: its length. A word past the end of the clip file is an error."""
+    base = ["ffmpeg", "-v", "error", "-i", str(path)]
+    tail = ["-ac", "1", "-ar", str(SR), "-f", "s16le", "-"]
+    full = len(_run(base + tail)) / 2 / SR
+    lead = max(0.0, full - len(_run(base + ["-af", TRIM.split(",")[0]] + tail)) / 2 / SR)
+    for j, a in enumerate(alignment):
+        if a["e"] > full + ALIGN_SLACK:
+            raise CliError(f"{where}.alignment[{j}].e: word ends at {a['e']} s but the clip is {full:.2f} s long -> fix the alignment (times are seconds from the start of the clip file)")
+    cut = lambda x: round(t0 + min(max(0.0, x - lead), dur), 4)
+    return [dict(w=a["w"], s=cut(a["s"]), e=cut(a["e"])) for a in alignment]
+
+
 def smooth(xs, a_attack=0.6, a_release=0.3):
     out, y = [], 0.0
     for x in xs:
@@ -107,12 +129,14 @@ def prep(cfg):
     for ln in cfg["lines"]:
         pcm = decode(line_audio(cfg, ln))
         start = len(track)
-        track.extend(pcm)
+        track.extend(gained(pcm, ln["gain"]) if ln.get("gain") else pcm)  # the speech envelope below is measured before the gain
         rms = [math.sqrt(sum(s * s for s in pcm[i:i + spf]) / spf) for i in range(0, len(pcm), spf)]
         peak = sorted(rms)[int(len(rms) * 0.95)] or 1.0
         rms_per_line.append([round(min(1.0, r / peak), 3) for r in rms])
+        words = aligned_words(line_audio(cfg, ln), ln["alignment"], start / SR, len(pcm) / SR, f"lines[{ln['index'] - 1}]") if ln.get("alignment") else None
         lines.append(dict(index=ln["index"], who=ln["who"], text=strip_directions(ln["text"]),
-                          start=start // spf, end=(start + len(pcm)) // spf, **({"display": ln["display"]} if ln.get("display") else {})))
+                          start=start // spf, end=(start + len(pcm)) // spf, **({"display": ln["display"]} if ln.get("display") else {}),
+                          **({"words": words} if words else {})))
         gap = a["gap"] if ln["gap_after"] is None else ln["gap_after"]
         track.extend([0] * int(gap * SR))
     # the last line gets `tail` instead of a gap
@@ -181,13 +205,22 @@ def measure_loudness(cfg, duration):
 def mix_args(cfg, duration, base, measured=None):
     """(input args, filter_complex chains) producing [aout]; the first audio input is ffmpeg input number `base`."""
     a, sty = cfg["audio"], (cfg.get("style") or STYLE_DEFAULTS)["audio"]
+    ins, chains, mix = stems_args(cfg, duration, base)
+    chains.append("".join(mix) + f"amix=inputs={len(mix)}:normalize=0:duration=longest,"
+                  f"loudnorm=I={a['lufs']}:TP={sty['true_peak']}:LRA=11{loudnorm_extra(measured)},aformat=channel_layouts=stereo:sample_rates=48000,"
+                  f"atrim=duration={duration:.3f}[aout]")
+    return ins, chains
+
+
+def stems_args(cfg, duration, base):
+    """(input args, filter chains, stem labels) of the mix before amix and loudnorm. The first label is the dialogue, the rest are everything else
+    (ambience, music, sfx, beds); `mix_args` joins them, the audio report (soundtrack.report) measures them apart."""
+    a, sty = cfg["audio"], (cfg.get("style") or STYLE_DEFAULTS)["audio"]
+    legacy = a["music"] if isinstance(a["music"], str) else None  # one file for the whole video; a list is the cue form (soundtrack.py)
     ins = ["-i", str(cfg["paths"]["wav"])]
     chains, mix = [], []
     d_label = "[dlg]"
-    if a["music"] and a["duck"]:
-        chains.append(f"[{base}:a]asplit=2[dlg][dsc]")  # second copy feeds the sidechain
-    else:
-        chains.append(f"[{base}:a]anull[dlg]")
+    chains.append(f"[{base}:a]anull[dlg]")
     mix.append(d_label)
     n = base + 1
     if a["ambience"] == "park":
@@ -204,21 +237,28 @@ def mix_args(cfg, duration, base, measured=None):
         chains.append(f"[{n}:a]lowpass=f=800,tremolo=f=0.25:d=0.4,volume={a['ambience_db']}dB[amb]")
         mix.append("[amb]")
         n += 1
-    if a["music"]:
-        mp = Path(a["music"])
+    from . import soundtrack  # imports this module
+    if legacy:
+        mp = Path(legacy)
         mp = mp if mp.is_absolute() else cfg["root"] / mp
         if not mp.exists():
             raise CliError(f"audio.music: {mp} not found -> run: stickman set {q(str(cfg['root']))} audio.music=null")
         ins += ["-stream_loop", "-1", "-i", str(mp)]
         m = f"[{n}:a]atrim=duration={duration:.3f},volume={a['music_db']}dB,afade=t=out:st={max(0, duration - 1.5):.3f}:d=1.5"
-        if a["duck"]:
-            chains.append(m + "[mus0]")
-            chains.append(f"[mus0][dsc]sidechaincompress=threshold={sty['duck_threshold']}:ratio={sty['duck_ratio']}:attack=20:release=300[mus]")
+        if a["duck"]:  # a computed gain envelope (SPEC 12.1), not a compressor: the mix is bit-reproducible
+            tl, env = soundtrack.load_timeline(cfg), cfg["paths"]["build"] / "duck_music.wav"
+            env.parent.mkdir(parents=True, exist_ok=True)
+            soundtrack.f32_wav(env, soundtrack.duck_envelope([(ln["start"] / tl["fps"], ln["end"] / tl["fps"]) for ln in tl["lines"]], duration,
+                                                             sty["duck_depth"], sty["duck_attack"], sty["duck_release"]), soundtrack.ENV_RATE)
+            ins += ["-i", str(env)]
+            chains.append(m + f",aresample={soundtrack.RATE},{soundtrack.stereo(soundtrack.probe(mp)[1])}[mus0]")
+            chains.append(f"[{n + 1}:a]aresample={soundtrack.RATE},pan=stereo|c0=c0|c1=c0[env]")
+            chains.append("[mus0][env]amultiply[mus]")
+            n += 1
         else:
             chains.append(m + "[mus]")
         mix.append("[mus]")
         n += 1
-    chains.append("".join(mix) + f"amix=inputs={len(mix)}:normalize=0:duration=longest,"
-                  f"loudnorm=I={a['lufs']}:TP={sty['true_peak']}:LRA=11{loudnorm_extra(measured)},aformat=channel_layouts=stereo:sample_rates=48000,"
-                  f"atrim=duration={duration:.3f}[aout]")
-    return ins, chains
+    if soundtrack.in_use(cfg):
+        mix = soundtrack.add_cues(cfg, duration, ins, chains, mix, n)
+    return ins, chains, mix
