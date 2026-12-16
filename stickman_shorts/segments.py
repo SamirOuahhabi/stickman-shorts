@@ -7,7 +7,7 @@ import os
 import re
 from pathlib import Path
 
-from . import library, manifest
+from . import camera, library, manifest
 from .config import PRESETS, REPO
 
 MARGIN_S = 2.0  # seconds of neighbouring timed entries hashed on each side of a segment (anticipation, settle, easing, the +-10 frame talk window)
@@ -89,22 +89,31 @@ def segment_key(scene, seg, extra):
     # shots shown in the segment are framed from the cast and extras at their middle frame, which may lie outside the window
     mids = [(s["start"] + s["end"]) // 2 for s in scene["shots"] if s["start"] <= b and s["end"] >= a and not lo <= (s["start"] + s["end"]) // 2 <= hi]
     mg = round(MARGIN_S * fps)
-    near = lambda s, e: hit(s, e) or any(s <= m + mg and e >= m - mg for m in mids)
+    near = lambda s, e: hit(s, e) or any(s <= m + mg and e >= m - mg for m in mids) or any(s <= y and e >= x for x, y in dep)
+    # a framed shot, a floor-tightened one or a follow/orbit move is solved from where the subjects stand, move and gesture over the WHOLE shot (and at its
+    # middle frame), not only inside the window: those shots' whole span counts for every timed entry they depend on
+    floor = (scene.get("style") or {}).get("rules", {}).get("subject_floor")
+    dep = [(s["start"] - mg, s["end"] + mg) for s in scene["shots"] if s["start"] <= b and s["end"] >= a
+           and (s.get("frame") or (s.get("move") or {}).get("type") in ("follow", "orbit") or floor)]
+    inw = lambda s, e: hit(s, e) or any(s <= y and e >= x for x, y in dep)
+    keys_in = lambda ks, ahead: sorted({tuple(k) for x, y in [(lo, hi)] + dep for k in _near(ks, x, y, ahead)})
     reach = max([hi] + mids)
     acts = [e for e in scene.get("crowd_actions", []) if e["start"] <= reach]  # the extras' walk, yaw and idle-clock chain is history: all of it
     freezes = [(e["start"], e["end"]) for e in acts if e["action"] == "freeze"]
     # the idle clock of a frozen extra ticks once per animated frame, and place/pose cuts add frames: hash the cuts inside freeze spans
     cuts = sorted({f for e in scene.get("blocking", []) if "place" in e or "pose" in e for f in (e["frame"] - 1, e["frame"]) if any(x <= f <= y for x, y in freezes)})
     timed = dict(
-        shots=[s for s in scene["shots"] if hit(s["start"], s["end"])],
+        shots=[{k: v for k, v in s.items() if k not in camera.MUX_ONLY} for s in scene["shots"] if hit(s["start"], s["end"])],  # transitions and fades are mux-only
         blocking=[e for e in scene.get("blocking", []) if near(e["frame"], e.get("end", e["frame"]))],
         crowd_actions=acts, freeze_cuts=cuts,
-        **{k: [e for e in scene.get(k, []) if hit(e["start"], e.get("end", e["start"]))] for k in ("gestures", "faces")},
+        **{k: [e for e in scene.get(k, []) if inw(e["start"], e.get("end", e["start"]))] for k in ("gestures", "faces")},
         # the sun, sky and ambient are keyed at the transitions only and Blender interpolates up to the next key, so the first key after the window counts too
         world_keys=[e for e in scene.get("world_keys", []) if hit(e["start"], e["end"]) or e["start"] == min([k["start"] for k in scene.get("world_keys", []) if k["start"] > hi], default=-1)],
-        props=[dict(target=p["target"], keys=_near(p["keys"], lo, hi, True)) for p in scene.get("props", []) if p.get("keys")],
-        visibility={c: _near(ks, lo, hi) for c, ks in (scene.get("visibility") or {}).items()},
+        props=[dict(target=p["target"], keys=_near(p["keys"], lo, hi, True) if not dep else keys_in(p["keys"], True)) for p in scene.get("props", []) if p.get("keys")],
+        visibility={c: _near(ks, lo, hi) if not dep else keys_in(ks, False) for c, ks in (scene.get("visibility") or {}).items()},
         env={c: e[lo:hi + 11] for c, e in scene.get("env", {}).items()})
+    if dep:
+        timed["env_dep"] = {c: [e[max(x, 0):y + 11] for x, y in dep] for c, e in scene.get("env", {}).items()}
     body = dict(globals={k: scene.get(k) for k in GLOBAL}, render={k: scene["render"].get(k) for k in RENDER}, range=[a, b],
                 entry=seg.get("entry_state"), timed=timed, extra=extra)
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()

@@ -51,7 +51,7 @@ class CapsTests(unittest.TestCase):
         self.assertEqual(set(CAPS["output"]["fields"]), {"width", "height", "fps", "samples", "dof"})
         self.assertEqual(CAPS["output"]["profiles"], ["final", "draft", "animatic", "still"])
         self.assertEqual(CAPS["schemas"], [1, 2])
-        self.assertEqual(CAPS["transitions"], ["cut"])
+        self.assertEqual(CAPS["transitions"], ["cut", "dissolve", "dip", "wipe"])
         for f in CAPS["formats"]:
             self.assertTrue(ok(ep(format=f)))
 

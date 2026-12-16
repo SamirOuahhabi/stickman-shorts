@@ -16,5 +16,10 @@
   "cams": {
     "establish": "wide view of the street, the v2 'wide' framing for a cast centred at x = 0"
   },
+  "parts": {
+    "landmark_left": "the left end landmark (also landmark.left): a camera subject",
+    "landmark_right": "the right end landmark (also landmark.right): a camera subject",
+    "lamp_head_<n>": "the glowing head of street lamp n (0 based, one per layout lamp): a camera subject"
+  },
   "street": true
 }

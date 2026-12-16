@@ -1,0 +1,37 @@
+{
+  "title": "Camera Fixture",
+  "format": "vertical",
+  "seed": 5,
+  "world": {
+    "preset": "suburb", "time": "afternoon",
+    "sets": {"hall": {"use": "teleporter_hall", "params": {"backdrop": "tower", "label": "HALL"}}}
+  },
+  "cast": {"ann": {"name": "Ann", "preset": "teal-hoodie"}, "bob": {"name": "Bob", "preset": "olive-bomber-cap"}},
+  "lines": [
+    {"who": "ann", "text": "First line."}, {"who": "bob", "text": "Second line."}, {"who": "ann", "text": "Third line."},
+    {"who": "bob", "text": "Fourth line."}, {"who": "ann", "text": "Fifth line."}, {"who": "bob", "text": "Sixth line."},
+    {"who": "ann", "text": "Seventh line."}, {"who": "bob", "text": "Eighth line."}, {"who": "ann", "text": "Ninth line."},
+    {"who": "bob", "text": "Tenth line."}
+  ],
+  "blocking": [
+    {"at": 10.8, "place": {"ann": "hall.entry_a"}},
+    {"at": 10.85, "walk": {"ann": "hall.booth_front"}, "dur": 2.4},
+    {"at": 15.0, "place": {"ann": "street.home"}}
+  ],
+  "shots": [
+    {"at": 0.0, "type": "wide", "fade_in": 0.5, "move": {"type": "push", "amount": 1.5}},
+    {"at": 1.8, "type": "cu", "on": "ann", "transition": {"type": "dissolve", "dur": 0.4}, "move": {"type": "pull", "amount": 1.0, "ease": "out"}},
+    {"at": 3.6, "type": "two", "move": {"type": "pan", "amount": 12}, "roll": 4},
+    {"at": 5.4, "type": "ots", "on": "bob", "transition": {"type": "dip", "dur": 0.4, "color": "#101030"}, "move": {"type": "tilt", "amount": 5, "ease": "linear"}},
+    {"at": 7.2, "type": "wide", "move": {"type": "orbit", "amount": 40, "subject": "ann", "ease": "in_out"}},
+    {"at": 9.2, "type": "two", "transition": {"type": "wipe", "dur": 0.4, "direction": "left"}, "move": {"type": "dolly", "amount": 0.8, "from": 0.2, "to": 1.2}},
+    {"at": 10.8, "type": "cu", "on": "ann", "move": {"type": "follow"}},
+    {"at": 13.4, "type": "cu", "on": "ann", "handheld": {"amount": 0.3, "frequency": 0.8}},
+    {"at": 15.0, "type": "two", "frame": {"subjects": ["ann"], "size": "wide", "side": "left"}},
+    {"at": 16.4, "type": "two", "frame": {"subjects": ["ann"], "size": "medium", "side": "right"}},
+    {"at": 17.8, "type": "two", "frame": {"subjects": ["bob"], "size": "close", "side": "left", "lead": 0.08}},
+    {"at": 19.2, "type": "two", "frame": {"subjects": ["ann"], "size": "extreme_close", "side": "right"}},
+    {"at": 20.6, "type": "two", "frame": {"subjects": ["ann", "bob"], "size": "wide", "side": "center"}},
+    {"at": 22.0, "type": "two", "frame": {"subjects": ["street.lamp_head_0"], "size": "close", "subject_share": 0.3, "side": "right"}, "fade_out": 0.5}
+  ]
+}

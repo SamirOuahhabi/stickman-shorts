@@ -21,7 +21,7 @@ except ImportError:  # not on Windows: no render lock there
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import __version__, animatic, audio, caps, config, library, manifest, media, plan, segments
+from . import __version__, animatic, audio, caps, config, library, manifest, media, plan, segments, transitions
 from .config import CliError, REPO, preset_file, q
 
 ENGINE = REPO / "blender" / "engine.py"
@@ -531,7 +531,8 @@ def cmd_mux(a):
     cfg = config.resolve(a.dir)
     tl = ensure_prep(cfg)
     scene = ensure_plan(cfg, tl, draft=a.draft)
-    mp4 = media.mux(cfg, tl, draft=a.draft, keys=current_keys(cfg, scene))
+    with render_lock(cfg):  # build/frames_tr is rebuilt on every mux: one mux (or render) per episode at a time
+        mp4 = transitions.mux(cfg, tl, scene, a.draft, current_keys(cfg, scene))  # media.mux, on the frames with the file's transitions and fades blended in
     manifest.write(cfg, scene, "mux")
     out(f"mux: {mp4} ({mp4.stat().st_size / 1e6:.1f} MB)")
 
@@ -709,6 +710,8 @@ def cmd_library_list(a):
 def cmd_library_show(a):
     info = lib_asset(lib_index(False), a.id)
     out(json.dumps(info["meta"], indent=2, ensure_ascii=False))
+    for name, d in info["meta"].get("parts", {}).items():
+        out(f"# part {info['id']}.{name}: {d}")
     out(f"# {info['dir']}")
 
 

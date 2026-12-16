@@ -89,7 +89,7 @@ def validate_meta(meta, kind, dirname):
             errs.append(w + "needs a default")
         elif (why := value_error(spec, spec["default"])):
             errs.append(w + f"default {spec['default']!r}: {why}")
-    for key in ("marks", "cams"):
+    for key in ("marks", "cams", "parts"):
         v = meta.get(key, {})
         if not (isinstance(v, dict) and all(isinstance(k, str) and isinstance(d, str) for k, d in v.items())):
             errs.append(f"{key} must map names to one-line descriptions")

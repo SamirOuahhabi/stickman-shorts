@@ -53,5 +53,8 @@
     "establish": "wide three-quarter view: booth, backdrop through the glass, all marks",
     "booth": "near straight-on view of the booth doorway: a person at booth_front walking in and a person at booth_inside",
     "side": "three-quarter two-shot of booth_front and booth_side"
+  },
+  "parts": {
+    "booth_glow": "the booth's glowing top ring (a flat ring 1.6 m wide: it can be a camera subject, only at a share its width allows)"
   }
 }

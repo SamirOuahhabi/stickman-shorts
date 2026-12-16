@@ -6,6 +6,7 @@ with start/end plus type, on, listener, target.
 import math
 import random
 
+from . import camera
 from .config import NARRATOR, STREET_ONLY, STYLE_DEFAULTS, parse_cue
 
 
@@ -287,6 +288,7 @@ def plan_explicit(spec, lines, xs, rules, fps, frames, style=None):
         shots.append(_shot(start, end, s["type"], on=on, listener=listener_of(on, xs) if on else None,
                            target=s.get("target"), lens=s.get("lens"), fstop=s.get("fstop")))
         shots[-1].update({k: s[k] for k in ("set", "cam", "push") if s.get(k) is not None})
+        shots[-1].update({k: s[k] for k in camera.SHOT_FIELDS if k in s})  # raw camera fields: camera.resolve turns them into frames
     for i, s in enumerate(shots):
         s["id"] = f"S{i:02d}_{s['type']}"
     assert shots[0]["start"] == 0 and shots[-1]["end"] == frames - 1

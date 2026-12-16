@@ -1288,6 +1288,539 @@ def set_shot_geometry(sh, chars, ct, cams, layout, aspect, crowd):
     return p0, look, p1, lens, fstop
 
 
+# ---------------------------------------------------------------- camera moves, framing by intent, composition (SPEC 11.9)
+# Sizes come from the built objects (rest-pose bounds measured on the characters right after they are built, the head empty, the parts of the sets),
+# never from the body constants, so every figure size and every set works.
+CAM_INFO, CAM_WARN, REST, SET_PARTS = {}, [], {}, {}  # shot id -> what the solver did; warnings for resolved.json; cast id -> rest bounds; set id -> {part: object}
+SIZE_OF_TYPE = dict(wide="wide", two="wide", outro="wide", ots="medium", cu="close", react="close")  # mirror of stickman_shorts/camera.py: the size a typed shot is measured against
+EASES = {"linear": lambda u: u, "in": lambda u: u * u, "out": lambda u: 1 - (1 - u) ** 2, "in_out": ease}
+
+
+def cam_warn(msg):
+    warn(msg)
+    CAM_WARN.append(msg)
+
+
+def rest_bounds(chars):
+    """measure every character at rest, before any animation: local (root space, unscaled) bounds of all its meshes, the head centre and radius, the hip joint
+    height. Run once, right after the characters are built."""
+    bpy.context.view_layer.update()
+    for cid, c in chars.items():
+        j = c["j"]
+        inv = j["root"].matrix_world.inverted()
+        pts = [inv @ (o.matrix_world @ k) for o in j["root"].children_recursive if o.type == "MESH" for k in hull_points(o)]
+        REST[cid] = dict(lo=Vector(tuple(min(p[i] for p in pts) for i in range(3))), hi=Vector(tuple(max(p[i] for p in pts) for i in range(3))),
+                         head=inv @ j["head"].matrix_world.translation, head_r=head_radius(j["head"], inv), hips_z=j["hips"].location.z, pts=pts)
+
+
+def xy(p):
+    return Vector((p[0], p[1]))
+
+
+def head_radius(head, inv):
+    """half the height of the head volume, from the head empty's own mesh children (root space, unscaled). The skull is the child that is centred on the head
+    joint (a hat, hair or glasses sit off-centre; eyes, brows and the mouth are small), the largest such by volume; with no centred child, the largest child."""
+    c0, best = inv @ head.matrix_world.translation, None
+    for o in head.children:
+        pts = [inv @ (o.matrix_world @ k) for k in hull_points(o)] if o.type == "MESH" else []
+        if not pts:
+            continue
+        lo, hi = (Vector(tuple(f(p[i] for p in pts) for i in range(3))) for f in (min, max))
+        size = hi - lo
+        key = ((lo + hi) / 2 - c0).length <= 0.15 * max(size), size.x * size.y * size.z
+        if best is None or key > best[0]:
+            best = key, size.z / 2
+    return best[1] if best else 0.0
+
+
+def subtree(ob):
+    return [ob] + list(ob.children_recursive)
+
+
+def box_corners(lo, hi):
+    return [Vector((x, y, z)) for x in (lo.x, hi.x) for y in (lo.y, hi.y) for z in (lo.z, hi.z)]
+
+
+def subject_of(ref, chars, ct, mid, region):
+    """a framing subject at frame `mid` -> dict(ref, corners (the framed region's box, world), top, head, chest, own (object names), facing (xy), pos) or None.
+    A cast id: the rest-pose box of the figure at its place and facing at `mid`, cut to its top `region` share. `<set id>.<part>` / `landmark.<side>`: the
+    evaluated bounds of the part and everything under it."""
+    if ref in chars:
+        c, m = chars[ref], ct["ms"].get(ref)
+        if c["j"]["root"].matrix_world.to_scale().x < 1e-3:
+            return None
+        p, yaw, h, rb = (m.pos(mid) if m else c["pos"]), (m.yaw(mid) if m else c["facing"]), c["look"]["height"], REST[ref]
+        M = Matrix.Translation(Vector((p[0], p[1], 0.0))) @ Matrix.Rotation(math.radians(yaw), 4, "Z") @ Matrix.Diagonal((h, h, h, 1))
+        lo, hi, head = rb["lo"].copy(), rb["hi"].copy(), rb["head"].copy()
+        if cast_pose(ct["poses"].get(ref, []), mid) == "sit":
+            hi.z -= rb["hips_z"] - SIT_HIP
+            head.z -= rb["hips_z"] - SIT_HIP
+        zs = rb["hi"].z - region * (rb["hi"].z - lo.z)  # the slab's width comes from the rest-pose hull points inside it (head and shoulders, not the hips)
+        sl = [q for q in rb["pts"] if q.z >= zs - 1e-6] or rb["pts"]
+        flo, fhi = Vector((min(q.x for q in sl), min(q.y for q in sl), hi.z - region * (hi.z - lo.z))), Vector((max(q.x for q in sl), max(q.y for q in sl), hi.z))
+        fx = M.to_3x3() @ Vector((0, -1, 0))
+        return dict(ref=ref, corners=[M @ q for q in box_corners(flo, fhi)], top=(M @ Vector(((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, hi.z))).z, head=M @ head,
+                    chest=M @ Vector(((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, lo.z + 0.72 * (hi.z - lo.z))), own={o.name for o in subtree(c["j"]["root"])},
+                    facing=Vector((fx.x, fx.y)), pos=Vector((p[0], p[1], 0.0)))
+    st, _, part = ref.partition(".")
+    if st == "landmark":
+        st, part = "street", "landmark_" + part
+    ob = SET_PARTS.get(st, {}).get(part)
+    if ob is None:
+        return None
+    pts = [o.matrix_world @ k for o in subtree(ob) if o.type == "MESH" for k in hull_points(o)]
+    if not pts:
+        return None
+    lo, hi = Vector(tuple(min(p[i] for p in pts) for i in range(3))), Vector(tuple(max(p[i] for p in pts) for i in range(3)))
+    mid_xy = ((lo.x + hi.x) / 2, (lo.y + hi.y) / 2)
+    return dict(ref=ref, corners=box_corners(lo, hi), top=hi.z, head=Vector((*mid_xy, hi.z)), chest=Vector((*mid_xy, (lo.z + hi.z) / 2)),
+                own={o.name for o in subtree(ob)}, facing=Vector((0, -1)), pos=Vector((*mid_xy, 0.0)))
+
+
+def look_basis(P, A):
+    """(right, up, forward) of a level camera (no roll) at P aiming at A"""
+    f = (A - P).normalized()
+    r = f.cross(Vector((0, 0, 1)))
+    r = r.normalized() if r.length > 1e-6 else Vector((1, 0, 0))
+    return r, r.cross(f), f
+
+
+def sensor(aspect):
+    sw = 36.0 if aspect >= 1 else 36.0 * aspect  # sensor fit auto: 36 mm along the longer side
+    return sw, sw / aspect
+
+
+def project(P, basis, lens, aspect, q):
+    """world point -> (x, y down, depth), frame coordinates 0..1 as project_box reports them; None behind the camera"""
+    r, u, f = basis
+    d = q - P
+    z = d.dot(f)
+    if z < 1e-4:
+        return None
+    sw, sh = sensor(aspect)
+    return 0.5 + d.dot(r) / z * lens / sw, 0.5 - d.dot(u) / z * lens / sh, z
+
+
+def solve_camera(pts, C, zh, u, angle, lift, lens, aspect, share_t, headroom, xt):
+    """camera on the horizontal line from C along u at the solved distance, at the head height `zh` plus the elevation `angle` and `lift`, aimed so the
+    projection of the corner points `pts` has height share_t, top edge at `headroom` and centre x at xt. Fixed-point iteration on the exact projection
+    (no small-angle formulas) -> dict(P, A, D, share, headroom, x, width) or None when it does not settle."""
+    sw, sh = sensor(aspect)
+    zs = [q.z for q in pts]
+    A = Vector((sum(q.x for q in pts) / len(pts), sum(q.y for q in pts) / len(pts), (max(zs) + min(zs)) / 2))
+    D = max((max(zs) - min(zs)) * lens / (sh * share_t), 0.05)
+    for _ in range(60):
+        P = Vector((C.x + u.x * D, C.y + u.y * D, zh + D * math.tan(math.radians(angle)) + lift))
+        basis = look_basis(P, A)
+        uv = [project(P, basis, lens, aspect, q) for q in pts]
+        if any(v is None for v in uv):
+            D *= 1.3
+            continue
+        x0, x1, y0, y1 = min(v[0] for v in uv), max(v[0] for v in uv), min(v[1] for v in uv), max(v[1] for v in uv)
+        sh_now, xc = y1 - y0, (x0 + x1) / 2
+        if abs(sh_now / share_t - 1) < 2e-4 and abs(y0 - headroom) < 2e-4 and abs(xc - xt) < 2e-4:
+            return dict(P=P, A=A, D=D, share=sh_now, headroom=y0, x=xc, width=x1 - x0)
+        depth = sum(v[2] for v in uv) / len(uv)
+        A = A + basis[0] * ((xc - xt) * depth * sw / lens) + basis[1] * ((headroom - y0) * depth * sh / lens)
+        D *= sh_now / share_t
+    return None
+
+
+def ray_blocked(scn, dg, P, target, own):
+    """True when something that is not part of the subject lies between P and target"""
+    d = target - P
+    L = d.length
+    hit = scn.ray_cast(dg, P, d / L, distance=max(L - 0.02, 0.01))
+    return bool(hit[0]) and hit[4].name not in own
+
+
+def fit_solve(pts, C, zh, u, ang, lift, lens, aspect, share, headroom, xt, mg):
+    """solve_camera, then keep the framed region inside the frame with margin `mg` (frame shares) on the left, right and top: first shift the subject toward
+    the centre, then, when the region is wider than the frame less both margins, lower the share. -> (solution or None, effective {share, headroom, x,
+    changed: [names]}, [what was relaxed, as text])"""
+    eff = dict(share=share, headroom=max(headroom, mg), x=xt)
+    sol = solve_camera(pts, C, zh, u, ang, lift, lens, aspect, eff["share"], eff["headroom"], eff["x"])
+    for _ in range(6):
+        if not sol:
+            break
+        w = sol["width"]
+        if w > 1 - 2 * mg:
+            new = dict(eff, share=eff["share"] * (1 - 2 * mg) / w * 0.995, x=0.5)
+        else:
+            new = dict(eff, x=min(max(eff["x"], mg + w / 2 + 1e-3), 1 - mg - w / 2 - 1e-3))
+        if abs(new["x"] - eff["x"]) < 1e-4 and abs(new["share"] - eff["share"]) < 1e-5:
+            break
+        eff = new
+        sol = solve_camera(pts, C, zh, u, ang, lift, lens, aspect, eff["share"], eff["headroom"], eff["x"])
+    asked = dict(share=share, headroom=headroom, x=xt)
+    eff["changed"] = [k for k in asked if abs(eff[k] - asked[k]) > 1e-3]
+    return sol, eff, [f"{k} {asked[k]:.3f} -> {eff[k]:.3f}" for k in eff["changed"]]
+
+
+def in_geometry(scn, dg, P, own):
+    """True when the camera position touches geometry that is not the subject: something within 0.25 m to the sides or above"""
+    for d in (Vector((1, 0, 0)), Vector((-1, 0, 0)), Vector((0, 1, 0)), Vector((0, -1, 0)), Vector((0, 0, 1))):
+        hit = scn.ray_cast(dg, P, d, distance=0.25)
+        if hit[0] and hit[4].name not in own:
+            return True
+    return False
+
+
+def frame_solve(sh, fr, style, base, chars, ct, cams, aspect, scn, rules):
+    """SPEC 11.9 framing by intent: -> (p0, look, lens, info). `base` is the shot's static framing (the fallback)."""
+    mid = (sh["start"] + sh["end"]) // 2
+    scn.frame_set(mid)
+    size = fr["size"]
+    share_t, headroom = fr.get("subject_share", style["share"][size]), fr.get("headroom", style["headroom"][size])
+    lens = fr.get("lens") or sh.get("lens") or style["lens"][size]
+    info = dict(size=size, lens=lens, subjects=fr["subjects"], solved=False, warnings=[])
+    floor = rules.get("subject_floor", 0)
+    if floor and share_t < floor * style["share"][size]:
+        info["floor"] = dict(acted=True, from_share=share_t, to_share=round(floor * style["share"][size], 4))
+        share_t = floor * style["share"][size]
+    info["targets"] = dict(share=share_t, headroom=headroom, x=None)
+    subs = [s for s in (subject_of(r, chars, ct, mid, style["region"][size]) for r in fr["subjects"]) if s]
+    fail = lambda why: (cam_warn(f"shot {sh['id']}: frame not solved ({why}); falling back"), info.update(warnings=info["warnings"] + [why]))
+    if len(subs) < len(fr["subjects"]):
+        fail("a subject is hidden or unknown at the middle frame")
+        return None, info
+    pts = [q for s in subs for q in s["corners"]]
+    C = Vector((sum(s["pos"].x for s in subs) / len(subs), sum(s["pos"].y for s in subs) / len(subs), 0.0))
+    zh = sum(s["head"].z for s in subs) / len(subs)
+    frm = fr.get("from", "facing")
+    cam = cams.get(sh.get("set", "street"), {}).get(frm) if frm != "facing" else None
+    if cam is not None:
+        u, lim = Vector((cam["pos"].x - C.x, cam["pos"].y - C.y, 0.0)).normalized(), 180.0
+    else:
+        if frm != "facing":
+            cam_warn(f"shot {sh['id']}: frame.from {frm!r} is not a cam of set {sh.get('set', 'street')}, using the facing")
+        fv = sum((s["facing"] for s in subs), Vector((0, 0)))
+        fv = fv.normalized() if fv.length > 0.3 else Vector((0, -1))
+        u, lim = Vector((fv.x, fv.y, 0.0)), style["facing_limit"]
+    az0 = math.degrees(math.atan2(u.x, -u.y))
+    az0 = max(-lim, min(lim, az0))
+    ng = style["nudge"]
+    dirv = subs[0]["facing"]
+    m = ct["ms"].get(subs[0]["ref"]) if len(subs) == 1 else None
+    if m and (xy(m.pos(sh["end"])) - xy(m.pos(sh["start"]))).length > 0.3:
+        dirv = xy(m.pos(sh["end"])) - xy(m.pos(sh["start"]))  # walking: the way it travels, not the way it faces
+    dg = bpy.context.evaluated_depsgraph_get()
+    own = set().union(*(s["own"] for s in subs))
+    tried, best, why = [], None, dict(unsolved=0, blocked=0, inside=0)
+    yaws = [0.0] + [k * ng["step"] * sg for k in range(1, int(ng["yaw"] // ng["step"]) + 1) for sg in (1, -1)]
+    for lift in (0.0, ng["lift"] / 2, ng["lift"]):
+        for dy in yaws:
+            az = math.radians(az0 + dy)
+            uu = Vector((math.sin(az), -math.cos(az), 0.0))
+            right_h = (-uu).cross(Vector((0, 0, 1)))  # the camera looks along -uu: its right is (-uu) x Z
+            dn = Vector((dirv.x, dirv.y, 0.0)).normalized() if dirv.length > 1e-6 else dirv
+            sgn = 0.0 if dirv.length < 1e-6 or abs(dn.dot(right_h)) < 0.2 else (1.0 if dn.dot(right_h) > 0 else -1.0)  # +1: faces or walks toward frame right
+            xt = style["side"][fr.get("side", "center")] - fr.get("lead", 0.0) * sgn
+            info["targets"]["x"] = xt
+            ang = style["angle"][fr.get("angle", "eye")]
+            sol, eff, rel = fit_solve(pts, C, zh, uu, ang, lift, lens, aspect, share_t, headroom, xt, style.get("margin", 0.04))
+            if sol and not style["distance"]["min"] <= sol["D"] <= style["distance"]["max"]:
+                sol = None
+            tried.append((dy, lift, bool(sol)))
+            if not sol:
+                why["unsolved"] += 1
+                continue
+            best = best or (sol, dy, lift)
+            blocked = any(ray_blocked(scn, dg, sol["P"], t, own) for s in subs for t in (s["head"], s["chest"]))
+            inside = in_geometry(scn, dg, sol["P"], own)
+            why["blocked"] += blocked
+            why["inside"] += inside and not blocked
+            if not blocked and not inside:
+                if rel:
+                    cam_warn(f"shot {sh['id']}: kept the framed region inside the frame (margin {style['margin']}): " + "; ".join(rel))
+                info.update(effective=eff, relaxed=rel, relaxed_share="share" in eff["changed"], margin=style.get("margin", 0.04), solved=True, tried=dict(why, candidates=len(tried)), nudge=dict(yaw=round(dy, 2), lift=round(lift, 3)), distance=round(sol["D"], 3), azimuth_deg=round(az0 + dy, 2))
+                return (sol["P"], sol["A"], lens), info
+    info["tried"] = dict(why, candidates=len(tried))
+    fail("no clear view within the nudge limits" if best else "the distance limits or the lens cannot meet the share and headroom")
+    return None, info
+
+
+def nearest_cam(sh, cams, P):
+    c = cams.get(sh.get("set", "street"), {})
+    return min(c.values(), key=lambda k: (k["pos"] - P).length) if c else None
+
+
+def share_of(subs, P, A, lens, aspect):
+    """projected height share of the subjects' region boxes seen from P aiming at A"""
+    basis = look_basis(P, A)
+    uv = [project(P, basis, lens, aspect, q) for s in subs for q in s["corners"]]
+    uv = [v for v in uv if v]
+    return max(v[1] for v in uv) - min(v[1] for v in uv) if uv else 0.0
+
+
+def shot_camera(sh, geo, chars, ct, cams, aspect, scn, scene):
+    """-> (p0, look, p1, lens, fstop): the shot's geometry with the `frame` solve (or the subject floor on a typed shot) applied and shot_rules.separation
+    on the f-stop. Shots that use none of these come back untouched."""
+    p0, look, p1, lens, fstop = geo
+    st = scene.get("style") or {}
+    rules, fs, fr = st.get("rules") or {}, st.get("frame"), sh.get("frame")
+    info = None
+    if fr:
+        sol, info = frame_solve(sh, fr, fr["style"], geo, chars, ct, cams, aspect, scn, rules)
+        if sol:
+            p0, look, lens = sol
+            p1 = p0
+        else:
+            cam = nearest_cam(sh, cams, p0)
+            if cam is not None and sh.get("type") != "set":
+                p0, look, lens, p1 = cam["pos"], cam["look"], sh.get("lens") or cam["lens"], cam["pos"]
+                info["fallback"] = "set cam"
+            else:
+                info["fallback"] = "static framing"
+    elif rules.get("subject_floor") and sh.get("type") in SIZE_OF_TYPE and (sh.get("on") or sh.get("cast") or chars):
+        mid = (sh["start"] + sh["end"]) // 2
+        scn.frame_set(mid)
+        size = SIZE_OF_TYPE[sh["type"]]
+        subs = [s for s in (subject_of(r, chars, ct, mid, fs["region"][size]) for r in ([sh["on"]] if sh.get("on") else sh.get("cast") or list(chars))) if s]
+        want = rules["subject_floor"] * fs["share"][size]
+        now = share_of(subs, p0, look, lens, aspect) if subs else want
+        info = dict(size=size, floor=dict(acted=False, floor_share=round(want, 4), share=round(now, 4)))
+        if now < want:  # tighten: walk the camera toward the aim point until the share reaches the floor (never nearer than the distance minimum)
+            kmax = max(0.0, (look - p0).length - fs["distance"]["min"])
+            lo, hi = 0.0, kmax
+            if share_of(subs, toward(p0, look, hi), look, lens, aspect) >= want:
+                for _ in range(30):
+                    k = (lo + hi) / 2
+                    lo, hi = (lo, k) if share_of(subs, toward(p0, look, k), look, lens, aspect) >= want else (k, hi)
+            else:
+                cam_warn(f"shot {sh['id']}: the subject floor cannot be met above the minimum camera distance")
+            shift = toward(p0, look, hi) - p0
+            info["floor"].update(acted=True, share_after=round(share_of(subs, p0 + shift, look, lens, aspect), 4), moved_m=round(shift.length, 3))
+            p0, p1 = p0 + shift, p1 + shift
+    sep = rules.get("separation", 0.0)
+    if sep and (fr or sh.get("on")):  # shallower depth of field, focused where the camera aims (the subject)
+        fstop = max(1.2, fstop * (1 - 0.75 * sep))
+    if info:
+        CAM_INFO[sh["id"]] = info
+    return p0, look, p1, lens, fstop
+
+
+def set_linear(ob):
+    ad = ob.animation_data
+    if ad and ad.action:
+        for fc in (ad.action.fcurves if hasattr(ad.action, "fcurves") else anim_utils.action_get_channelbag_for_slot(ad.action, ad.action_slot).fcurves):
+            for kp in fc.keyframe_points:
+                kp.interpolation = "LINEAR"
+
+
+def shake(ph, t, freq):
+    """smooth deterministic handheld noise at time t (s): six channels (yaw, pitch, roll, right, up, forward) each within -1..1, three sines with the seeded phases `ph`"""
+    w = ((0.6, 1.0), (0.3, 1.9), (0.1, 3.1))
+    return [sum(a * math.sin(2 * math.pi * freq * m * t + p) for (a, m), p in zip(w, ph[i])) for i in range(6)]
+
+
+def animate_camera(sh, p0, look, p1, chars, ct, FPS, seed, scene):
+    """SPEC 11.9 moves, handheld and roll: key the shot's camera (and its aim empty) on every frame, replacing the Track To constraint. Frame 1 is the static framing."""
+    mv, hh = sh.get("move"), sh.get("handheld")
+    st = scene.get("style") or {}
+    roll = 0.0 if (st.get("rules") or {}).get("level_horizon") else sh.get("roll", 0.0)
+    if not (mv or hh or roll):
+        return
+    cam, tgt = bpy.data.objects[sh["id"]], bpy.data.objects[sh["id"] + "_tgt"]
+    for c in list(cam.constraints):
+        cam.constraints.remove(c)
+    for ob in (cam, tgt):
+        ob.animation_data_clear()
+    cam.rotation_mode = "QUATERNION"
+    a, b, mid = sh["start"], sh["end"], (sh["start"] + sh["end"]) // 2
+
+    def where(ref):
+        """frame -> xy of the move's subject: a cast member along its blocking, a part where it stands at the middle frame"""
+        if ref in chars:
+            m = ct["ms"].get(ref)
+            return (lambda f: xy(m.pos(f))) if m else (lambda f, p=xy(chars[ref]["pos"]): p)
+        s = subject_of(ref, chars, ct, mid, 1.0) if ref else None
+        return None if s is None else (lambda f, p=xy(s["pos"]): p)
+
+    subj = None
+    bpy.context.scene.frame_set(mid)  # a part subject is measured where it stands at the middle frame
+    if mv and mv["type"] in ("follow", "orbit"):
+        ref = mv.get("subject") or sh.get("on") or next(iter(sh.get("cast") or chars), None)
+        subj = where(ref)
+        if subj is None:
+            cam_warn(f"shot {sh['id']}: move {mv['type']} has no usable subject ({ref!r}), the camera stays static")
+            mv = None
+    hp = None
+    if mv and mv["type"] == "follow" and ref in chars:  # follow the head itself (walk bob included), so it keeps its place in the frame
+        hp = {}
+        for f in sorted({mid, *range(mv["start"], mv["end"] + 1)}):
+            bpy.context.scene.frame_set(f)
+            hp[f] = chars[ref]["j"]["head"].matrix_world.translation.copy()
+    rr = random.Random(f"{seed}:{a}:handheld")
+    phases = [[rr.uniform(0, 2 * math.pi) for _ in range(3)] for _ in range(6)]
+    q_prev, ease_fn = None, EASES[mv["ease"]] if mv else None
+    for f in range(a, b + 1):
+        u = (f - a) / max(b - a, 1)
+        P = p0 + (p1 - p0) * ease(u) if not mv else p0.copy()  # the default push of a typed shot, as keyed today (a move replaces it)
+        A = look.copy()
+        if mv:
+            k = ease_fn(clamp((f - mv["start"]) / max(mv["end"] - mv["start"], 1)))
+            d = look - p0
+            r, up, fwd = look_basis(p0, look)
+            t = mv["type"]
+            if t in ("push", "pull"):
+                P = p0 + fwd * (min(mv["amount"], d.length - 0.3) * k * (1 if t == "push" else -1))  # never through the aim point
+            elif t == "dolly":
+                P = p0 + Vector((r.x, r.y, 0)).normalized() * mv["amount"] * k
+                A = look + (P - p0)
+            elif t == "pan":
+                d = Matrix.Rotation(math.radians(-mv["amount"] * k), 3, "Z") @ d
+                A = p0 + d
+            elif t == "tilt":
+                d = Matrix.Rotation(math.radians(mv["amount"] * k), 3, r) @ d
+                A = p0 + d
+            elif t == "orbit":
+                S = Vector((*subj(mid), 0.0))
+                Rz = Matrix.Rotation(math.radians(mv["amount"] * k), 3, "Z")
+                P, A = S + Rz @ (p0 - S), S + Rz @ (look - S)
+            else:  # follow
+                fk = clamp(f, mv["start"], mv["end"])
+                disp = hp[fk] - hp[mid] if hp else Vector((*(subj(fk) - subj(mid)), 0.0))  # the static framing is the one at the middle frame: the subject keeps the screen place it has there
+                P, A = p0 + disp, look + disp
+        base_A = A.copy()
+        rl = roll
+        if hh:
+            v = shake(phases, (f - a) / FPS, hh["frequency"])
+            g = hh["amount"] * (ease((f - a) / FPS / hh["ramp"]) if hh["ramp"] > 0 else 1.0)  # degrees, faded in over its ramp
+            r, up, fwd = look_basis(P, A)
+            d = A - P
+            d = Matrix.Rotation(math.radians(v[0] * g), 3, "Z") @ (Matrix.Rotation(math.radians(v[1] * g), 3, r) @ d)
+            A = P + d
+            rl = 0.0 if (st.get("rules") or {}).get("level_horizon") else rl + v[2] * g * 0.5
+            pm = hh["position"] * g
+            P = P + r * (v[3] * pm) + up * (v[4] * pm) + fwd * (v[5] * pm)
+        q = (A - P).to_track_quat("-Z", "Y") @ Euler((0, 0, math.radians(rl))).to_quaternion()
+        if q_prev is not None and q.dot(q_prev) < 0:
+            q.negate()
+        q_prev = q
+        kf(cam, "location", f, P)
+        kf(cam, "rotation_quaternion", f, q)
+        kf(tgt, "location", f, base_A)
+    set_linear(cam)
+    set_linear(tgt)
+
+
+HULLS = {}
+
+
+def hull_of(ob):
+    """hull_points cached per object (the mesh does not change)"""
+    if ob.name not in HULLS:
+        HULLS[ob.name] = hull_points(ob)
+    return HULLS[ob.name]
+
+
+def ref_points(ref, chars):
+    """world hull points of a subject at the current frame (the whole figure as posed, or the part and everything under it); None when hidden or unknown"""
+    if ref in chars:
+        root = chars[ref]["j"]["root"]
+        if root.matrix_world.to_scale().x < 1e-3:
+            return None
+        return [o.matrix_world @ k for o in root.children_recursive if o.type == "MESH" for k in hull_of(o)]
+    st, _, part = ref.partition(".")
+    ob = SET_PARTS.get("street" if st == "landmark" else st, {}).get("landmark_" + part if st == "landmark" else part)
+    return [o.matrix_world @ k for o in subtree(ob) if o.type == "MESH" for k in hull_of(o)] if ob is not None else None
+
+
+def union_area(rects):
+    xs = sorted({r[0] for r in rects} | {r[2] for r in rects})
+    area = 0.0
+    for x0, x1 in zip(xs, xs[1:]):
+        end = None
+        for y0, y1 in sorted((r[1], r[3]) for r in rects if r[0] <= x0 and r[2] >= x1):
+            if end is None or y0 > end:
+                area, end = area + (x1 - x0) * (y1 - y0), y1
+            elif y1 > end:
+                area, end = area + (x1 - x0) * (y1 - end), y1
+    return area
+
+
+def thirds(rects):
+    """share of each horizontal band (top to bottom) and each vertical band (left to right) of the frame covered by the union of `rects`, and the smallest of the six"""
+    def cover(x0, y0, x1, y1):
+        cl = [[max(r[0], x0), max(r[1], y0), min(r[2], x1), min(r[3], y1)] for r in rects]
+        return round(union_area([c for c in cl if c[2] > c[0] and c[3] > c[1]]) / ((x1 - x0) * (y1 - y0)), 4)
+    rows, cols = [cover(0, i / 3, 1, (i + 1) / 3) for i in range(3)], [cover(i / 3, 0, (i + 1) / 3, 1) for i in range(3)]
+    return dict(rows=rows, cols=cols, min=min(rows + cols))
+
+
+def shot_subjects(sh, chars):
+    """what a shot is about: its frame subjects, else `on`, else the cast framed in it"""
+    if sh.get("frame"):
+        return sh["frame"]["subjects"]
+    return [sh["on"]] if sh.get("on") else [c for c in (sh.get("cast") or list(chars)) if c in chars]
+
+
+def pose_row(scn, f, cam, tgt, refs, chars):
+    scn.frame_set(f)
+    mw = cam.matrix_world
+    boxes = [b for ref in refs if (pts := ref_points(ref, chars)) and (b := project_box(scn, cam, pts)[0])]
+    sbox = [round(v, 4) for v in (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))] if boxes else None
+    return dict(frame=f, camera=dict(location=[round(v, 3) for v in mw.translation], rotation_deg=[round(math.degrees(v), 2) for v in mw.to_euler()],
+                                     aim=[round(v, 3) for v in tgt.matrix_world.translation], lens=round(cam.data.lens, 2)), subject_box=sbox)
+
+
+def shot_report(scene, scn, sh, chars, ct, sets):
+    """the camera-work part of a shot's resolved.json entry (SPEC 11.9): the pose and the subject box at the start, middle and end frame, composition
+    numbers at the middle frame, the speaker's face, every visible character's box, and what the framing solver did"""
+    cam, tgt = bpy.data.objects[sh["id"]], bpy.data.objects[sh["id"] + "_tgt"]
+    refs = shot_subjects(sh, chars)
+    a, b = sh["start"], sh["end"]
+    mid = (a + b) // 2
+    poses = {n: pose_row(scn, f, cam, tgt, refs, chars) for n, f in (("start", a), ("middle", mid), ("end", b))}
+    scn.frame_set(mid)
+    m3 = cam.matrix_world.to_3x3()
+    right, up, fwd = m3.col[0].normalized(), m3.col[1].normalized(), -m3.col[2].normalized()
+    sbox = poses["middle"]["subject_box"]
+    clip = lambda bx: [max(0.0, bx[0]), max(0.0, bx[1]), min(1.0, bx[2]), min(1.0, bx[3])]
+    cbox = clip(sbox) if sbox else None
+    cast_boxes, rects = {}, []
+    for cid in chars:
+        pts = ref_points(cid, chars)
+        bx = project_box(scn, cam, pts)[0] if pts else None
+        if bx:
+            cast_boxes[cid] = bx
+            rects.append(clip(bx))
+    st = sh.get("set", "street")
+    for name in SET_PARTS.get(st, {}):
+        pts = ref_points(f"{st}.{name}", chars)
+        bx = project_box(scn, cam, pts)[0] if pts else None
+        if bx:
+            rects.append(clip(bx))
+    rects = [r for r in rects if r[2] > r[0] and r[3] > r[1]]
+    comp = dict(subject_area_share=round((cbox[2] - cbox[0]) * (cbox[3] - cbox[1]), 4) if cbox and cbox[2] > cbox[0] and cbox[3] > cbox[1] else 0.0,
+                subject_height_share=round(max(0.0, cbox[3] - cbox[1]), 4) if cbox else 0.0, thirds=thirds(rects),
+                horizon_deg=round(math.degrees(math.asin(max(-1.0, min(1.0, right.z)))), 3), pitch_deg=round(math.degrees(math.asin(max(-1.0, min(1.0, fwd.z)))), 2))
+    who = next((ln["who"] for ln in scene.get("lines", []) if ln["start"] <= mid <= ln["end"]), None)
+    if who in chars and min(sets, key=lambda s: abs(chars[who]["j"]["root"].matrix_world.translation.x - s["origin"][0]))["id"] != st:
+        who = None  # speaking in another set: not in this shot
+    spk = None
+    if who in chars:
+        root = chars[who]["j"]["root"]
+        hc, hr = chars[who]["j"]["head"].matrix_world.translation, REST[who]["head_r"] * root.matrix_world.to_scale().x
+        visible = root.matrix_world.to_scale().x > 1e-3
+        hb = project_box(scn, cam, [hc + right * x * hr + up * y * hr for x in (-1, 1) for y in (-1, 1)])[0] if visible else None
+        own = {o.name for o in subtree(root)}
+        spk = dict(id=who, face_box=hb, face_in_frame=bool(hb and hb[0] >= 0 and hb[1] >= 0 and hb[2] <= 1 and hb[3] <= 1),
+                   face_unoccluded=bool(visible and not ray_blocked(scn, bpy.context.evaluated_depsgraph_get(), cam.matrix_world.translation, hc, own)))
+    elif who:
+        spk = dict(id=who, face_box=None, face_in_frame=False, face_unoccluded=False)
+    info = CAM_INFO.get(sh["id"])
+    if info and sh.get("frame") and info.get("targets"):  # measured through Blender's own projection of the framed regions, not the solver's
+        size = info["size"]
+        subs = [s for s in (subject_of(r, chars, ct, mid, sh["frame"]["style"]["region"][size]) for r in sh["frame"]["subjects"]) if s]
+        mb = project_box(scn, cam, [q for s in subs for q in s["corners"]])[0] if subs else None
+        if mb:
+            info = dict(info, measured=dict(share=round(mb[3] - mb[1], 4), headroom=round(mb[1], 4), x=round((mb[0] + mb[2]) / 2, 4), box=[round(v, 4) for v in mb]))
+    return dict(move=(sh.get("move") or {}).get("type"), handheld=sh.get("handheld"), roll=sh.get("roll", 0.0), poses=poses, composition=comp, speaker=spk,
+                cast_boxes=cast_boxes, framing=info)
+
+
 # ---------------------------------------------------------------- resolved geometry (SPEC 11.5)
 def project_box(scn, cam, pts):
     """world points -> ([x0, y0, x1, y1] box in frame coords (origin top-left, y down; None when nothing is in front of the camera),
@@ -1350,7 +1883,8 @@ def resolve_report(scene, scn, chars, ct, sets, shots, every=6):
             rows.append(dict(frame=f, camera=dict(location=[round(v, 3) for v in cam.matrix_world.translation], aim=[round(v, 3) for v in tgt.matrix_world.translation],
                                                   lens=round(cam.data.lens, 2)), cast=cast_rows))
         out["shots"].append(dict(id=sh["id"], type=sh["type"], set=sh.get("set", "street"), on=sh.get("on"), start=sh["start"], end=sh["end"],
-                                 camera=rows[0]["camera"], samples=rows))
+                                 camera=rows[0]["camera"], samples=rows, **shot_report(scene, scn, sh, chars, ct, sets)))
+    out["warnings"] = CAM_WARN
     return out
 
 
@@ -1450,6 +1984,7 @@ def run():
     sets = scene.get("sets") or [dict(id="street", use="street", origin=[0, 0, 0], params=dict(layout=layout, landmarks=world.get("landmarks") or {}))]
     built_sets = {st["id"]: build_asset(lib, st["id"], st["use"], tuple(st["origin"]), st["params"]) for st in sets[:1 if mode == "lineup" else None]}
     street = built_sets["street"]
+    SET_PARTS.update({k: v.get("parts") or {} for k, v in built_sets.items()})  # named parts, for camera subjects
     marks = {st["id"]: {n: (Vector(m["pos"]) + Vector(st["origin"]), m.get("facing_deg", 0.0)) for n, m in built_sets[st["id"]]["marks"].items()} for st in sets if st["id"] in built_sets}
     cams = {st["id"]: {n: dict(pos=Vector(c["pos"]) + Vector(st["origin"]), look=Vector(c["look"]) + Vector(st["origin"]), lens=c.get("lens", 32))
                        for n, c in built_sets[st["id"]]["cams"].items()} for st in sets if st["id"] in built_sets}
@@ -1473,6 +2008,7 @@ def run():
         chars[c["id"]] = dict(j=j, look=look, pos=pos, facing=c.get("facing_deg", 0.0), acting=c.get("acting") or {},
                               head=pos + Vector((0, 0, (HIP_H + HEAD_Z) * look["height"])))
 
+    rest_bounds(chars)  # the cast's own measures at rest, before any animation (camera framing)
     built = []  # crowd extras: same builder as the cast, no lip-sync
     for c in ([] if mode == "lineup" else scene.get("crowd", [])):
         look = resolve_look(c["id"], c.get("look"))
@@ -1533,7 +2069,9 @@ def run():
                 p0, look, p1, lens, fstop = set_shot_geometry(sh, chars, ct, cams, layout, aspect, crowd)
             else:
                 p0, look, p1, lens, fstop = shot_geometry(sh, chars, layout, aspect, crowd)
+            p0, look, p1, lens, fstop = shot_camera(sh, (p0, look, p1, lens, fstop), chars, ct, cams, aspect, scn, scene)
             make_camera(sh["id"], sh["start"], sh["end"], p0, look, lens, p1, fstop, R.get("dof", True))
+            animate_camera(sh, p0, look, p1, chars, ct, FPS, seed, scene)
         scn.camera = bpy.data.objects[shots[0]["id"]]
 
     if mode == "digest":

@@ -245,6 +245,7 @@ Rules:
 | `lens` | number > 0 | focal length in mm, overrides the type's default |
 | `fstop` | number > 0 | aperture, overrides the type's default |
 | `set`, `cam`, `push` | v3: see [v3](#v3-sets-and-blocking); `type` may also be `set` |
+| `move`, `handheld`, `roll`, `transition`, `fade_in`, `fade_out`, `frame` | camera work: see [camera](#camera-moves-transitions-framing) |
 
 ### Cue syntax
 
@@ -274,9 +275,43 @@ Anything else is rejected. Line numbers are 1-based. Explicit shots are sorted b
 
 The listener is the nearest other cast member to `on` by `x`. The landmark type works best with `on` set to the speaker. `crowd` and `overhead` need no cast and are what the auto planner uses for narrator (b-roll) lines: it opens with `overhead` when the first line is a narrator line, and long narrator lines are cut again every `max_len` seconds through `crowd`, `wide`, `overhead`, `two`.
 
+## Camera: moves, transitions, framing
+
+Optional fields of an explicit shot. Full definitions: SPEC.md section 11.9.
+
+| field | form | notes |
+|---|---|---|
+| `move.type` | `push`, `pull`, `pan`, `tilt`, `orbit`, `dolly`, `follow` | |
+| `move.amount` | number | push/pull/dolly: metres (push and pull > 0, dolly signed); pan/tilt/orbit: degrees (signed). Required, except for `follow` (not allowed) |
+| `move.ease` | `linear`, `in`, `out`, `in_out` | default `in_out` |
+| `move.from`, `move.to` | seconds into the shot, or `"40%"` | default the whole shot |
+| `move.subject` | cast id, `<set id>.<part>`, `landmark.left`, `landmark.right` | `follow` and `orbit` only; default the shot's `on` |
+| `handheld.amount` | 0 to 5 | degrees of shake (0.3 is perceptible); required |
+| `handheld.frequency` | 0.05 to 8 | Hz, default `style.handheld.frequency` |
+| `roll` | -45 to 45 | degrees; 0 = level horizon |
+| `transition` | `"dissolve"` or `{type, dur, color, direction}` | `type` `cut`, `dissolve`, `dip` (`color`), `wipe` (`direction`: `left`, `right`, `up`, `down`); `dur` seconds, default `style.transition.dur`. Not on the first shot |
+| `fade_in`, `fade_out` | seconds, or `{dur, color}` | first shot / last shot only |
+| `frame.subjects` | list of subjects | default `[on]`, else the whole cast |
+| `frame.size` | `wide`, `medium`, `close`, `extreme_close` | required |
+| `frame.subject_share`, `headroom` | 0.02 to 1 / 0 to 0.6 | shares of the frame height; defaults from `style.frame`. The region's top edge is at `headroom` and its bottom edge at `headroom + subject_share`, which is all that decides vertical placement: for a `wide` shot with the feet on the lower-third line use `headroom = 0.667 - subject_share` (share 0.4, headroom 0.267) |
+| `frame.lead` | 0 to 0.4 | frame width of extra room in the direction the subject faces or walks |
+| `frame.side` | `left`, `center`, `right` | where the subject sits |
+| `frame.lens` | mm | default from `style.frame.lens[size]` |
+| `frame.angle` | `eye`, `low`, `high` | camera height relative to the head |
+| `frame.from` | `"facing"` or a cam name of the shot's set | the line the camera sits on; an unknown cam name is a validation error |
+
+`style.frame` (`share`, `region`, `headroom`, `lens` per size; `side`, `angle`, `nudge`, `distance`, `facing_limit`, and `margin`: the share of the frame the framed region keeps clear on the left, right and top, default 0.04; a `side` or share that conflicts is relaxed and listed in `resolved.json` `framing.relaxed`), `style.transition` (`dur` 0.5, `color` `#000000`, `direction` `left`) and `style.handheld` (`frequency` 0.8, `position` 0.01, `ramp` 0.5) hold the defaults; `stickman caps --json` lists them with their values.
+
+```json
+{ "at": "line:3", "type": "cu", "on": "ann", "move": { "type": "push", "amount": 1.2, "ease": "out", "to": "70%" }, "handheld": { "amount": 0.3 } }
+{ "at": "line:4", "type": "wide", "transition": { "type": "dip", "dur": 0.6, "color": "#101030" }, "move": { "type": "orbit", "amount": 40, "subject": "ann" } }
+{ "at": "line:5", "type": "two", "frame": { "subjects": ["ann"], "size": "medium", "side": "left", "lead": 0.08, "angle": "low" } }
+{ "at": 0, "type": "wide", "fade_in": 0.5, "frame": { "subjects": ["street.lamp_head_0"], "size": "close", "subject_share": 0.3 } }
+```
+
 ## shot_rules
 
-Used only with `shots: "auto"`.
+The first five keys are used only with `shots: "auto"`; the last five are camera rules that apply to every shot list.
 
 | field | type | default | notes |
 |---|---|---|---|
@@ -285,6 +320,11 @@ Used only with `shots: "auto"`.
 | `establishing` | number | `1.6` | seconds of opening wide shot after the lead-in. >= 0 |
 | `outro` | number | `1.4` | seconds the closing outro shot lasts. >= 0.1 |
 | `reactions` | bool | `true` | allow a listener cutaway in the middle of long (3+ shot) lines |
+| `subject_floor` | number 0 to 1 | `0` | camera rule, any shot list: tighten a shot whose subject share is below `floor x style.frame.share[size]` (0 = off) |
+| `level_horizon` | bool | `false` | camera rule: force roll 0 (ignores `roll` and the handheld roll) |
+| `extras_radius` | number 0 to 12 | `0` | camera rule: metres the extras keep from every cast member's home spot (0 = the built-in 1.5 m) |
+| `separation` | number 0 to 1 | `0` | camera rule: shallower depth of field on shots with a subject (needs `render.dof`) |
+| `crowd_mute` | number 0 to 1 | `0` | camera rule: desaturate and darken the extras' clothes |
 
 ## captions
 

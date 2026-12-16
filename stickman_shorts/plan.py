@@ -3,7 +3,7 @@ import json
 import math
 import random
 
-from . import captions, library, segments as segmentmod, shots as shotmod
+from . import camera, captions, library, segments as segmentmod, shots as shotmod
 from .config import STYLE_DEFAULTS, CliError, blocking_track, preset_file, q, resolve_look, segment_ranges, uses_sets
 
 # footprint of each landmark kind in its own frame: w across the facade, d deep, h tall (metres, scale 1)
@@ -57,6 +57,13 @@ def cast_centre(cast):
     return sum(c["x"] for c in cast) / len(cast) if cast else 0.0
 
 
+def mute_color(hexc, k):
+    """shot_rules.crowd_mute: move a colour toward its grey by k and darken it by up to 35 % (k = 1), so the cast reads against the extras"""
+    r, g, b = (int(hexc[i:i + 2], 16) for i in (1, 3, 5))
+    grey = 0.299 * r + 0.587 * g + 0.114 * b
+    return "#" + "".join(f"{round((c + (grey - c) * k) * (1 - 0.35 * k)):02x}" for c in (r, g, b))
+
+
 def place_crowd(cfg, cast, warns):
     """Seeded extras (SPEC 9.2): >= 1 m apart, >= 1.5 m from cast, outside the camera corridor, inside the street."""
     cr, n = cfg["crowd"], cfg["crowd"]["count"]
@@ -77,7 +84,7 @@ def place_crowd(cfg, cast, warns):
                 continue
             if y < 0.5 and abs(x - cx) < 3.5:
                 continue
-            if any(math.hypot(x - c["x"], y) < 1.5 for c in cast) or any(math.hypot(x - px, y - py) < 1.0 for px, py in pts):
+            if any(math.hypot(x - c["x"], y) < max(1.5, cfg["shot_rules"]["extras_radius"]) for c in cast) or any(math.hypot(x - px, y - py) < 1.0 for px, py in pts):
                 continue
             pts.append((x, y))
             break
@@ -105,8 +112,10 @@ def place_crowd(cfg, cast, warns):
                 break
         prev = key
         face = math.degrees(math.atan2(cx - x, y)) + rng.uniform(-40, 40)  # 0 deg = facing -Y
-        out.append(dict(id=f"x{i + 1:02d}", x=x, y=y, facing_deg=round(face, 1), phase=round(rng.random(), 2),
-                        look=resolve_look(dict(preset=pid, look=over))))
+        look = resolve_look(dict(preset=pid, look=over))
+        if cfg["shot_rules"]["crowd_mute"]:
+            look = dict(look, **{k: mute_color(look[k], cfg["shot_rules"]["crowd_mute"]) for k in ("top_color", "bottom_color")})
+        out.append(dict(id=f"x{i + 1:02d}", x=x, y=y, facing_deg=round(face, 1), phase=round(rng.random(), 2), look=look))
     return out
 
 
@@ -124,7 +133,7 @@ def crowd_positions(crowd, actions, frame):
     return pos
 
 
-def _ring_targets(center, n, cast, rng, warns):
+def _ring_targets(center, n, cast, rng, warns, keep=1.0):
     cx = cast_centre(cast)
     """n points 1.6-3.5 m from `center`, >= 0.9 m apart, >= 1 m from cast; prefers the far side of the cast (camera side stays clear)."""
     pts, rmax = [], 3.5
@@ -138,7 +147,7 @@ def _ring_targets(center, n, cast, rng, warns):
             x, y = round(center[0] + r * math.cos(a), 2), round(center[1] + r * math.sin(a), 2)
             if (STREET_X[0] <= x <= STREET_X[1] and STREET_Y[0] <= y <= STREET_Y[1]
                     and not (y < 0.5 and abs(x - cx) < 3.5)  # never in the camera corridor
-                    and all(math.hypot(x - px, y - py) >= 0.9 for px, py in pts) and all(math.hypot(x - c["x"], y) >= 1.0 for c in cast)):
+                    and all(math.hypot(x - px, y - py) >= 0.9 for px, py in pts) and all(math.hypot(x - c["x"], y) >= keep for c in cast)):
                 pts.append((x, y))
                 break
     return pts
@@ -176,7 +185,7 @@ def build_crowd_actions(cfg, cast, crowd, lines, frames, warns):
         elif act in ("gather", "scatter", "return"):
             if act == "gather":
                 ctr = toward or centre
-                tg = _ring_targets(ctr, len(members), cast, rng, warns)
+                tg = _ring_targets(ctr, len(members), cast, rng, warns, max(1.0, cfg["shot_rules"]["extras_radius"]))
                 order = sorted(members, key=lambda m: cur[m][0])  # sorted pairing keeps paths from crossing
                 targets = {m: t for m, t in zip(order, sorted(tg))}
                 rec["toward"] = ctr
@@ -334,6 +343,10 @@ def build_scene(cfg, tl, draft=False, warns=None):
             shots = shotmod.plan_sets(shots, tr, cfg["shots"] == "auto", round(cfg["shot_rules"]["min_len"] * fps), frames, round(cfg["shot_rules"]["outro"] * fps))
     except ValueError as e:
         raise CliError(f"{e} -> fix the cue: stickman set {q(str(cfg['root']))} 'shots[N].at=<cue>'  (or use auto shots: stickman set {q(str(cfg['root']))} shots=auto)")
+    try:
+        camera.resolve(shots, fps, [c["id"] for c in cast], cfg["style"], warns)
+    except ValueError as e:
+        raise CliError(f"{e} -> fix with: stickman set {q(str(cfg['root']))} '<shots[N] path>=<value>'")
     scene = dict(
         version=1, seed=cfg["seed"],
         render=dict(width=prof["width"], height=prof["height"], fps=fps, frames=frames, samples=prof["samples"],
@@ -359,6 +372,8 @@ def build_scene(cfg, tl, draft=False, warns=None):
         acting = dict(cfg["style"]["acting"])
     if acting:  # schema 1: only what differs from the engine's built-in defaults, so scenes without a style block are unchanged
         scene["style"] = dict(acting=acting)
+    if (cam := camera.scene_style(cfg, shots)):  # only what the file uses: scenes without camera fields stay byte-identical
+        scene.setdefault("style", {}).update(cam)
     if v2:
         scene.update(crowd=crowd, crowd_actions=cacts, world_keys=build_world_keys(cfg, lines))
         if cfg["narrator"]:

@@ -1,5 +1,5 @@
 """`stickman caps`: every enum and capability an episode file can use, read from the same tables the validator uses (SPEC 11.2)."""
-from . import __version__, config as C, library
+from . import __version__, camera, config as C, library
 from .config import preset_file
 
 # value types STYLE_DEFAULTS cannot show (its default is None or a list); everything else is read from the default
@@ -37,7 +37,7 @@ def asset_entry(info):
             p["enum"] = spec["values"]
         params[name] = p
     return dict(id=info["id"], kind=info["kind"], version=m["version"], label=m["label"], tags=m.get("tags", []), params=params,
-                marks=m.get("marks", {}), cams=m.get("cams", {}), **{k: m[k] for k in ("reveals", "hides", "street") if k in m})
+                marks=m.get("marks", {}), cams=m.get("cams", {}), parts=m.get("parts", {}), **{k: m[k] for k in ("reveals", "hides", "street") if k in m})
 
 
 def build():
@@ -50,6 +50,13 @@ def build():
         output=dict(profiles=list(C.PROFILES), fields=C.PROFILE_FIELDS, defaults={k: C.default_profiles(k, 24, DEFAULT_SAMPLES) for k in C.FORMATS}),
         shot_types=shot_types, shot_fields=list(C.KEYS["shot"]),
         cues=list(C.CUE_SYNTAXES), transitions=list(C.TRANSITIONS),
+        camera=dict(moves={t: dict(unit=camera.MOVE_UNITS[t], amount=list(camera.MOVE_LIMITS[t]) if t in camera.MOVE_LIMITS else None) for t in camera.MOVE_TYPES}, eases=list(camera.EASES),
+                    default_ease=camera.DEFAULT_EASE, move_fields=list(camera.MOVE_KEYS), handheld_fields=list(camera.HANDHELD_KEYS),
+                    transition_fields=list(camera.TRANSITION_KEYS), wipe_directions=list(camera.WIPE_DIRECTIONS), fade_fields=list(camera.FADE_KEYS),
+                    frame=dict(sizes=list(camera.FRAME_SIZES), sides=list(camera.FRAME_SIDES), angles=list(camera.FRAME_ANGLES), fields=list(camera.FRAME_KEYS)),
+                    shot_fields=list(camera.SHOT_FIELDS), subject_forms=["<cast id>", "<set id>.<part>", "landmark.left", "landmark.right"]),
+        shot_rules={k: dict(type=_type(v), default=v, **({"min": camera.SHOT_RULE_RANGES[k][0], "max": camera.SHOT_RULE_RANGES[k][1]} if k in camera.SHOT_RULE_RANGES else {}))
+                    for k, v in C.DEFAULTS["shot_rules"].items()},
         blocking=dict(kinds=list(C.BLOCK_KINDS), fields=list(C.BLOCK_KEYS), poses=list(C.POSES)),
         gestures=list(C.GESTURES), face={k: dict(min=lo, max=hi) for k, (lo, hi) in C.FACE_RANGES.items()},
         crowd=dict(actions=list(C.CROWD_ACTIONS), spreads=list(C.CROWD_SPREADS)),

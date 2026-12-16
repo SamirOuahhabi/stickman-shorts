@@ -442,11 +442,61 @@ def edit_captions(raw, durs, r):
     return f"captions/grade {c}"
 
 
-NEUTRAL = {"edit_cards", "edit_captions", "edit_line_text"}  # mux-only: no key and no digest may change (line text only while no cue or duration moves: checked per edit)
+def edit_move(raw, durs, r):
+    sh = r.choice(raw["shots"])
+    typ = r.choice(["push", "pull", "pan", "tilt", "orbit", "dolly", "follow"])
+    amount = dict(push=r.choice([0.5, 1.5]), pull=r.choice([0.5, 1.0]), pan=r.choice([-12, 8]), tilt=r.choice([-5, 6]), orbit=r.choice([-30, 45]), dolly=r.choice([-0.8, 0.6]))
+    sh["move"] = dict(type=typ, ease=r.choice(["linear", "in", "out", "in_out"]), **({"amount": amount[typ]} if typ != "follow" else {}),
+                      **({"subject": "ann"} if typ in ("follow", "orbit") and r.random() < 0.5 else {}), **({"from": r.choice([0.0, 0.3]), "to": r.choice([1.0, "90%"])} if r.random() < 0.4 else {}))
+    return f"move {sh['move']} on {sh['at']}"
+
+
+def edit_handheld(raw, durs, r):
+    sh = r.choice(raw["shots"])
+    k = r.choice(["handheld", "roll"])
+    sh[k] = dict(amount=r.choice([0.2, 0.5]), frequency=r.choice([0.6, 1.4])) if k == "handheld" else r.choice([-4, 3])
+    return f"{k} on {sh['at']}"
+
+
+def edit_frame(raw, durs, r):
+    sh = r.choice(raw["shots"])
+    sh["frame"] = dict(subjects=["ann"], size=r.choice(["wide", "medium", "close", "extreme_close"]), side=r.choice(["left", "center", "right"]),
+                       **({"headroom": r.choice([0.05, 0.2])} if r.random() < 0.4 else {}), **({"lead": 0.1} if r.random() < 0.3 else {}),
+                       **({"angle": r.choice(["low", "high"])} if r.random() < 0.3 else {}))
+    return f"frame {sh['frame']} on {sh['at']}"
+
+
+def edit_camera_rules(raw, durs, r):
+    k = r.choice(["subject_floor", "level_horizon", "separation", "extras_radius", "crowd_mute"])
+    raw.setdefault("shot_rules", {})[k] = True if k == "level_horizon" else r.choice([0.4, 0.9]) if k != "extras_radius" else r.choice([2.5, 4.0])
+    if k == "level_horizon":  # only differs from the default when a shot is rolled
+        r.choice(raw["shots"])["roll"] = 3
+    return f"shot_rules.{k}"
+
+
+def edit_frame_style(raw, durs, r):
+    sh = r.choice(raw["shots"])
+    sh["frame"] = dict(subjects=["ann"], size="medium")
+    raw.setdefault("style", {})["frame"] = dict(share=dict(medium=r.choice([0.4, 0.7])), headroom=dict(medium=r.choice([0.05, 0.2])))
+    return f"style.frame on {sh['at']}"
+
+
+def edit_transition(raw, durs, r):
+    sh = raw["shots"]
+    i = r.randrange(1, len(sh))
+    sh[i]["transition"] = r.choice(["dissolve", dict(type="dip", dur=0.3, color="#202020"), dict(type="wipe", dur=0.4, direction=r.choice(["left", "up"]))])
+    if r.random() < 0.5:
+        sh[0]["fade_in"] = r.choice([0.3, 0.6])
+    if r.random() < 0.5:
+        sh[-1]["fade_out"] = 0.4
+    return "transition/fade (mux-only)"
+
+
+NEUTRAL = {"edit_cards", "edit_captions", "edit_line_text", "edit_transition"}  # mux-only: no key and no digest may change (line text only while no cue or duration moves: checked per edit)
 EDITS = [edit_line_length, edit_line_text, edit_speaker, edit_shot_add, edit_shot_remove, edit_shot_retime, edit_shot_params, edit_style_shots, edit_blocking,
          edit_blocking_add, edit_blocking_remove, edit_place_null, edit_pose, edit_effect, edit_mid_walk, edit_gesture, edit_face, edit_narrator_beat,
          edit_crowd_beat, edit_props, edit_world_beat, edit_world_global, edit_set_params, edit_crowd_global, edit_preset, edit_look_x, edit_style,
-         edit_acting, edit_seed, edit_segments, edit_cards, edit_captions]
+         edit_acting, edit_seed, edit_segments, edit_cards, edit_captions, edit_move, edit_handheld, edit_frame, edit_camera_rules, edit_frame_style, edit_transition]
 
 
 # ---------------------------------------------------------------- the check

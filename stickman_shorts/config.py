@@ -5,7 +5,7 @@ import re
 import shlex
 from pathlib import Path
 
-from . import __version__, library
+from . import __version__, camera, library
 
 REPO = Path(__file__).resolve().parent.parent
 PRESETS = REPO / "presets"
@@ -30,7 +30,7 @@ KEYS = dict(world=("preset", "time", "landmarks", "palette", "crowd", "sets"), g
             beat=("line", "span", "gesture", "face", "target", "scale", "who", "crowd", "share", "toward", "world"),
             narrator=("name", "voice"), crowd=("count", "spread", "looks", "seed"),
             card=("at", "text", "style", "dur", "pos", "from", "to", "prefix", "suffix", "decimals"),
-            shot=("at", "type", "on", "target", "lens", "fstop", "set", "cam", "push"), landmark=("kind", "label", "color"))
+            shot=("at", "type", "on", "target", "lens", "fstop", "set", "cam", "push", *camera.SHOT_FIELDS), landmark=("kind", "label", "color"))
 q = shlex.quote  # for paths inside suggested commands
 
 DEFAULT_LOOK = dict(top="hoodie", top_color="#d9503f", accent=None, bottom="pants", bottom_color="#2c3346",
@@ -42,7 +42,7 @@ LOOK_COLORS = ("top_color", "accent", "bottom_color", "shoes", "hat_color")
 LOOK_RANGES = dict(build=(0.85, 1.2), height=(0.9, 1.1), face_scale=(1.0, 1.8))
 DEFAULTS = dict(
     fps=24, seed=3, format="vertical", shots="auto",
-    shot_rules=dict(max_len=5.0, min_len=1.6, establishing=1.6, outro=1.4, reactions=True),
+    shot_rules=dict(max_len=5.0, min_len=1.6, establishing=1.6, outro=1.4, reactions=True, **camera.SHOT_RULES),
     captions=dict(style="pop", max_words=4, max_chars=20, uppercase=True, title=True, colors={}),
     audio=dict(lead=0.6, gap=0.35, tail=1.2, ambience="park", ambience_db=-34, music=None, music_db=-20, duck=True, lufs=-14),
     grade=dict(preset="warm-film"), render=dict(quality="final", samples=24),
@@ -58,6 +58,7 @@ STYLE_DEFAULTS = dict(
     thumb=dict(at=None),
     acting=dict(talk_arms=1.0, talk_body=1.0, listen_nod=1.0, blink_interval=[2.4, 5.0]),
     audio=dict(duck_threshold=0.03, duck_ratio=8, true_peak=-1.0),
+    **camera.STYLE_CAMERA,
 )
 BROLL_TYPES = ("crowd", "wide", "overhead", "two")
 STYLE_ENUMS = {("shots", "opener"): ("wide", "overhead", "two"), ("shots", "speaker_first"): ("ots", "cu"), ("captions", "title_case"): ("upper", "as-is")}
@@ -82,7 +83,7 @@ BLOCK_KINDS = ("place", "walk", "pose", "effect")
 FOCUS_KINDS = ("town", "crowd", "landmark.left", "landmark.right")  # plus a cast id and set:<set id>[.<cam>]
 CUE_SYNTAXES = ("12.5", "line:3", "line:3+40%", "line:3+1.5s")  # seconds | before line 3 (style.shots.preroll) | % into the line | seconds into the line
 CARD_POSITIONS = ("top", "center", "bottom")
-TRANSITIONS = ("cut",)  # the only shot transition today; the validator uses this when `shots[].transition` arrives
+TRANSITIONS = camera.TRANSITIONS
 CROWD_SPREADS = ("street", "sidewalks", "around")
 SEGMENT_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 LINE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
@@ -153,6 +154,9 @@ def validate_style(st):
     boolean = lambda g, k: add(f"{g}.{k}", "must be true or false") if not isinstance(st[g][k], bool) else None
     for g in STYLE_DEFAULTS:
         if not isinstance(st.get(g), dict):
+            continue
+        if g in camera.STYLE_CAMERA:
+            camera.validate_style_group(g, st[g], add)
             continue
         for k in st[g]:
             if k not in STYLE_DEFAULTS[g]:
@@ -414,6 +418,7 @@ def validate(raw):
     for k in ("establishing", "outro"):
         if k in sr and _num(sr[k]) and sr[k] < (0.1 if k == "outro" else 0):
             add(f"shot_rules.{k}", "must be >= 0.1" if k == "outro" else "must be >= 0")
+    camera.check_rules(sr, add)
     eff = {k: sr.get(k, DEFAULTS["shot_rules"][k]) for k in ("min_len", "max_len")}
     if all(_num(v) and v > 0 for v in eff.values()) and eff["min_len"] > eff["max_len"]:
         add("shot_rules.min_len", "must be <= max_len")
@@ -789,6 +794,8 @@ def validate(raw):
                 if "on" in s and s["on"] is not None and s["on"] not in ids:
                     add(f"{p}.on", f"unknown cast id \"{s['on']}\"")
                 typ = s.get("type")
+                camera.check_shot(p, s, add, ids, sets, lambda st: idx.get(sets[st], {}).get("meta", {}).get("parts"),
+                                  lambda st: set(cams(st)) if st in sets else {c for k in sets for c in cams(k)})
                 if typ == "set" and "set" not in s:
                     add(f"{p}.set", "required for set shots")
                 if "set" in s:

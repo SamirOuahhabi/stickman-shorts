@@ -53,6 +53,16 @@ Capability note: with `eleven_v4`, direction tags in square brackets inside the 
 
 `stickman all <episode> [--draft]` runs prep, plan, render and mux. `stills`, `render`, `mux` and `all` run any stale earlier step themselves.
 
+### Camera work (explicit shots)
+
+Fields and rules: `docs/CONFIG.md` (Camera), `stickman caps --json` (`camera`, `shot_rules`, `style.frame`), SPEC.md 11.9.
+
+- Move: add `"move": {"type": "push", "amount": 1.2}` to a shot (types `push pull pan tilt orbit dolly follow`; `amount` is metres for push, pull and dolly, degrees for pan, tilt and orbit; `follow` takes none; optional `ease`, `from`, `to`, `subject`). Shake: `"handheld": {"amount": 0.3}`. Roll: `"roll": 4`.
+- Transition into a shot: `"transition": {"type": "dissolve", "dur": 0.5}` (`dip` takes `color`, `wipe` takes `direction`); `"fade_in": 0.5` on the first shot, `"fade_out": 0.5` on the last. They show only in `mux` output (`build/frames_tr/`), never in stills or `render`.
+- Framed shot: `"frame": {"subjects": ["ann"], "size": "medium", "side": "left"}` (optional `headroom`, `lead`, `lens`, `angle`, `from`, `subject_share`). A prop part is `"<set id>.<part>"`.
+- Read the result in `build/resolved.json` (`stickman resolve <episode>`; `stills` also writes it), per shot: `poses.start|middle|end.camera` (location, rotation_deg, aim, lens) and `subject_box`; `composition` (`subject_area_share`, `subject_height_share`, `thirds.rows/cols/min`, `horizon_deg`, `pitch_deg`); `speaker` (`face_in_frame`, `face_unoccluded`); `cast_boxes`; `framing` (`targets`, `measured`, `nudge`, `distance`, `fallback`, `floor`); top-level `warnings`. Each warning names the shot; the frame was not solved when `framing.solved` is false.
+- Opt-in rules in `shot_rules`: `subject_floor`, `level_horizon`, `extras_radius`, `separation`, `crowd_mute`.
+
 ## 4. Changes
 
 | Change | Run |

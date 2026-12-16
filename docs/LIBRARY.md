@@ -57,12 +57,12 @@ def build(ctx, root, params):   # sets and props
     ctx.obj("floor", ctx.box(12, 10, 0.1, -0.1), ctx.env(ctx.P["walk"]), root, loc=(0, 4, 0), smooth=False)
     return dict(marks={"spot": dict(pos=[0, 2, 0], facing_deg=0)},
                 cams={"establish": dict(pos=[0, -6, 2.4], look=[0, 2, 1.1], lens=32)},
-                parts={})        # named objects effects may animate
+                parts={})        # named objects effects may animate, and camera subjects
 
 def apply(ctx, target, start, end, params):   # effects; leave the target as it should stay after `end`
 ```
 
-- `root` is an empty at the asset's origin. +Y is into the scene, the camera looks from -Y, metres, ground at z = 0. Marks, cams and parts are local to `root`; `facing_deg` 0 faces the camera, positive turns toward +X. The names returned must equal the ones in asset.json (the engine warns otherwise).
+- `root` is an empty at the asset's origin. +Y is into the scene, the camera looks from -Y, metres, ground at z = 0. Marks, cams and parts are local to `root`; `facing_deg` 0 faces the camera, positive turns toward +X. The names returned must equal the ones in asset.json (the engine warns otherwise). Parts are also camera subjects: a shot's `frame.subjects` or `move.subject` may be `"<set id>.<part>"`. A prop built inside a set is addressable only when the set re-exports it in its own `parts`. List the parts in asset.json as `"parts": {name: one-line description}` (`<n>` in a name stands for a number, e.g. `lamp_head_<n>`): `stickman library show <set>` prints them, and `validate` rejects an unknown part of a set that lists its parts (a set that lists none is not checked: the engine warns and keeps the static framing).
 - `params` arrive resolved: defaults filled in, values checked against asset.json.
 - Use only `ctx` (plus `math`, `random`, `mathutils`, and `bpy`/`bmesh` inside functions): the module is imported without Blender by `library check`, so no `import bpy` at module level. Never read files or the network.
 
