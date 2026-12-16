@@ -32,9 +32,12 @@ def cast_of(n):
 
 class StyleCharacterTests(unittest.TestCase):
     def test_defaults_and_values(self):
-        self.assertEqual(config.STYLE_DEFAULTS["character"], dict(design="classic", extras_mute=0.5))
+        self.assertEqual(config.STYLE_DEFAULTS["character"], dict(design="classic", face="round", extras_mute=0.5))
         for d in ("classic", "bean"):
             self.assertEqual(errs(ep(style=dict(character=dict(design=d)))), [], d)
+        for fc in config.CHARACTER_FACES:
+            self.assertEqual(errs(ep(style=dict(character=dict(design="bean", face=fc)))), [], fc)
+        self.assertTrue(any("must be one of round, dot, soft, pill" in e for e in errs(ep(style=dict(character=dict(face="oval"))))))
         self.assertEqual(errs(ep(style=dict(character=dict(extras_mute=0)))), [])
         self.assertEqual(errs(ep(style=dict(character=dict(extras_mute=1)))), [])
 
@@ -132,8 +135,11 @@ class SceneAndCacheTests(unittest.TestCase):
     def test_bean_is_in_scene_json_and_changes_the_segment_key(self):
         base, _ = scene_of(ep())
         bean, _ = scene_of(ep(style=dict(character=dict(design="bean"))))
-        self.assertEqual(bean["style"]["character"], dict(design="bean", extras_mute=0.5))
+        self.assertEqual(bean["style"]["character"], dict(design="bean", face="round", extras_mute=0.5))
         self.assertNotEqual(segments.keys_of(base, EXTRA), segments.keys_of(bean, EXTRA))
+        dot, _ = scene_of(ep(style=dict(character=dict(design="bean", face="dot"))))
+        self.assertEqual(dot["style"]["character"]["face"], "dot")
+        self.assertNotEqual(segments.keys_of(dot, EXTRA), segments.keys_of(bean, EXTRA))
         muted, _ = scene_of(ep(style=dict(character=dict(design="bean", extras_mute=0.2))))
         self.assertNotEqual(segments.keys_of(muted, EXTRA), segments.keys_of(bean, EXTRA))
 
@@ -149,6 +155,8 @@ class CapsTests(unittest.TestCase):
         self.assertEqual(c["character"], dict(designs=["classic", "bean"], max_cast=6))
         self.assertEqual(c["style"]["character.design"]["enum"], ["classic", "bean"])
         self.assertEqual(c["style"]["character.design"]["default"], "classic")
+        self.assertEqual(c["style"]["character.face"]["enum"], ["round", "dot", "soft", "pill"])
+        self.assertEqual(c["style"]["character.face"]["default"], "round")
         self.assertEqual(c["style"]["character.extras_mute"]["default"], 0.5)
         for k in config.BEAN_FACE_RANGES:
             self.assertEqual(c["face"][k]["designs"], ["bean"], k)

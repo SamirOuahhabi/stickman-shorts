@@ -505,7 +505,7 @@ def build_character(cid, o, pos, facing, extra=False):
 
 
 # ---------------------------------------------------------------- character design "bean" (style.character.design)
-CHAR = dict(design="classic", extras_mute=0.5)  # scene["style"]["character"], filled in run()
+CHAR = dict(design="classic", face="round", extras_mute=0.5)  # scene["style"]["character"], filled in run()
 # metres at height 1.0. Hand targets of the arm gestures are in limb-length units (bean_arm_pose), so the arms can be changed here alone.
 BEAN = dict(head=(0.33, 0.305, 0.295), head_col="#fbe9d2", extra_head="#ddd2c3", hat_dark="#3d4a5c", head_shade=0.95, head_outline=0.012, outline=0.011,
             head_seat=0.88, neck=-0.04, hat_lift=0.1, torso_len=0.56, torso_r=0.225, torso_sy=0.84, below=0.12, sh_w=0.2, sh_drop=0.14, hip_w=0.105,
@@ -516,7 +516,19 @@ BEAN = dict(head=(0.33, 0.305, 0.295), head_col="#fbe9d2", extra_head="#ddd2c3",
             ots_edge=0.3,  # the most of the frame width the over-the-shoulder foreground head may cover (classic: None, no swing: its framing stays as it always was)
             cu_clear=True)  # a close-up swings round to the front until no neighbour's head is in frame (classic: never, its framing stays as it always was)
 BEAN_FACE = dict(el=-0.18, sep=0.34, ew=0.17, eh=0.225, ot=0.022, pr=0.125, hl=0.03, brow=(0.12, 0.07, 0.065), mouth=(0.43, 0.20, 0.052, 0.16),
-                 white="#ffffff", pupil="#17141a", stroke="#17141a", tongue="#e8735f", blush="#f3a79c", smile0=0.15)
+                 white="#ffffff", pupil="#17141a", stroke="#17141a", tongue="#e8735f", blush="#f3a79c", smile0=0.15,
+                 face="round", bg=1.0, btg=1.0, bu=0.45, sg=1.0, tsh=0.0, shw=0.95, shy=0.2, lm=2.4, gk=1.25, xe=None, bpos=None)
+# style.character.face: what each new face overrides in BEAN_FACE. bg, btg, bu: brow gain, tilt gain, travel; sg: mouth smile per unit of msm; tsh: the tongue follows the smile
+# curve; shw, shy, lm: the shut-eye line's width, height and thickness; gk: glasses lens size; xe: an extra's eye (w, h); bpos: blush (x, y, w, h)
+# gsx, gsy: the gaze shift as a share of the eye's width and height (soft: the pupil moves, dot and pill: the whole eye); lid0: soft's lid at rest, py0: its pupil's rest height (share of eh), lash: its lash thickness
+FACE_STYLES = dict(
+    dot=dict(face="dot", el=-0.10, sep=0.31, ew=0.088, eh=0.17, ot=0.02, hl=0.02, brow=(0.11, 0.06, 0.075), bg=1.6, btg=1.6, bu=1.0, gsx=0.7, gsy=0.3,
+             mouth=(0.42, 0.30, 0.06, 0.22), smile0=0.75, sg=1.2, tsh=1.0, shw=1.45, shy=0.0, lm=2.4, gk=1.6, xe=(0.06, 0.1), bpos=(0.44, -0.2, 0.07, 0.035)),
+    pill=dict(face="pill", el=-0.10, sep=0.38, ew=0.09, eh=0.165, ot=0.02, hl=0.02, brow=(0.12, 0.06, 0.07), bg=1.6, btg=1.6, bu=1.0, gsx=0.7, gsy=0.25,
+              mouth=(0.42, 0.30, 0.06, 0.22), smile0=0.75, sg=1.2, tsh=1.0, shw=1.45, shy=0.0, lm=2.4, gk=1.5, xe=(0.06, 0.1), bpos=(0.5, -0.2, 0.07, 0.035)),
+    soft=dict(face="soft", el=-0.11, sep=0.33, ew=0.145, eh=0.19, ot=0.02, pr=0.13, hl=0.02, brow=(0.12, 0.06, 0.06), bg=1.6, btg=1.6, bu=0.8, gsx=0.45, gsy=0.3,
+              mouth=(0.42, 0.30, 0.06, 0.22), smile0=0.75, sg=1.2, tsh=1.0, shw=1.0, shy=0.2, lm=2.4, gk=1.25, xe=(0.055, 0.09), bpos=(0.5, -0.22, 0.08, 0.04),
+              lid0=0.2, py0=-0.25, lash=0.03))
 FACE_NEW = dict(gaze_x=0.0, gaze_y=0.0, brow_l=0.0, brow_r=0.0, tilt_l=0.0, tilt_r=0.0, lid=0.0, lid_l=0.0, lid_r=0.0,
                 mouth_open=0.0, mouth_round=0.0, mouth_smile=0.0, mouth_skew=0.0, shut=0.0, shut_l=0.0, shut_r=0.0, happy=0.0)  # face beat keys only the bean face has, with their neutral values
 
@@ -644,6 +656,56 @@ def face_strip(name, parent, mat, hp, layer, gen, keys, fk, ny=6):
     return ob
 
 
+def blob(cx, k, w, h, pill, lid=0.0, lb=0.0, slant=0.0, tilt=0.0, dx=0.0, dy=0.0, hs=0.0):
+    """a solid eye of the dot (an upright oval) or pill (flat sides, round caps) face: half-width w, half-height h, cut by an upper lid line
+    (lid, slant) and a lower lid (lb) like eye_shapes, sheared by tilt (+ lowers the inner end), shifted by (dx, dy), squashed flat by hs"""
+    fl, tb = (h - w if pill else 0.0), []
+    xs = cosx(w)
+    for x in xs:
+        a = fl + (h - fl) * math.sqrt(max(0.0, 1 - (x / w) ** 2))
+        t, b = max(-a, min(a, h * (1 - 2 * lid) + slant * k * x)), min(a, max(-a, -h * (1 - 2 * lb)))
+        t, b = (t, b) if t > b else ((t + b) / 2,) * 2
+        sh = tilt * k * x + dy
+        tb.append(((t + sh) * (1 - hs), (b + sh) * (1 - hs)))
+    return [(cx + dx + x, v[0]) for x, v in zip(xs, tb)], [(cx + dx + x, v[1]) for x, v in zip(xs, tb)]
+
+
+def new_eye(cid, skull, hp, F, fk, k, cx, s_, L0):
+    """one eye (the strips and their channels, as the round face has them) of the dot, pill and soft faces. dot, pill: a solid ink shape with a glint; gaze
+    shifts the whole eye, `bt` (the brow tilt) tilts it. soft: a white eye with its upper lid covering the top fifth at rest, a big pupil on the lower lid
+    and one thick lash line; a wide eye (`sz`) lifts the lid"""
+    ink, white = ink_flat(F.pupil), ink_flat("#ffffff")
+    gsx, gsy = F.gsx * F.ew, F.gsy * F.eh
+    sz = {"sz" + s_: (dict(s=1.4), 0.4)}
+    if F.face != "soft":
+        def gen(lid=0.0, lb=0.0, slant=0.0, tilt=0.0, gx=0.0, gy=0.0, s=1.0, hs=0.0):
+            return blob(cx, k, F.ew * (1 + (s - 1) * 0.3), F.eh * (1 + (s - 1) * 1.1), F.face == "pill", lid, lb, slant, tilt, gx * gsx, gy * gsy, hs)
+        face_strip(f"{cid}_eye", skull, ink, hp, L0 + 1, gen,
+                   {"lid" + s_: [(dict(lid=l), l) for l in (0.25, 0.5, 0.75, 1.0)], "lb" + s_: [(dict(lb=l), l) for l in (0.5, 1.0)], "sl" + s_: (dict(slant=1.0), 1.0),
+                    "sh" + s_: (dict(hs=1.0), 1.0), "bt" + s_: (dict(tilt=0.9), 0.5), "gx": (dict(gx=1.0), 1.0), "gy": (dict(gy=1.0), 1.0), **sz}, fk)
+
+        def hl(lid=0.0, gx=0.0, gy=0.0, hs=0.0):  # the glint goes out when the lid covers it
+            r = F.hl * max(0.0, 1 - lid / 0.35)
+            return tuple([(x, y * (1 - hs)) for x, y in side] for side in ellipse(cx + gx * gsx + 0.34 * F.ew, gy * gsy + 0.4 * F.eh, r, r))
+    else:
+        def gen(which, lid=0.0, lb=0.0, slant=0.0, gx=0.0, gy=0.0, s=1.0, wide=0.0, hs=0.0):
+            ew, eh = F.ew * s, F.eh * s
+            lid = F.lid0 * (1 - wide) + (1 - F.lid0) * lid
+            o_, w_, p_ = eye_shapes(cx, k, ew, eh, lid, lb, slant, 0.0, gx * gsx, F.py0 * eh + gy * gsy, F.pr)
+            res = (w_, p_, ([(x, y + F.lash) for x, y in w_[0]], [(x, y - F.lash * 0.3) for x, y in w_[0]]))[which]
+            return tuple([(x, y * (1 - hs)) for x, y in side] for side in res)
+        keys = {"lid" + s_: [(dict(lid=l), l) for l in (0.25, 0.5, 0.75, 1.0)], "lb" + s_: [(dict(lb=l), l) for l in (0.5, 1.0)], "sl" + s_: (dict(slant=1.0), 1.0),
+                "sh" + s_: (dict(hs=1.0), 1.0), "sz" + s_: (dict(s=1.2, wide=1.0), 0.4)}
+        for which, nm, mat, layer, extra in ((0, "eyew", white, L0 + 1, {}), (1, "pupil", ink, L0 + 2, dict(gx=(dict(gx=1.0), 1.0), gy=(dict(gy=1.0), 1.0))), (2, "lash", ink, L0 + 3, {})):
+            face_strip(f"{cid}_{nm}", skull, mat, hp, layer, lambda which=which, **p: gen(which, **p), {**keys, **extra}, fk)
+
+        def hl(lid=0.0, gx=0.0, gy=0.0, hs=0.0):
+            r, py = F.hl * max(0.0, 1 - lid / 0.35), F.py0 * F.eh + gy * gsy
+            return tuple([(x, y * (1 - hs)) for x, y in side] for side in ellipse(cx + gx * gsx + 0.3 * F.pr, py + 0.35 * F.pr, r, r))
+    face_strip(f"{cid}_hl", skull, white, hp, L0 + 4, hl,
+               {"hl" + s_: (dict(lid=0.35), 0.35), "gx": (dict(gx=1.0), 1.0), "gy": (dict(gy=1.0), 1.0), "sh" + s_: (dict(hs=1.0), 1.0)}, fk)
+
+
 def build_bean_face(cid, skull, R3, F, fk, extra):
     """eyes, brows, mouth (and blush) on the head. Channels (fk): per side S in R, L: lidS, lbS, slS (upper lid slant), szS (eye size), brS, btS
     (brow raise, tilt), hlS; shared: gx, gy (pupils), msm, msk, mop, mrd, mto (mouth smile, skew, open, round, tongue); extras: blink, msm."""
@@ -653,57 +715,62 @@ def build_bean_face(cid, skull, R3, F, fk, extra):
     S = lambda k: "R" if k < 0 else "L"
     if not extra:
         for k in (-1, 1):
-            face_strip(f"{cid}_blush", skull, ink_flat(F.blush), hp, L0, lambda k=k: ellipse(k * (F.sep + F.ew * 0.75), -F.eh * 1.2, F.ew * 0.55, F.eh * 0.24), {}, fk)
+            bx, by_, bw, bh = F.bpos or (F.sep + F.ew * 0.75, -F.eh * 1.2, F.ew * 0.55, F.eh * 0.24)
+            face_strip(f"{cid}_blush", skull, ink_flat(F.blush), hp, L0, lambda k=k: ellipse(k * bx, by_, bw, bh), {}, fk)
     for k in (-1, 1):
         cx, s_ = k * F.sep, S(k)
         if extra:  # a dot that closes to a slit in a blink
-            face_strip(f"{cid}_eye", skull, ink_flat(F.pupil), hp, L0 + 1, lambda h=1.0, cx=cx: ellipse(cx, 0, F.ew * 0.4, F.eh * 0.45 * h),
+            face_strip(f"{cid}_eye", skull, ink_flat(F.pupil), hp, L0 + 1, lambda h=1.0, cx=cx: ellipse(cx, 0, (F.xe or (F.ew * 0.4, 0))[0], (F.xe[1] if F.xe else F.eh * 0.45) * h),
                        {"blink": (dict(h=0.12), 1.0)}, fk)
             continue
-        base = eye_shapes(cx, k, F.ew, F.eh, 0, 0, 0, F.ot, 0, 0, F.pr)
-        for which, nm, mat, layer in ((0, "eyeo", ink, L0), (1, "eyew", ink_flat(F.white), L0 + 1), (2, "pupil", ink_flat(F.pupil), L0 + 2)):
-            def gen(lid=0.0, lb=0.0, slant=0.0, gx=0.0, gy=0.0, s=1.0, hs=0.0, which=which, cx=cx, k=k):
-                ew, eh = F.ew * s, F.eh * s
-                o_, w_, p_ = eye_shapes(cx, k, ew, eh, lid, lb, slant, F.ot, gx * (ew - F.pr), gy * (eh - F.pr), F.pr)
-                if which == 0:  # the outline keeps its thickness around the white: its y follows the white's change, its x the eye size
-                    res = tuple([(cx + (a[0] - cx) * s, a[1] + (c[1] - b[1])) for a, b, c in zip(base[0][i], base[1][i], w_[i])] for i in (0, 1))
-                else:
-                    res = (o_, w_, p_)[which]
-                return tuple([(x, y * (1 - hs)) for x, y in side] for side in res)  # hs 1: flat, no area (the eye is shut: the line `eyec` shows instead)
-            keys = {"lid" + s_: [(dict(lid=l), l) for l in (0.25, 0.5, 0.75, 1.0)], "lb" + s_: [(dict(lb=l), l) for l in (0.5, 1.0)],
-                    "sl" + s_: (dict(slant=1.0), 1.0), "sz" + s_: (dict(s=1.4), 0.4), "sh" + s_: (dict(hs=1.0), 1.0)}
-            if which == 2:
-                keys.update(gx=(dict(gx=1.0), 1.0), gy=(dict(gy=1.0), 1.0))
-            face_strip(f"{cid}_{nm}", skull, mat, hp, layer, gen, keys, fk)
+        if F.face != "round":
+            new_eye(cid, skull, hp, F, fk, k, cx, s_, L0)
+        else:
+            base = eye_shapes(cx, k, F.ew, F.eh, 0, 0, 0, F.ot, 0, 0, F.pr)
+            for which, nm, mat, layer in ((0, "eyeo", ink, L0), (1, "eyew", ink_flat(F.white), L0 + 1), (2, "pupil", ink_flat(F.pupil), L0 + 2)):
+                def gen(lid=0.0, lb=0.0, slant=0.0, gx=0.0, gy=0.0, s=1.0, hs=0.0, which=which, cx=cx, k=k):
+                    ew, eh = F.ew * s, F.eh * s
+                    o_, w_, p_ = eye_shapes(cx, k, ew, eh, lid, lb, slant, F.ot, gx * (ew - F.pr), gy * (eh - F.pr), F.pr)
+                    if which == 0:  # the outline keeps its thickness around the white: its y follows the white's change, its x the eye size
+                        res = tuple([(cx + (a[0] - cx) * s, a[1] + (c[1] - b[1])) for a, b, c in zip(base[0][i], base[1][i], w_[i])] for i in (0, 1))
+                    else:
+                        res = (o_, w_, p_)[which]
+                    return tuple([(x, y * (1 - hs)) for x, y in side] for side in res)  # hs 1: flat, no area (the eye is shut: the line `eyec` shows instead)
+                keys = {"lid" + s_: [(dict(lid=l), l) for l in (0.25, 0.5, 0.75, 1.0)], "lb" + s_: [(dict(lb=l), l) for l in (0.5, 1.0)],
+                        "sl" + s_: (dict(slant=1.0), 1.0), "sz" + s_: (dict(s=1.4), 0.4), "sh" + s_: (dict(hs=1.0), 1.0)}
+                if which == 2:
+                    keys.update(gx=(dict(gx=1.0), 1.0), gy=(dict(gy=1.0), 1.0))
+                face_strip(f"{cid}_{nm}", skull, mat, hp, layer, gen, keys, fk)
 
-        def hl(lid=0.0, gx=0.0, gy=0.0, hs=0.0, cx=cx):  # the catch light goes out when the lid covers it
-            px, py, r = gx * (F.ew - F.pr), gy * (F.eh - F.pr), F.hl * max(0.0, 1 - lid / 0.35)
-            return tuple([(x, y * (1 - hs)) for x, y in side] for side in ellipse(cx + px - F.pr * 0.36, py + F.pr * 0.36, r, r))
-        face_strip(f"{cid}_hl", skull, ink_flat("#ffffff"), hp, L0 + 3, hl,
-                   {"hl" + s_: (dict(lid=0.35), 0.35), "gx": (dict(gx=1.0), 1.0), "gy": (dict(gy=1.0), 1.0), "sh" + s_: (dict(hs=1.0), 1.0)}, fk)
+            def hl(lid=0.0, gx=0.0, gy=0.0, hs=0.0, cx=cx):  # the catch light goes out when the lid covers it
+                px, py, r = gx * (F.ew - F.pr), gy * (F.eh - F.pr), F.hl * max(0.0, 1 - lid / 0.35)
+                return tuple([(x, y * (1 - hs)) for x, y in side] for side in ellipse(cx + px - F.pr * 0.36, py + F.pr * 0.36, r, r))
+            face_strip(f"{cid}_hl", skull, ink_flat("#ffffff"), hp, L0 + 3, hl,
+                       {"hl" + s_: (dict(lid=0.35), 0.35), "gx": (dict(gx=1.0), 1.0), "gy": (dict(gy=1.0), 1.0), "sh" + s_: (dict(hs=1.0), 1.0)}, fk)
 
         def shut(th=0.0, arc=0.0, cx=cx):  # a shut eye: one clean line, sagging (relaxed, a blink) or arched (-> `happy`)
-            return stroke(cx, -F.eh * 0.2, F.ew * 0.95, th * F.ot * 2.4, lambda t: arc * F.eh * 0.55 * (1 - t * t))
+            return stroke(cx, -F.eh * F.shy, F.ew * F.shw, th * F.ot * F.lm, lambda t: arc * F.eh * 0.55 * (1 - t * t))
         face_strip(f"{cid}_eyec", skull, ink, hp, L0 + 3, shut, {"sh" + s_: (dict(th=1.0), 1.0), "ar" + s_: (dict(arc=1.0), 1.0)}, fk)
         bl, bt, by = F.brow
 
         def brow(up=0.0, tilt=0.0, arch=0.0, cx=cx, k=k):
-            return stroke(cx + k * bl * 0.08, F.eh + by + up * F.eh * 0.45, bl, bt, lambda t: tilt * bl * k * t + arch * bl * (1 - t * t))
-        face_strip(f"{cid}_brow", skull, ink, hp, L0 + 4, brow, {"br" + s_: (dict(up=1.0, arch=0.35), 1.0), "bt" + s_: (dict(tilt=0.5), 0.5)}, fk)
+            return stroke(cx + k * bl * 0.08, F.eh + by + up * F.eh * F.bu, bl, bt, lambda t: tilt * bl * k * t + arch * bl * (1 - t * t))
+        face_strip(f"{cid}_brow", skull, ink, hp, L0 + 4, brow, {"br" + s_: (dict(up=F.bg, arch=0.35 * F.bg), 1.0), "bt" + s_: (dict(tilt=0.5 * F.btg), 0.5)}, fk)
     md, mw, mt, mh = F.mouth
 
     def mouth(w=1.0, smile=F.smile0, open=0.0, up=0.0, skew=0.0):
         W, dep = mw * w * (0.45 if extra else 1.0), open * mh
         return stroke(skew * W * 0.2, -md, W, mt, lambda t: W * (0.5 * smile * (t * t - 0.4) + 0.3 * skew * t), up=dep * up, dn=dep)
-    keys = {"msm": (dict(smile=F.smile0 + 1.0), 1.0)}
+    keys = {"msm": (dict(smile=F.smile0 + F.sg), 1.0)}
     if not extra:
         keys.update(msk=(dict(skew=1.0), 1.0), mop=(dict(open=1.0, up=0.2), 1.0), mrd=(dict(w=0.42, open=0.85, up=1.0), 1.0))
     face_strip(f"{cid}_mouth", skull, ink, hp, L0 + 1, mouth, keys, fk, 8)
     if not extra:
-        def tongue(open=0.0):
+        def tongue(open=0.0, smile=F.smile0):  # the smile curve drops the middle of the mouth
             dep = open * mh
-            return ellipse(0, -md - dep * 0.68, mw * 0.5, dep * 0.27)
-        face_strip(f"{cid}_tongue", skull, ink_flat(F.tongue), hp, L0 + 2, tongue, {"mto": (dict(open=1.0), 1.0)}, fk)
+            return ellipse(0, -md - dep * 0.68 - F.tsh * mw * 0.2 * smile, mw * 0.5, dep * 0.27)
+        face_strip(f"{cid}_tongue", skull, ink_flat(F.tongue), hp, L0 + 2, tongue,
+                   {"mto": (dict(open=1.0), 1.0), **({"msm": (dict(smile=F.smile0 + F.sg), 1.0)} if F.tsh else {})}, fk)
 
 
 def build_bean(cid, o, pos, facing, extra=False):
@@ -770,12 +837,13 @@ def build_bean(cid, o, pos, facing, extra=False):
     fk = j["fk"] = {}
     j["fl"] = {}
     q = o["face_scale"] / DEFAULT_LOOK["face_scale"]  # face_scale resizes the features (1.0 at its default)
-    F = dict(BEAN_FACE, ew=BEAN_FACE["ew"] * q, eh=BEAN_FACE["eh"] * q, pr=BEAN_FACE["pr"] * q, hl=BEAN_FACE["hl"] * q,
-             brow=tuple(v * q for v in BEAN_FACE["brow"]), mouth=tuple(v * q for v in BEAN_FACE["mouth"]))
+    B = dict(BEAN_FACE, **FACE_STYLES.get(CHAR.get("face"), {}))  # style.character.face
+    F = dict(B, ew=B["ew"] * q, eh=B["eh"] * q, pr=B["pr"] * q, hl=B["hl"] * q,
+             brow=tuple(v * q for v in B["brow"]), mouth=tuple(v * q for v in B["mouth"]))
     build_bean_face(cid, sk, P.head, F, fk, extra)
     if o["glasses"]:
         g = SimpleNamespace(**F)
-        r, hp = max(g.ew, g.eh) * 1.25 * rx, face_point(P.head, g.el)
+        r, hp = max(g.ew, g.eh) * g.gk * rx, face_point(P.head, g.el)
         for k in (-1, 1):
             p = hp(k * g.sep, 0, 9)
             obj(cid + "_lens", torus(r, 0.02 * rx, seg=28, sides=6), INK, sk, p, p.normalized().to_track_quat("-Y", "Z").to_euler())
@@ -1111,7 +1179,10 @@ def bean_face(j, f, brow, eyes, smile, mouth_e, closed, fx):
     fkey(j, "gy", f, fx["gaze_y"] * (q if fx["gaze_y"] < 0 else q * q))
     r = clamp(fx["mouth_round"])
     o = clamp(0.9 * mouth_e + fx["mouth_open"])
-    fkey(j, "msm", f, clamp(0.85 * smile + fx["mouth_smile"], -1.15, 1.0))
+    m = clamp(0.85 * smile + fx["mouth_smile"], -1.15, 1.0)
+    if CHAR.get("face", "round") != "round" and m < 0:
+        m = max(2.4 * m, -1.3)  # the new faces rest in a smile: a frown needs a longer way
+    fkey(j, "msm", f, m)
     fkey(j, "msk", f, fx["mouth_skew"])
     fkey(j, "mop", f, o * (1 - r))
     fkey(j, "mrd", f, r)
@@ -1139,11 +1210,38 @@ def animate(chars, frames, N, FPS, seed, scene, cast=None):
             blinks.update(int(t * FPS) + k for k in range(-1, 3)); t += rnd.uniform(*blink_gap)
         ph = 2.1 * ci
         others = [o for k, o in chars.items() if k != cid]
+        lively = bool(j.get("bean")) and CHAR.get("face", "round") != "round"  # the new faces only (round keeps its look): eye line, more blinks, stressed syllables
+        if lively:
+            gl, gr_ = [], random.Random(seed * 977 + ci)  # glances away: (start, end, side) in frames, from a stream of their own
+            t = gr_.uniform(1.5, 4.0)
+            while t * FPS < N:
+                d_ = gr_.uniform(0.35, 0.8)
+                gl.append((int(t * FPS), int((t + d_) * FPS), gr_.choice((-1, 1))))
+                t += d_ + gr_.uniform(2.5, 6.0)
+            starts = [ln["start"] for ln in scene.get("lines", []) if ln.get("who") == cid and gr_.random() < 0.5]  # now and then a line starts with a blink
+            for f0 in starts + [g[0] for g in gl]:  # ... and so does a glance
+                blinks.update(f0 + k for k in range(-1, 3))
         fs = j["fs"]
         trk, poses = (cast["ms"].get(cid), cast["poses"].get(cid, [])) if cast else (None, [])
 
         def ev(f):
             return envv[f] if f < len(envv) else 0.0
+
+        def eye_line(f):
+            """-> (gaze_x, gaze_y): toward the nearest other character within 6 m (none: the lens), a glance away now and then"""
+            def at(oid, o):
+                m = cast["ms"].get(oid) if cast else None
+                return (m.pos(f), m.yaw(f)) if m else (o["pos"], o["facing"])
+            me, yaw = at(cid, c)
+            near = [(dv.length, dv) for dv in ((at(k, o)[0] - me).to_2d().to_3d() for k, o in chars.items() if k != cid) if dv.length < 6.0]
+            if not near:
+                return 0.0, 0.0
+            dv = Matrix.Rotation(-math.radians(yaw), 3, "Z") @ min(near, key=lambda n: n[0])[1]  # in the character's frame: -Y ahead, +X its left on screen when it faces us
+            ang = math.atan2(dv.x, -dv.y)
+            gx = clamp(ang / math.radians(40), -1.0, 1.0) if abs(ang) < math.radians(110) else 0.0
+            g = max([clamp(min((f - a) / 3, (b - f) / 3)) for a, b, _ in gl if a - 3 <= f <= b + 3] or [0.0])
+            side = next((sd for a, b, sd in gl if a - 3 <= f <= b + 3), 1)
+            return gx + g * (-0.6 * side - gx * 0.5), 0.3 * g
 
         for f in frames:
             t, e = f / FPS, ev(f)
@@ -1219,6 +1317,15 @@ def animate(chars, frames, N, FPS, seed, scene, cast=None):
                 w = blend_in(f, fe["start"], fe["end"], fe.get("ramp", 8))
                 for k, v0 in FACE_NEW.items():
                     fx[k] += w * (fe.get(k, v0) - fx[k])
+            if lively:  # an explicit gaze in a face beat wins; the rest: the eye line, and a brow and lid twitch on a stressed syllable
+                wg = max([blend_in(f, fe["start"], fe["end"], fe.get("ramp", 8)) for fe in faces if "gaze_x" in fe or "gaze_y" in fe] or [0.0])
+                ax, ay = eye_line(f)
+                fx["gaze_x"] += (1 - wg) * ax
+                fx["gaze_y"] += (1 - wg) * ay
+                st = clamp((e - sum(ev(i) for i in range(max(0, f - 10), f)) / max(1, min(f, 10))) * 2.5) if e > 0.05 else 0.0
+                fx["brow_l"] += 0.35 * st
+                fx["brow_r"] += 0.35 * st
+                fx["lid"] += 0.05 * st
             if trk or poses:  # SPEC 10: blocking drives where the cast stands, walks and sits
                 if cast_pose(poses, f) == "sit":  # seated: thighs forward, shins down; sway may sink the hips but never lift them off the seat
                     hip_z = d.sit_hip + min(0.0, hip_z - d.hip_h)
