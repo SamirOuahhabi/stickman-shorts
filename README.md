@@ -114,7 +114,7 @@ The scaffold has a narrator and two cast members; narrator lines alternate with 
 
 ## Places and blocking (v3)
 
-Episodes can leave the street. A **set** is a place from the asset library (`library/sets`: `street`, `teleporter_hall`, `airport_gate`, `plane_cabin`); **blocking** says who is where and doing what: `place` (a cut to a mark, or `null` to hide), `walk`, `pose` `sit`/`stand`, and `effect` (`teleport_scan`, `teleport_out`, `teleport_in`). Everything is optional: an episode without `world.sets`, `blocking` or set shots renders as before.
+Episodes can leave the street. A **set** is a place from the asset library (`library/sets`: `street`, `teleporter_hall`, `airport_gate`, `plane_cabin`, `room` (a parametric closed interior with walls, floor and ceiling: home, office, classroom, shop, waiting room; cams `wide`, `left`, `right`, `door`, `window`, `high` and per dressing `sofa`, `desk_1`, `desk_2`, `board`, `rows`, `shelves`, `counter`, `seats`, `display`; depth from 4.5 m, classroom from 6 m), `void` (an abstract stage for explainers)); **blocking** says who is where and doing what: `place` (a cut to a mark, or `null` to hide), `walk`, `pose` `sit`/`stand`, and `effect` (`teleport_scan`, `teleport_out`, `teleport_in`). Everything is optional: an episode without `world.sets`, `blocking` or set shots renders as before.
 
 ```json
 "world": { "sets": { "gate": { "use": "airport_gate", "params": { "board_rows": "GATE A  7H  BOARDING|GATE B  9H  ON TIME" } } } },
