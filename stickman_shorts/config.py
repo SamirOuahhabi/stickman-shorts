@@ -738,8 +738,10 @@ def validate(raw):
                 add(f"{p}.words", "give span or words, not both")
             elif not (isinstance(wk, list) and len(wk) in (1, 2) and all(isinstance(x, int) and not isinstance(x, bool) and x >= 1 for x in wk) and wk[0] <= wk[-1]):
                 add(f"{p}.words", "must be [from] or [from, to]: word numbers of the line counted from 1, from <= to")
+            elif not (isinstance(b.get("line"), int) and 1 <= b["line"] <= nl):
+                pass  # beats[n].line already says the line is wrong
             elif al is None:
-                add(f"{p}.words", f"line {b.get('line')} has no alignment -> add lines[{b.get('line', 1) - 1}].alignment, or use span")
+                add(f"{p}.words", f"line {b['line']} has no alignment -> add lines[{b['line'] - 1}].alignment, or use span")
             elif wk[-1] > len(al):
                 add(f"{p}.words", f"line {b['line']} has {len(al)} aligned words, there is no word {wk[-1]}")
         for k in b:

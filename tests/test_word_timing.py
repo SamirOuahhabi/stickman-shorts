@@ -62,6 +62,9 @@ class CueTests(unittest.TestCase):
                         (dict(words=[8]), "there is no word 8"), (dict(words=[1], line=2), "line 2 has no alignment"), (dict(words="2"), "must be [from]")):
             got = config.validate(raw(**b))
             self.assertTrue(len(got) == 1 and "beats[0].words" in got[0] and text in got[0], (b, got))
+        for line in ("x", None, 9):  # a wrong line is one error about the line, not a traceback
+            got = config.validate(raw(words=[1], line=line))
+            self.assertTrue(got and all("beats[0].words" not in e for e in got), (line, got))
 
     def test_word_cue_errors(self):
         for cue, text in (("line:2@word:1", "line 2 has no alignment"), ("line:1@word:3", "line 1 has 2 aligned words, there is no word 3"),
