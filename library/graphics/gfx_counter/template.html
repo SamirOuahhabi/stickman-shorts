@@ -2,9 +2,10 @@
 .gfx-counter .num { color: var(--accent); font-variant-numeric: tabular-nums; }
 .gfx-counter .cap { color: var(--muted); }
 .gfx-counter .rule { position: absolute; background: var(--accent); border-radius: 2px; }
+.gfx-counter[data-look="sticker"] .num { --of: var(--of-num); --ots: var(--ts-num); }
 </style>
 <div class="gfx-counter plate">
-  <div class="t num" data-part="num"></div>
-  <div class="t cap" data-part="text"></div>
+  <div class="t num o" data-part="num"></div>
+  <div class="t cap o" data-part="text"></div>
   <div class="rule" data-part="underline"></div>
 </div>

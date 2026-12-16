@@ -42,6 +42,9 @@ def git_state():
 
 def font_file(family):
     """(resolved family, file path) fontconfig picks for `family`; (family, None) without fc-match"""
+    from . import captions
+    if family in captions.BUNDLED_FONTS:  # shipped with the library: Bold is the file the captions use
+        return family, str(captions.fonts_dir(family) / f"{family}-Bold.ttf")
     out = first_line(["fc-match", "-f", "%{family}|%{file}", family])
     fam, _, path = out.partition("|")
     return (fam.split(",")[0], path) if path else (family, None)

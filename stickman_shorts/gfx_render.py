@@ -108,7 +108,7 @@ class Browser:
                 if self.eval("document.readyState") == "complete":
                     break
                 time.sleep(0.05)
-            self.eval("document.fonts.ready.then(() => 1)", wait=True)
+            self.eval("Promise.all([...document.fonts].map(f => f.load())).then(() => document.fonts.ready).then(() => 1)", wait=True)  # the page's own faces load only when used: load them before the first measure
         except (RuntimeError, OSError) as e:
             self.close()
             hint = f" -> if Chrome cannot start its sandbox here, set {NO_SANDBOX_ENV}=1; see {self.work / 'chrome.log'}"
@@ -632,9 +632,13 @@ def plate_of(it):
     if it.mode == "board":
         return tk["colors"]["board"], 1.0
     if it.type in P.HAS_PLATE and tk["plate"]:
-        return tk["colors"]["paper"], 1.0
+        return P.plate_fill(it), 1.0
+    if it.look != "clean" and it.type == "diagram":
+        return tk["colors"]["paper"], 1.0  # the text sits on the boxes (cream or a tone fill; every tone is tested for 4.5:1)
     if it.type == "highlight":
-        return tk["colors"]["accent"], it.params.get("strength", 0.45)
+        return tk["colors"]["accent"], 1.0 if it.look != "clean" and it.raw.get("text") else it.params.get("strength", 0.45)
+    if it.look != "clean" and it.type in ("title", "chapter", "counter", "box", "circle", "bracket"):
+        return tk["colors"]["ink"], 1.0  # outlined text: its glyphs are read against their ink outline
     return None, 0.0
 
 
@@ -703,7 +707,7 @@ def sample_frames_of(it, fps):
 
 def item_box(st):
     """the box an item occupies for overlap measures: its own box, or for vector items (arrow, line, bracket) the box of the strokes"""
-    return st["bbox"] if st["type"] in ("arrow", "line", "bracket") else [st["x"], st["y"], st["x"] + st["w"], st["y"] + st["h"]]
+    return st["bbox"] if st["type"] in ("arrow", "line", "bracket") or "look" in st else [st["x"], st["y"], st["x"] + st["w"], st["y"] + st["h"]]
 
 
 def hex_rgb(h):
@@ -756,7 +760,6 @@ def item_contrast(plan, it, back, fps):
     """worst-case contrast of the item's text over its sample frames -> dict(ratio, samples, against, reason, ...). ratio is None (with `reason`) when the 3D frame is needed and is not there"""
     tk = it.tk
     plate, alpha = plate_of(it)
-    ink = {"ink": tk["colors"]["ink"], "muted": tk["colors"]["muted"]}
     res = dict(basis=CONTRAST_BASIS, ratio=None, samples=[], against="plate" if plate and alpha >= 1 else "marker over frame" if plate else "frame", ink=tk["colors"]["ink"], reason=None)
     for f in sample_frames(it, fps):
         st = next((e for e in plan.state(f)["els"] if e["id"] == it.id), None)
@@ -767,7 +770,7 @@ def item_contrast(plan, it, back, fps):
             continue
         worst = None
         for name, box in rects:
-            col = ink["muted" if name == "sub" or name.startswith("elab") else "ink"]
+            col = P.text_color(it, name)
             if plate and alpha >= 1:
                 ratios = [ratio_of(_lum(hex_rgb(col)), _lum(hex_rgb(plate)))]
             else:
@@ -825,7 +828,8 @@ def caption_band(cfg, scene, out_size):
         a = int(ev.group(1)) * 3600 + int(ev.group(2)) * 60 + float(ev.group(3))
         b = int(ev.group(4)) * 3600 + int(ev.group(5)) * 60 + float(ev.group(6))
         text = re.sub(r"\{[^}]*\}", "", ev.group(7)).replace("\\N", "\n")
-        n = sum(max(1, -(-int(len(t) * size * 0.7) // max(1, W - ml - mr))) for t in text.split("\n"))
+        em = (lambda t: len(t) * size * 0.7) if f[0] not in G.EST_BY_FONT else (lambda t: G.est_width(t, G.EST_BY_FONT[f[0]]) * size)  # a font with a recorded width table is measured by it
+        n = sum(max(1, -(-int(em(t)) // max(1, W - ml - mr))) for t in text.split("\n"))
         top = H - mv - n * size * 1.2 - outline
         out.append((round(a * fps), round(b * fps) - 1, [v * k for v in (ml, top, W - mr, H - mv + outline)]))
     return out
@@ -874,7 +878,7 @@ def report(gfx, ffmpeg_path=None, resolved=None):
             row["min_font_px"] = round(min(sizes), 1)
             row["min_font_share_of_height"] = round(min(sizes) / H, 4)
             plate, alpha = plate_of(it)
-            row["contrast_plate"] = round(min(G.contrast(c, plate) for c in [it.tk["colors"]["ink"]] + ([it.tk["colors"]["muted"]] if it.raw.get("sub") else [])), 2) if plate and alpha >= 1 else None
+            row["contrast_plate"] = round(min(G.contrast(c, plate) for c in [P.text_color(it, "text")] + ([P.text_color(it, "sub")] if it.raw.get("sub") else [])), 2) if plate and alpha >= 1 else None
             row["contrast"] = item_contrast(plan, it, back, fps)
         if resolved and st and it.mode != "board":  # a board hides the picture: no face behind it
             faces = []

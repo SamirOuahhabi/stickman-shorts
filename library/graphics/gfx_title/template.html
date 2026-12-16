@@ -1,9 +1,10 @@
 <style>
 .gfx-title .sub { color: var(--muted); }
 .gfx-title .rule { position: absolute; background: var(--accent); border-radius: 2px; }
+.gfx-title[data-look="sticker"] .t:not(.sub) { --ots: var(--ts-title); }
 </style>
 <div class="gfx-title plate">
-  <div class="t" data-part="text"></div>
-  <div class="t sub" data-part="sub"></div>
+  <div class="t o" data-part="text"></div>
+  <div class="t sub o" data-part="sub"></div>
   <div class="rule" data-part="underline"></div>
 </div>

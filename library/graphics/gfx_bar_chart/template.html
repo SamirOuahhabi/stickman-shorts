@@ -3,6 +3,7 @@
 .gfx-bar-chart .bar { position: absolute; background: var(--accent); border-radius: calc(var(--radius) * 0.4) calc(var(--radius) * 0.4) 0 0; transform-origin: 50% 100%; }
 .gfx-bar-chart .val { color: var(--ink); }
 .gfx-bar-chart .lab { color: var(--ink); }
+.gfx-bar-chart[data-look="sticker"] .bar { box-shadow: inset 0 0 0 calc(var(--bw) * 0.6) var(--oc); }
 </style>
 <div class="gfx-bar-chart plate">
   <svg class="v"><line class="axis" data-part="axis"></line></svg>

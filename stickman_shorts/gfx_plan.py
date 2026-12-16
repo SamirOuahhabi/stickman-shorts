@@ -4,6 +4,7 @@ counter values, typed characters. Pure Python: text is measured through `measure
 import copy
 import math
 import re
+import zlib
 
 from . import graphics as G
 from .graphics import clamp, ease, lerp
@@ -25,6 +26,10 @@ class Item:
         self.auto_plate = self.tk["plate"] == "auto"  # decided after layout from the measured contrast (gfx_render.resolve_auto_plates); off until then
         if self.auto_plate:
             self.tk["plate"] = False
+        self.look = self.tk["look"]
+        if self.look != "clean":  # the sticker look: a box is the element's own sticker, so `plate` is a per-item choice and its default comes from the look
+            self.auto_plate = False
+            self.tk["plate"] = raw["plate"] if isinstance(raw.get("plate"), bool) else self.type in G.LOOKS[self.look]["plate"]
         self.tpl, self.params = template, params
         self.mode = raw.get("mode", "overlay")
         self.steps, self.emph, self.moves, self.trans = (raw.get(k, []) for k in ("steps", "emphasize", "move", "transform"))
@@ -35,6 +40,88 @@ class Item:
         self.vin = {**dict(verb="fade", dur=d["dur_in"], ease=d["ease"]), **raw.get("in", {})}
         self.vout = {**dict(verb="fade", dur=d["dur_out"], ease=d["ease"]), **raw.get("out", {})}
         self.L = None
+
+
+# ---------------------------------------------------------------- looks (SPEC 13.1): everything below is inert for the clean look
+def metrics(it):
+    return G.LOOKS[it.look]["metrics"]
+
+
+def tilt(it):
+    """degrees an element is turned in a look that tilts: the look's size per type, the sign from a hash of the id (the same on every render)"""
+    mag = metrics(it).get("tilts", {}).get(it.type, 0.0) if it.look != "clean" else 0.0
+    return mag * (1 if zlib.crc32(it.id.encode()) & 1 else -1)
+
+
+def plate_drawn(it):
+    return bool(it.tk["plate"] and it.type in HAS_PLATE)
+
+
+def boxed(it):
+    """does the element draw a sticker box (outline and hard shadow)"""
+    return it.look != "clean" and (plate_drawn(it) or it.type == "image" or (it.type == "highlight" and bool(it.raw.get("text"))))
+
+
+def outline_px(it, cx):
+    """how far the ink outline of a stroke reaches beyond it (0 in the clean look)"""
+    return metrics(it)["outline"] * it.tk["stroke"] * cx.k if it.look != "clean" else 0.0
+
+
+def halo(it, cx, roles):
+    """the room text without a box leaves for its ink outline: half of the widest outline of its roles"""
+    if it.look == "clean":
+        return 0.0
+    ts = metrics(it)["text_stroke"]
+    return max(ts["number"] if r == "number" else ts["title"] if r == "title" else ts["other"] for r in roles) / 2 * cx.k
+
+
+def foot_rect(it, cx, bx, by, w, h, sx=1.0, sy=1.0, rot=0.0):
+    """the box [x0, y0, x1, y1] an element covers on the picture: its rectangle scaled and turned about its centre, plus a sticker's outline ring and hard shadow"""
+    m, k = metrics(it), cx.k
+    th = math.radians(abs(rot))
+    fw, fh = w * sx * math.cos(th) + h * sy * math.sin(th), w * sx * math.sin(th) + h * sy * math.cos(th)
+    ring = it.tk["stroke"] * k if it.type == "image" else outline_px(it, cx) if it.type in ("box", "circle") else 0.0
+    mx, my = bx + w / 2, by + h / 2
+    x0, y0, x1, y1 = mx - fw / 2 - ring, my - fh / 2 - ring, mx + fw / 2 + ring, my + fh / 2 + ring
+    if boxed(it):
+        x1, y1 = x1 + m["shadow"][0] * k, y1 + m["shadow"][1] * k
+    return [x0, y0, x1, y1]
+
+
+def text_color(it, name):
+    """the colour of text part `name`: ink (muted for a sub line and edge labels) in the clean look; in the sticker look ink on a cream or sunflower box, light with an ink outline otherwise"""
+    c = it.tk["colors"]
+    if it.look == "clean":
+        return c["muted"] if name == "sub" or name.startswith("elab") else c["ink"]
+    if it.type == "label" and plate_drawn(it):
+        return c["light"]
+    if boxed(it) or it.type in ("diagram", "bar_chart", "line_chart", "timeline"):
+        return c["ink"] if not name.startswith("elab") else c["light"]
+    return c["accent"] if name == "num" and it.type in ("counter", "chapter") else c["light"]
+
+
+def plate_fill(it):
+    """the colour of the box behind the text: the paper colour, the pill colour for a pill"""
+    c = it.tk["colors"]
+    return c["pill"] if it.look != "clean" and it.type in metrics(it)["pill"] else c["paper"]
+
+
+def outline_color(it):
+    """the colour of every ink outline of the sticker look: `ink`, unless that is too close (under 3:1) to what it outlines (text fills, the box fill), then `paper`, else whichever of the two
+    contrasts more. A per-item ink equal to the fill can never make the outline vanish."""
+    c = it.tk["colors"]
+    fills = [plate_fill(it)] if plate_drawn(it) else [c["accent"]] if it.type == "highlight" else [c["light"], c["accent"]]
+    worst = lambda col: min(G.contrast(col, f) for f in fills)
+    for col in (c["ink"], c["paper"]):
+        if worst(col) >= 3:
+            return col
+    return max((c["ink"], c["paper"]), key=worst)
+
+
+def pop_scale(it, p):
+    """the sticker's pop: scale lo -> hi -> 1 over the build progress p (0..1); the exit runs it backwards"""
+    lo, hi = metrics(it)["pop"]
+    return lerp(lo, hi, p / 0.6) if p < 0.6 else lerp(hi, 1.0, (p - 0.6) / 0.4)
 
 
 class Ctx:
@@ -171,13 +258,17 @@ def item_progress(it, cx, f, a, n):
 
 
 # ---------------------------------------------------------------- text blocks
-def text_block(it, cx, specs, max_w=None, pad=0.5, gap=0.25, plate=True, max_h=None, ref=None):
+def text_block(it, cx, specs, max_w=None, pad=0.5, gap=0.25, plate=True, max_h=None, ref=None, outl=True):
     """lay out text parts [(name, text, role)] stacked and centred: shrink to the minimum size, then wrap, never wider than the safe area.
     -> dict(parts=[dict(name, role, lines, size, weight, w, h, y)], padx, pady, w, h) in px at the output size"""
     tk, k = it.tk, cx.k
     sw = cx.safe[2] - cx.safe[0]
     s0 = tk["sizes"][ref or specs[0][2]] * k
-    padx, pady = (pad * s0, pad * s0 * 0.7) if plate else (0.0, 0.0)
+    if plate:
+        kx, ky = (1.0, 1.0) if it.look == "clean" else (1.25, 0.75)  # a sticker's text sits further from its outline sideways than above and below
+        padx, pady = pad * s0 * kx, pad * s0 * 0.7 * ky
+    else:
+        padx = pady = halo(it, cx, [r for _, _, r in specs]) if outl else 0.0
     avail = min(max_w or sw, sw) - 2 * padx
     mh = (max_h or (cx.safe[3] - cx.safe[1])) - 2 * pady
     parts = []
@@ -281,7 +372,11 @@ def draw_text(it, cx, f, a, x, y, vis):
         ux = tb["padx"] + (tb["w"] - 2 * tb["padx"] - p0["w"]) / (2 if L["align"] == "center" else 1e9)
         uh = max(2.0, it.tk["stroke"] * cx.k * 0.7)
         parts["underline"] = dict(css=dict(left=R(ux), top=R(p0["y"] + p0["h"] - uh - p0["size"] * 0.04), width=R(p0["w"] * a.underline), height=R(uh)))
-    parts["bar"] = dict(css=dict(left=0, top=0, width=px(max(2.0, it.tk["stroke"] * cx.k)), height=px(tb["h"])))
+    if it.look == "clean":
+        parts["bar"] = dict(css=dict(left=0, top=0, width=px(max(2.0, it.tk["stroke"] * cx.k)), height=px(tb["h"])))
+    else:  # inside the box's outline
+        bw = it.tk["stroke"] * cx.k
+        parts["bar"] = dict(css=dict(left=R(bw), top=R(bw), width=px(bw * 1.5), height=px(tb["h"] - 2 * bw)))
     root_css = {} if a.d >= 1 else dict(clipPath=f"inset(0 {R(100 * (1 - a.d))}% 0 0)")
     return dict(parts=parts, css=root_css)
 
@@ -328,9 +423,10 @@ def lay_highlight(it, cx):
     r = it.raw
     if r.get("text"):
         sz = r.get("size") or {}
-        tb = text_block(it, cx, [("text", r["text"], "label")], max_w=sz["w"] * cx.W / 100 if "w" in sz else None, plate=False)
+        tb = text_block(it, cx, [("text", r["text"], "label")], max_w=sz["w"] * cx.W / 100 if "w" in sz else None, plate=False, outl=False)
         s = tb["parts"][0]["size"]
-        return dict(tb=tb, w=tb["w"] + 0.5 * s, h=tb["h"] + 0.2 * s, words=words_of(r["text"]), dx=0.25 * s, dy=0.1 * s)
+        kx, ky = (1.0, 1.0) if it.look == "clean" else (1.8, 1.6)  # a sticker patch has room for its outline
+        return dict(tb=tb, w=tb["w"] + 0.5 * s * kx, h=tb["h"] + 0.2 * s * ky, words=words_of(r["text"]), dx=0.25 * s * kx, dy=0.1 * s * ky)
     w, h = box_size(it, cx)
     return dict(w=w, h=h, words=0, dx=0.0, dy=0.0)
 
@@ -548,11 +644,14 @@ def draw_diagram(it, cx, f, a, x, y, vis):
     L, tk, k = it.L, it.tk, cx.k
     n = L["n"]
     P = item_progress(it, cx, f, a, n)
-    sw = tk["stroke"] * k * 0.7
+    sk = it.look != "clean"
+    m = metrics(it)
+    sw = tk["stroke"] * k * (m["node_stroke"] if sk else 0.7)
     parts = {}
     nodes, edges = it.raw["nodes"], it.raw.get("edges") or []
     for i, (cxn, cyn) in enumerate(L["ctr"]):
         t, rem = edit_state(it, cx, nodes[i].get("tone", "neutral"), L["nev"].get(i, []), f)
+        tname = t["name"]
         P[i] *= 1 - rem  # a removed box leaves the way it came: faded and shrunk, its place stays empty (the others hold position)
         p = P[i]
         pulse = a.pulse.get(i, 0.0)
@@ -562,19 +661,29 @@ def draw_diagram(it, cx, f, a, x, y, vis):
             t = dict(fill=G.mix(t["fill"], tgt["fill"], c), ink=G.mix(t["ink"], tgt["ink"], c), border=G.mix(t["border"], tgt["border"], c), weight=lerp(t["weight"], tgt["weight"], c) * (1 + 0.5 * c))
         sc = (0.85 + 0.15 * p) * (1 + pulse) * (1 + 0.06 * c)
         fi = L["fits"][i]
-        parts[f"node.{i}"] = dict(t="\n".join(fi["lines"]), css=dict(left=R(cxn - L["nw"] / 2), top=R(cyn - L["nh"] / 2), width=R(L["nw"]), height=R(L["nh"]), fontSize=f"{L['size']}px", fontWeight=str(tk["weights"]["label"]),
-                                                                  lineHeight=str(LH), opacity=R(p), transform=f"scale({R(sc)})" if sc != 1 else "none", borderColor=t["border"], background=t["fill"], color=t["ink"],
-                                                                  borderWidth=px(sw * t["weight"])), h=p <= 0)
+        ncss = dict(left=R(cxn - L["nw"] / 2), top=R(cyn - L["nh"] / 2), width=R(L["nw"]), height=R(L["nh"]), fontSize=f"{L['size']}px", fontWeight=str(tk["weights"]["label"]),
+                    lineHeight=str(LH), opacity=R(p), transform=f"scale({R(sc)})" if sc != 1 else "none", borderColor=t["border"], background=t["fill"], color=t["ink"],
+                    borderWidth=px(sw * t["weight"]))
+        if sk:  # a sticker: tilted (alternating), the accent box turned further and larger, popping in
+            acc = max(c, 1.0 if tname == "accent" else 0.0)
+            turn = lerp(m["tilt"] * (-1 if i % 2 == 0 else 1), m["accent_tilt"], acc)
+            sc = pop_scale(it, p) * lerp(1.0, m["accent_scale"], acc) * (1 + pulse)
+            ncss.update(opacity=R(min(1.0, p * 3)), transform=f"rotate({R(turn + (1 - p) * -6 * (-1 if i % 2 == 0 else 1))}deg) scale({R(sc)})",
+                        boxShadow=f"{R(m['shadow'][0] * k)}px {R(m['shadow'][1] * k)}px 0 {t['border']}")
+        parts[f"node.{i}"] = dict(t="\n".join(fi["lines"]), css=ncss, h=p <= 0)
     for j, e in enumerate(edges):
         ia, ib = L["ids"][e["from"]], L["ids"][e["to"]]
         (ax, ay), (bx, by) = L["ctr"][ia], L["ctr"][ib]
         te, rem = edit_state(it, cx, e.get("tone", "neutral"), L["eev"].get(j, []), f)
         p = min(P[ia], P[ib]) * (1 - rem)
         col = tk["colors"]["ink"] if te["name"] == "neutral" else tk["colors"]["muted"] if te["name"] == "muted" else tk["colors"][te["name"]]
-        sw_e = sw * te["weight"]
-        gap = sw_e * 1.5
-        x1, y1 = clip_to_rect(ax, ay, L["nw"] + gap, L["nh"] + gap, bx, by)
-        x2, y2 = clip_to_rect(bx, by, L["nw"] + gap, L["nh"] + gap, ax, ay)
+        if sk and te["name"] == "neutral":
+            col = tk["colors"]["light"]  # a light arrow with an ink outline, like the captions
+        sw_e = sw * te["weight"] * (0.75 if sk else 1.0)
+        gap = sw_e * 1.5 if not sk else sw_e * 0.5 + m["shadow"][0] * k
+        grow = 1.0 if not sk else 1.08
+        x1, y1 = clip_to_rect(ax, ay, L["nw"] * grow + gap, L["nh"] * grow + gap, bx, by)
+        x2, y2 = clip_to_rect(bx, by, L["nw"] * grow + gap, L["nh"] * grow + gap, ax, ay)
         ln = math.hypot(x2 - x1, y2 - y1)
         hl = min(sw_e * 3.4, ln * 0.4)
         ux, uy = ((x2 - x1) / ln, (y2 - y1) / ln) if ln > 1e-6 else (1.0, 0.0)
@@ -615,7 +724,7 @@ def draw_timeline(it, cx, f, a, x, y, vis):
     L, tk, k = it.L, it.tk, cx.k
     n = L["n"]
     P = item_progress(it, cx, f, a, n)
-    sw = tk["stroke"] * k * 0.7
+    sw = tk["stroke"] * k * (0.7 if it.look == "clean" else metrics(it)["node_stroke"])
     ay = L["axis_y"]
     parts = {"axis": dict(a=dict(x1=R(L["pad"] * 0.5), y1=R(ay), x2=R(L["pad"] * 0.5 + (L["w"] - L["pad"]) * a.d_in), y2=R(ay)))}
     rank = {i: r for r, i in enumerate(L["order"])}
@@ -648,18 +757,19 @@ def vec_points(it, cx, f, keys):
 def draw_vector(it, cx, f, a, pts):
     tk, k = it.tk, cx.k
     sw = tk["stroke"] * k
+    ow = outline_px(it, cx)
     (x1, y1), (x2, y2) = pts[:2]
     ln = math.hypot(x2 - x1, y2 - y1)
     ux, uy = ((x2 - x1) / ln, (y2 - y1) / ln) if ln > 1e-6 else (1.0, 0.0)
     if it.type == "line":
-        return dict(parts={"line": dict(a=dict(x1=R(x1), y1=R(y1), x2=R(x2), y2=R(y2), pathLength="1", **{"stroke-dasharray": "1", "stroke-dashoffset": R(1 - a.d)}))}, css={}, bbox=bb(pts, sw))
+        return dict(parts={"line": dict(a=dict(x1=R(x1), y1=R(y1), x2=R(x2), y2=R(y2), pathLength="1", **{"stroke-dasharray": "1", "stroke-dashoffset": R(1 - a.d)}))}, css={}, bbox=bb(pts, sw + ow))
     if it.type == "arrow":
         hl = min(sw * 3.4, ln * 0.5)
         ex, ey = x2 - ux * hl * 0.8, y2 - uy * hl * 0.8
         hx, hy = x2, y2
         parts = {"line": dict(a=dict(x1=R(x1), y1=R(y1), x2=R(ex), y2=R(ey), pathLength="1", **{"stroke-dasharray": "1", "stroke-dashoffset": R(1 - a.d)})),
                  "head": dict(a=dict(points=f"{R(hx)},{R(hy)} {R(hx - ux * hl - uy * hl * 0.5)},{R(hy - uy * hl + ux * hl * 0.5)} {R(hx - ux * hl + uy * hl * 0.5)},{R(hy - uy * hl - ux * hl * 0.5)}"), h=a.d < 0.97)}
-        return dict(parts=parts, css={}, bbox=bb(pts, sw * 2))
+        return dict(parts=parts, css={}, bbox=bb(pts, sw * 2 + ow))
     depth = it.raw.get("depth", 12) / 100 * ln
     side = 1 if it.raw.get("side", "left") == "left" else -1
     nx, ny = uy * side, -ux * side  # the side the bracket opens to is where its tip points away from
@@ -671,7 +781,7 @@ def draw_vector(it, cx, f, a, pts):
            ("Q", [loc(ln / 2, depth / 2), loc(ln / 2 + rr, depth / 2)]), ("L", [loc(3 * ln / 4, depth / 2)]), ("Q", [loc(ln, depth / 2), loc(ln, 0)])]
     d = " ".join(c + " " + " ".join(f"{R(px_)} {R(py_)}" for px_, py_ in ps) for c, ps in seq)
     parts = {"path": dict(a=dict(d=d, pathLength="1", **{"stroke-dasharray": "1", "stroke-dashoffset": R(1 - a.d)}))}
-    box = bb(pts + [loc(ln / 2, depth)], sw)
+    box = bb(pts + [loc(ln / 2, depth)], sw + ow)
     L = it.L
     if "tb" in L:
         tb = L["tb"]
@@ -736,6 +846,17 @@ class Plan:
              "--text-shadow": f"0 0 {R(6 * k)}px {c['paper']}, 0 0 {R(2 * k)}px {c['paper']}" if tk["shadow"] and not (tk["plate"] and it.type in HAS_PLATE) else "none",  # text without a plate gets a halo in the paper colour,
              "--plate-bg": c["paper"] if tk["plate"] and it.type in HAS_PLATE else "transparent",
              "--font": G.css_family(tk["font"]["family"])}
+        if it.look != "clean":
+            m, ts = metrics(it), metrics(it)["text_stroke"]
+            drawn = plate_drawn(it) or boxed(it)
+            oc = outline_color(it)
+            v.update({"--ink": c["ink"], "--oc": oc, "--light": c["light"], "--pill": c["pill"], "--bw": px(tk["stroke"] * k), "--ow": px(outline_px(it, self.cx)), "--text-shadow": "none",
+                      "--plate-bg": plate_fill(it) if plate_drawn(it) else "transparent", "--pl-bw": px(tk["stroke"] * k) if drawn else "0px",
+                      "--pl-shadow": f"{R(m['shadow'][0] * k)}px {R(m['shadow'][1] * k)}px 0 {oc}" if drawn else "none",
+                      "--radius": "999px" if it.type in m["pill"] else px(tk["radius"] * k),
+                      "--ts": px(ts["other"] * k), "--ts-num": px(ts["number"] * k), "--ts-title": px(ts["title"] * k),
+                      "--mark-op": "1" if it.raw.get("text") else str(it.params.get("strength", 0.45)),
+                      "--on": "0" if boxed(it) else "1", "--of": (c["light"] if it.type == "label" else c["ink"]) if boxed(it) else c["light"], "--of-num": c["ink"] if boxed(it) else c["accent"]})
         for name, val in it.params.items():
             v[f"--p-{name.replace('_', '-')}"] = str(val).lower() if isinstance(val, bool) else str(val)
         return v
@@ -760,6 +881,8 @@ class Plan:
         L = it.L
         ink = G.mix(it.tk["colors"]["ink"], it.tk["colors"]["accent"], a.color.get(None, 0.0)) if a.color.get(None) else None
         base = dict(id=it.id, tpl=it.tpl, type=it.type, o=R(clamp(a.o)), sx=R(a.s * (1 + a.pulse.get(None, 0.0))), sy=R(a.s * (1 + a.pulse.get(None, 0.0))), rot=R(a.rot), vars=self.vars(it, ink))
+        if it.look != "clean":
+            base["look"] = it.look
         if it.type in ("arrow", "line", "bracket"):
             pts = vec_points(it, cx, f, ("from", "to"))
             if pts is None:
@@ -772,9 +895,17 @@ class Plan:
         w, h = L["w"], L["h"]
         x0, y0, x1, y1 = cx.safe
         bx, by = x - piv[0] * w, y - piv[1] * h
-        bx, by = (clamp(bx, x0, max(x0, x1 - w)), clamp(by, y0, max(y0, y1 - h)))
+        if it.look == "clean":
+            bx, by = (clamp(bx, x0, max(x0, x1 - w)), clamp(by, y0, max(y0, y1 - h)))
+            foot = [bx, by, bx + w, by + h]
+        else:  # the tilted, outlined, shadowed footprint stays inside the safe area, not just the rectangle
+            turn = tilt(it)
+            base["rot"] = R(a.rot + turn)
+            fx0, fy0, fx1, fy1 = foot_rect(it, cx, 0, 0, w, h, 1.0, 1.0, turn)
+            bx, by = (clamp(bx, x0 - fx0, max(x0 - fx0, x1 - fx1)), clamp(by, y0 - fy0, max(y0 - fy0, y1 - fy1)))
+            foot = foot_rect(it, cx, bx, by, w, h, base["sx"], base["sy"], a.rot + turn)
         r = DRAW[it.type](it, cx, f, a, bx, by, vis)
-        st = dict(base, x=R(bx), y=R(by), w=R(w), h=R(h), parts=r["parts"], css=r["css"], bbox=[R(bx), R(by), R(bx + w), R(by + h)])
+        st = dict(base, x=R(bx), y=R(by), w=R(w), h=R(h), parts=r["parts"], css=r["css"], bbox=[R(v) for v in foot])
         if "value" in r:
             st["value"] = r["value"]
         if it.type == "callout":
@@ -788,7 +919,7 @@ class Plan:
             ex, ey = (ttx - (ttx - sx_) / ln * r_dot * 0.5, tty - (tty - sy_) / ln * r_dot * 0.5) if ln > 1e-6 else (ttx, tty)
             st["parts"]["leader"] = dict(a=dict(x1=R(sx_ - bx), y1=R(sy_ - by), x2=R(sx_ - bx + (ex - sx_) * a.d), y2=R(sy_ - by + (ey - sy_) * a.d)), h=ln < 1)
             st["parts"]["dot"] = dict(a=dict(cx=R(ttx - bx), cy=R(tty - by), r=R(r_dot)), h=a.d < 0.97)
-            st["bbox"] = bb([(bx, by), (bx + w, by + h), (ttx, tty)], sw)
+            st["bbox"] = bb([(bx, by), (bx + w, by + h), (ttx, tty)], sw) if it.look == "clean" else bb([(st["bbox"][0], st["bbox"][1]), (st["bbox"][2], st["bbox"][3]), (ttx, tty)], sw + outline_px(it, cx))
         return st
 
     def dump(self):

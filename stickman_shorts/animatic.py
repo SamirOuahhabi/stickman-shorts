@@ -44,10 +44,10 @@ def assemble(cfg, tl, segs, names, out, ids=False, layer=None, captions_on_top=T
     ains, chains = audio.mix_args(cfg, dur, base=2 if layer else 1, measured=audio.measure_loudness(cfg, dur))
     if layer:
         from .gfx_render import video_graph
-        chains = [*chains, video_graph([f"fps={prof['fps']}"], "ass=animatic.ass", captions_on_top)]
+        chains = [*chains, video_graph([f"fps={prof['fps']}"], captions.ass_filter(cfg, "animatic.ass"), captions_on_top)]
     p["out"].mkdir(parents=True, exist_ok=True)
     ffmpeg(["-f", "concat", "-safe", "0", "-i", "animatic.txt", *(["-f", "concat", "-safe", "0", "-i", layer] if layer else []), *ains, "-filter_complex", ";".join(chains),
-            *([] if layer else ["-vf", f"fps={prof['fps']},ass=animatic.ass"]), "-map", "[vout]" if layer else "0:v", "-map", "[aout]",
+            *([] if layer else ["-vf", f"fps={prof['fps']},{captions.ass_filter(cfg, 'animatic.ass')}"]), "-map", "[vout]" if layer else "0:v", "-map", "[aout]",
             "-c:v", "libx264", "-crf", "24", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
             "-c:a", "aac", "-b:a", "160k", "-t", f"{dur:.3f}", str(out)], cwd=p["build"])
     return out
