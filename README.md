@@ -82,7 +82,7 @@ Everything lives in one `episode.json` ([full reference](docs/CONFIG.md)). Edit 
 | `animatic <dir> [--ids] [--out MP4]` | one still per shot held for its duration, with audio, captions and cards (`out/<slug>_animatic.mp4`); `--ids` burns line id and timecode |
 | `graphics <dir> [--draft] [--force]` | render the 2D graphics layer (titles, labels, charts, diagrams; needs Chrome) with a contact sheet and a measurement report |
 | `resolve <dir>` | `build/resolved.json`: camera and projected head/body boxes per shot, no rendering |
-| `thumb <dir> [--frame N \| --at CUE]` | `out/<slug>_thumb.png` with the title (frame from `--frame`, `--at`, `style.thumb.at`, else the widest mouth in the first close-up) |
+| `thumb <dir> [--frame N \| --at CUE]` | `out/<slug>_thumb.png` with the title (frame from `--frame`, `--at`, `style.thumb.at`, else the widest mouth in the first close-up; a frame that is not rendered yet is rendered alone, so a thumbnail mockup needs no `render`) |
 | `strip <dir> --from A --to B [--every K]` | 12-frame motion strip of rendered frames |
 | `all <dir> [--draft]` | prep, plan, render, mux (the render step skips unchanged segments, like `render`) |
 | `doctor` | check Python, ffmpeg, libass, Blender and a headless EEVEE render |
@@ -133,7 +133,7 @@ Episodes can leave the street. A **set** is a place from the asset library (`lib
 Library CLI (details in [docs/LIBRARY.md](docs/LIBRARY.md)):
 
 ```bash
-$S library list [--kind set|prop|effect] [--tag t]   # what exists
+$S library list [--kind set|prop|effect|graphic|preset] [--tag t]   # what exists
 $S library show teleporter_hall                      # params, marks, cams
 $S library new set my_set [--label "..."] [--root DIR]   # scaffold a new asset
 $S library preview my_set [--params '{...}'] [--cam name] [--out f.png]
