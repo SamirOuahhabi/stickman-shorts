@@ -36,11 +36,14 @@ q = shlex.quote  # for paths inside suggested commands
 DEFAULT_LOOK = dict(top="hoodie", top_color="#d9503f", accent=None, bottom="pants", bottom_color="#2c3346",
                     shoes="#f1ede6", hat="none", hat_color="#f1e9d6", hair="none", scarf=None, glasses=False,
                     build=1.0, height=1.0, face_scale=1.45)
-LOOK_ENUMS = dict(top=("hoodie", "coat", "jacket", "tee"), bottom=("pants", "shorts", "skirt"),
-                  hat=("none", "cap", "beanie", "headband", "beret"), hair=("none", "bun", "ponytail"))
+LOOK_ENUMS = dict(top=("hoodie", "coat", "jacket", "tee", "shirt"), bottom=("pants", "shorts", "skirt"),
+                  hat=("none", "cap", "beanie", "headband", "beret"), hair=("none", "bun", "ponytail", "spiky"),
+                  beard=("none", "short", "strap"), headphones_on=("neck", "ears"), pattern=("none", "splash"))
 SKIN_TONES = ("#fbe9d2", "#f1d0ac", "#d9a879", "#b97c52", "#8d5a3b", "#5e3b28")  # the bean extras' skin colours (plan draws one per extra, from its own seeded stream)
 OPTIONAL_LOOK = ("hair_color", "skin_color")  # bean only, no default (not in DEFAULT_LOOK: a classic scene.json must not gain keys); null = the design's own
-LOOK_COLORS = ("top_color", "accent", "bottom_color", "shoes", "hat_color", *OPTIONAL_LOOK)
+EXTRA_LOOK = ("beard", "headphones", "headphones_on", "undershirt", "pattern", "pattern_colors")  # optional in the same way (only in scene.json when set); beard: bean only, the rest both designs
+NULL_COLORS = ("scarf", "accent", "headphones", "undershirt", *OPTIONAL_LOOK)  # colours that may be null
+LOOK_COLORS = ("top_color", "accent", "bottom_color", "shoes", "hat_color", "headphones", "undershirt", *OPTIONAL_LOOK)
 LOOK_RANGES = dict(build=(0.85, 1.2), height=(0.9, 1.1), face_scale=(1.0, 1.8))
 DEFAULTS = dict(
     fps=24, seed=3, format="vertical", shots="auto",
@@ -403,8 +406,8 @@ def warnings(raw):
         casts = raw.get("cast") if isinstance(raw.get("cast"), dict) else {}
         for cid, c in casts.items():
             lk = c.get("look") if isinstance(c, dict) and isinstance(c.get("look"), dict) else {}
-            for k in OPTIONAL_LOOK:
-                if lk.get(k) is not None:
+            for k in (*OPTIONAL_LOOK, "beard"):
+                if lk.get(k) not in (None, "none"):
                     out.append(f"cast.{cid}.look.{k}: ignored by the classic design -> set style.character.design to bean to use it (stickman set <dir> style.character.design=bean)")
     if schema_of(raw) != 2:
         return out
@@ -649,12 +652,14 @@ def validate(raw):
                 add(f"{p}.look", "must be an object")
                 look = {}
             for k, v in look.items():
-                if k not in DEFAULT_LOOK and k not in OPTIONAL_LOOK:
-                    add(f"{p}.look.{k}", f"unknown field (valid: {', '.join([*DEFAULT_LOOK, *OPTIONAL_LOOK])})")
+                if k not in DEFAULT_LOOK and k not in OPTIONAL_LOOK and k not in EXTRA_LOOK:
+                    add(f"{p}.look.{k}", f"unknown field (valid: {', '.join([*DEFAULT_LOOK, *OPTIONAL_LOOK, *EXTRA_LOOK])})")
                 elif k in LOOK_ENUMS and v not in LOOK_ENUMS[k]:
                     add(f"{p}.look.{k}", f"must be one of {', '.join(LOOK_ENUMS[k])}")
-                elif (k in LOOK_COLORS or k == "scarf") and not (isinstance(v, str) and HEX.match(v)) and not (k in ("scarf", "accent", *OPTIONAL_LOOK) and v is None):
-                    add(f"{p}.look.{k}", "must be #rrggbb" + (" or null" if k in ("scarf", "accent", *OPTIONAL_LOOK) else ""))
+                elif (k in LOOK_COLORS or k == "scarf") and not (isinstance(v, str) and HEX.match(v)) and not (k in NULL_COLORS and v is None):
+                    add(f"{p}.look.{k}", "must be #rrggbb" + (" or null" if k in NULL_COLORS else ""))
+                elif k == "pattern_colors" and v is not None and not (isinstance(v, list) and 1 <= len(v) <= 8 and all(isinstance(c, str) and HEX.match(c) for c in v)):
+                    add(f"{p}.look.{k}", "must be a list of 1 to 8 #rrggbb colours, or null")
                 elif k == "glasses" and not isinstance(v, bool):
                     add(f"{p}.look.{k}", "must be true or false")
                 elif k in LOOK_RANGES and not (_num(v) and LOOK_RANGES[k][0] <= v <= LOOK_RANGES[k][1]):

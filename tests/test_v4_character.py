@@ -74,6 +74,34 @@ class StyleCharacterTests(unittest.TestCase):
         self.assertEqual([m["look"]["top_color"] for m in classic["crowd"]], [m["look"]["top_color"] for m in bean["crowd"]])  # the rest of the draw is the same
 
 
+class OptionalLookTests(unittest.TestCase):
+    """the spiky hair, beard, headphones, open shirt and pattern: optional, validated, and nothing changes without them"""
+    def look(self, **v):
+        return ep(cast=dict(ann=dict(look=v), bob={}))
+
+    def test_accepted_and_only_in_the_scene_when_set(self):
+        full = dict(top="shirt", hair="spiky", beard="short", headphones="#4aa3df", undershirt="#d8402f", pattern="splash", pattern_colors=["#8f5bd6", "#f2d22e"])
+        self.assertEqual(errs(self.look(**full)), [])
+        self.assertEqual(errs(self.look(headphones=None, undershirt=None, pattern_colors=None)), [])
+        got = scene_of(self.look(**full))[0]["cast"][0]["look"]
+        self.assertEqual({k: got[k] for k in full}, full)
+        worn = dict(full, beard="strap", headphones_on="ears")
+        self.assertEqual(errs(self.look(**worn)), [])
+        self.assertEqual(scene_of(self.look(**worn))[0]["cast"][0]["look"]["headphones_on"], "ears")
+        self.assertFalse(set(config.EXTRA_LOOK) & (set(config.DEFAULT_LOOK) | set(scene_of(ep())[0]["cast"][0]["look"])))
+
+    def test_rejected_values(self):
+        for k, bad in (("beard", "long"), ("hair", "mohawk"), ("pattern", "dots"), ("headphones", "blue"), ("headphones", True), ("headphones_on", "head"), ("undershirt", "red"),
+                       ("pattern_colors", []), ("pattern_colors", "#112233"), ("pattern_colors", ["#112233", "red"]), ("pattern_colors", ["#112233"] * 9)):
+            self.assertTrue(any(f"look.{k}" in e for e in errs(self.look(**{k: bad}))), (k, bad))
+
+    def test_classic_warns_about_a_beard(self):
+        raw = self.look(beard="short")
+        self.assertTrue(any("look.beard" in w for w in config.warnings(raw)))
+        self.assertEqual(config.warnings(dict(raw, style=dict(character=dict(design="bean")))), [])
+        self.assertEqual(config.warnings(self.look(beard="none", headphones="#4aa3df")), [])
+
+
 class FaceKeyTests(unittest.TestCase):
     def face(self, **f):
         return ep(beats=[dict(line=1, who="ann", face=f)])

@@ -70,9 +70,9 @@ def sock(sockets, ident):
     return next(s for s in sockets if s.identifier == ident)
 
 
-def toon(name, color, bands=(0.62, 1.0), cut=0.3, rim=0.0, rim_w=0.7):
+def toon(name, color, bands=(0.62, 1.0), cut=0.3, rim=0.0, rim_w=0.7, paint=None):
     """Emission of (lit band x colour): constant ramp over Shader-to-RGB of a white diffuse, plus an optional
-    cream crescent on the upper-left silhouette (view space)."""
+    cream crescent on the upper-left silhouette (view space). paint(node tree) -> colour output: a pattern in place of the flat colour."""
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -90,6 +90,8 @@ def toon(name, color, bands=(0.62, 1.0), cut=0.3, rim=0.0, rim_w=0.7):
     mul.data_type, mul.blend_type = "RGBA", "MULTIPLY"
     sock(mul.inputs, "Factor_Float").default_value = 1.0
     sock(mul.inputs, "B_Color").default_value = (*color, 1)
+    if paint:
+        nt.links.new(paint(nt), sock(mul.inputs, "B_Color"))
     em = N_("ShaderNodeEmission")
     L_ = nt.links.new
     L_(dif.outputs[0], s2r.inputs[0]); L_(s2r.outputs[0], bw.inputs[0]); L_(bw.outputs[0], ramp.inputs[0])
@@ -143,6 +145,64 @@ def cached(kind, hexs, make):
 
 def cloth(h):
     return cached("cloth", h, lambda: toon("cloth" + h, hexc(h), bands=(0.7, 1.0), cut=1.0, rim=0.45, rim_w=0.74))
+
+
+def splash(base, colors, seed=0):
+    """paint for toon(): loose brush marks of the palette `colors` on `base`, in object space (they stay on the cloth as the figure moves).
+    Two layers of noise-bent Voronoi cells, stretched along different directions; each cell that is painted takes one palette colour."""
+    def paint(nt):
+        N_, L_ = nt.nodes.new, nt.links.new
+        tc = N_("ShaderNodeTexCoord")
+        out = None
+        for k, (turn, stretch, scale, size) in enumerate((((0.3, 0.5, 0.7), (1.0, 1.0, 0.42), 10.0, 0.44), ((0.9, 0.2, -0.8), (1.0, 1.0, 0.36), 13.0, 0.40))):
+            noise = N_("ShaderNodeTexNoise")
+            noise.inputs["Scale"].default_value, noise.inputs["Detail"].default_value = 16.0, 1.0
+            bend = N_("ShaderNodeVectorMath"); bend.operation = "MULTIPLY_ADD"
+            bend.inputs[1].default_value, bend.inputs[2].default_value = (0.09,) * 3, (seed * 1.7 + k * 5.3, seed * 2.9, k * 3.1)
+            add = N_("ShaderNodeVectorMath"); add.operation = "ADD"
+            mp = N_("ShaderNodeMapping")
+            mp.inputs["Rotation"].default_value, mp.inputs["Scale"].default_value = turn, stretch
+            vor = N_("ShaderNodeTexVoronoi")
+            vor.inputs["Scale"].default_value = scale
+            L_(tc.outputs["Object"], noise.inputs["Vector"]); L_(noise.outputs["Color"], bend.inputs[0])
+            L_(tc.outputs["Object"], add.inputs[0]); L_(bend.outputs[0], add.inputs[1])
+            L_(add.outputs[0], mp.inputs["Vector"]); L_(mp.outputs[0], vor.inputs["Vector"])
+            sep = N_("ShaderNodeSeparateColor"); L_(vor.outputs["Color"], sep.inputs[0])
+            ramp = N_("ShaderNodeValToRGB"); ramp.color_ramp.interpolation = "CONSTANT"
+            els = ramp.color_ramp.elements
+            while len(els) < len(colors):
+                els.new(0.5)
+            while len(els) > max(1, len(colors)):
+                els.remove(els[-1])
+            for i, c in enumerate(colors):
+                els[i].position = i / len(colors)
+            for i, c in enumerate(colors):
+                els[i].color = (*hexc(c), 1)
+            L_(sep.outputs[0], ramp.inputs[0])
+            near = N_("ShaderNodeMath"); near.operation = "LESS_THAN"; near.inputs[1].default_value = size
+            L_(vor.outputs["Distance"], near.inputs[0])
+            some = N_("ShaderNodeMath"); some.operation = "LESS_THAN"; some.inputs[1].default_value = 0.72  # the other cells stay bare cloth
+            L_(sep.outputs[1], some.inputs[0])
+            both = N_("ShaderNodeMath"); both.operation = "MULTIPLY"
+            L_(near.outputs[0], both.inputs[0]); L_(some.outputs[0], both.inputs[1])
+            mix = N_("ShaderNodeMix"); mix.data_type = "RGBA"
+            if out is None:
+                sock(mix.inputs, "A_Color").default_value = (*hexc(base), 1)
+            else:
+                L_(out, sock(mix.inputs, "A_Color"))
+            L_(both.outputs[0], sock(mix.inputs, "Factor_Float")); L_(ramp.outputs[0], sock(mix.inputs, "B_Color"))
+            out = sock(mix.outputs, "Result_Color")
+        return out
+    return paint
+
+
+def top_cloth(o, seed=0):
+    """the material of the top: plain cloth, or cloth with the look's pattern (seed: another stretch of it, so the sleeves do not mirror)"""
+    h = o["top_color"]
+    if o["pattern"] != "splash":
+        return cloth(h)
+    cols = tuple(o["pattern_colors"] or SPLASH_COLORS)
+    return cached("splash", (h, cols, seed), lambda: toon("splash" + h, hexc(h), bands=(0.7, 1.0), cut=1.0, rim=0.45, rim_w=0.74, paint=splash(h, cols, seed)))
 
 
 def env(h):
@@ -314,10 +374,13 @@ def text(name, body, size, mat, parent=None, loc=(0, 0, 0), maxw=None, extrude=0
 # ---------------------------------------------------------------- look resolution
 DEFAULT_LOOK = dict(top="hoodie", top_color="#d9503f", accent=None, bottom="pants", bottom_color="#2c3346", shoes="#f1ede6",
                     hat="none", hat_color="#f1e9d6", hair="none", scarf=None, glasses=False, build=1.0, height=1.0, face_scale=1.45,
+                    beard="none", headphones=None, headphones_on="neck", undershirt="#f1ede6", pattern="none", pattern_colors=None,
                     hair_color=None, skin_color=None)  # hair_color, skin_color: bean only (the classic head is ink); None = the design's own
-CHOICES = dict(top=("hoodie", "coat", "jacket", "tee"), bottom=("pants", "shorts", "skirt"),
-               hat=("none", "cap", "beanie", "headband", "beret"), hair=("none", "bun", "ponytail"))
-COLOR_KEYS = ("top_color", "accent", "bottom_color", "shoes", "hat_color", "scarf", "hair_color", "skin_color")
+SPLASH_COLORS = ("#8f5bd6", "#f2d22e", "#a6d83a", "#f06fae", "#2fb5b0")  # pattern_colors not set: purple, yellow, lime, pink, teal
+CHOICES = dict(top=("hoodie", "coat", "jacket", "tee", "shirt"), bottom=("pants", "shorts", "skirt"),
+               hat=("none", "cap", "beanie", "headband", "beret"), hair=("none", "bun", "ponytail", "spiky"),
+               beard=("none", "short", "strap"), headphones_on=("neck", "ears"), pattern=("none", "splash"))
+COLOR_KEYS = ("top_color", "accent", "bottom_color", "shoes", "hat_color", "scarf", "hair_color", "skin_color", "headphones", "undershirt")
 RANGES = dict(build=(0.85, 1.2), height=(0.9, 1.1), face_scale=(1.0, 1.8))
 
 
@@ -343,6 +406,11 @@ def resolve_look(cid, look):
             warn(f"{cid}: bad {k}={o[k]!r}, using default")
             o[k] = DEFAULT_LOOK[k]
     o["glasses"] = bool(o["glasses"])
+    o["undershirt"] = o["undershirt"] or DEFAULT_LOOK["undershirt"]
+    pc = o["pattern_colors"]
+    if pc is not None and not (isinstance(pc, (list, tuple)) and 1 <= len(pc) <= 8 and all(isinstance(c, str) and re.fullmatch(r"#?[0-9a-fA-F]{6}", c) for c in pc)):
+        warn(f"{cid}: bad pattern_colors {pc!r}, using the default palette")
+        o["pattern_colors"] = None
     o["accent"] = o["accent"] or shade(o["top_color"], 0.5)
     return o
 
@@ -403,6 +471,41 @@ def build_hair(name, o, head):
         obj(name + "_tail", lathe([(0, -0.32), (0.02, -0.29), (0.045, -0.2), (0.05, -0.1), (0.035, -0.02), (0, 0.01)]), INK, head,
             (0, 0.215, 0.04), (0.45, 0, 0), outline=0.005)
         obj(name + "_tie", torus(0.034, 0.012, axis="Z"), acc, head, (0, 0.215, 0.04), (0.45, 0, 0), outline=0.004)
+    elif o["hair"] == "spiky" and o["hat"] in ("none", "headband"):  # a hat covers it
+        obj(name + "_spikes", spikes(SPIKY), INK, head, outline=0.005)
+
+
+def spikes(tufts, sides=7, rings=6):
+    """chunky bent tufts as one mesh. tufts: [(azimuth, elevation, length, radius, lean)]: degrees on the classic head (azimuth 0 = the face, + = the figure's
+    left), metres, and lean = (x, y, z) added to the outward direction; the tips curl further the same way"""
+    def b(bm):
+        for az, el, ln, r, lean in tufts:
+            n = on_head(az, el, 1.0)[0]
+            d = (n + Vector(lean)).normalized()
+            base, curl = n * (HEAD_R * 0.97) - d * r * 0.5, Vector(lean) * ln * 0.45
+            u = d.cross(Vector((0, 1, 0.01))).normalized()
+            v = d.cross(u)
+            prev = None
+            for i in range(rings):
+                t = i / rings
+                c, rr = base + d * ((ln + r * 0.5) * t) + curl * t * t, r * (1 - t ** 2.0) ** 0.85
+                ring = [bm.verts.new(c + (u * math.cos(a) + v * math.sin(a)) * rr) for a in (2 * math.pi * k / sides for k in range(sides))]
+                for k in range(sides if prev else 0):
+                    bm.faces.new((prev[k], prev[(k + 1) % sides], ring[(k + 1) % sides], ring[k]))
+                prev = ring
+            tip = bm.verts.new(base + d * (ln + r * 0.5) + curl)
+            for k in range(sides):
+                bm.faces.new((prev[k], prev[(k + 1) % sides], tip))
+    return b
+
+
+SPIKY = [  # short messy hair swept up and a little to the figure's left: the front row, the crown, the sides and the back
+    (-50, 40, 0.036, 0.055, (-0.2, 0.0, 0.5)), (-30, 46, 0.06, 0.057, (0.1, -0.15, 0.6)), (-10, 47, 0.072, 0.059, (0.35, -0.2, 0.6)),
+    (10, 47, 0.078, 0.059, (0.5, -0.2, 0.6)), (30, 45, 0.067, 0.057, (0.6, -0.15, 0.5)), (50, 39, 0.047, 0.053, (0.6, 0.0, 0.4)),
+    (-70, 62, 0.036, 0.064, (-0.1, 0.0, 0.4)), (-20, 68, 0.06, 0.068, (0.25, 0.0, 0.4)), (45, 66, 0.057, 0.066, (0.5, 0.0, 0.4)), (180, 80, 0.042, 0.07, (0.3, 0.1, 0.3)),
+    (-80, 22, 0.021, 0.048, (-0.1, 0.1, 0.8)), (80, 22, 0.024, 0.048, (0.1, 0.1, 0.8)), (-94, 44, 0.03, 0.057, (-0.1, 0.1, 0.5)), (92, 44, 0.033, 0.057, (0.25, 0.1, 0.5)),
+    (-140, 44, 0.033, 0.063, (-0.1, 0.2, 0.4)), (180, 42, 0.033, 0.064, (0.1, 0.2, 0.4)), (140, 44, 0.036, 0.063, (0.2, 0.2, 0.4)),
+    (-150, 14, 0.024, 0.055, (0, 0.1, 0.3)), (180, 10, 0.024, 0.057, (0, 0.1, 0.3)), (150, 14, 0.024, 0.055, (0, 0.1, 0.3))]
 
 
 def build_glasses(name, head, fs):
@@ -417,6 +520,92 @@ def build_glasses(name, head, fs):
         obj(name + "_temple", capsule(0.1, 0.0024, hang=False), g, head, (k * 0.2, -0.065, 0.0), (math.pi / 2, 0, 0))
 
 
+def tube(pts, r, sides=8, n=5):
+    """a round tube through the points (smoothed), open ends"""
+    def b(bm):
+        P_ = catmull([Vector(p) for p in pts], n)
+        prev = u = None
+        for i, p in enumerate(P_):
+            t = (P_[min(i + 1, len(P_) - 1)] - P_[max(i - 1, 0)]).normalized()
+            u = (u - t * u.dot(t) if u else t.orthogonal()).normalized()  # carried along the tube, so it never twists
+            v = t.cross(u)
+            ring = [bm.verts.new(p + (u * math.cos(a) + v * math.sin(a)) * r) for a in (2 * math.pi * k / sides for k in range(sides))]
+            for k in range(sides if prev else 0):
+                bm.faces.new((prev[k], prev[(k + 1) % sides], ring[(k + 1) % sides], ring[k]))
+            prev = ring
+        bm.faces.new(prev)
+    return b
+
+
+def build_shirt(cid, o, spine, R, sy, b, z0, z1, k, ol):
+    """the open button shirt over the undershirt-coloured body: a shell round the torso R(z) (depth ratio sy, width b) from z0 to z1, open down the
+    front and widening to a V at the top, with rolled front edges and two collar points. k scales the details (1 = the classic torso)."""
+    mat = top_cloth(o)
+    trim = cloth(shade(o["top_color"], 0.16))
+    gap = lambda z: 0.20 + 0.34 * max(0.0, (z - z0) / (z1 - z0) - 0.45) / 0.55  # half opening (radians from the front)
+
+    def at(a, z, lift):
+        r = R(z) + lift
+        return Vector((b * r * math.sin(a), -sy * r * math.cos(a), z))
+
+    def shell(bm):
+        nz, na = 16, 40
+        rows = []
+        for i in range(nz + 1):
+            z = z0 + (z1 - z0) * i / nz
+            g = gap(z)
+            rows.append([bm.verts.new(at(g + (2 * math.pi - 2 * g) * j / na, z, 0.012 * k)) for j in range(na + 1)])
+        for p, q in zip(rows, rows[1:]):
+            for j in range(na):
+                bm.faces.new((p[j], p[j + 1], q[j + 1], q[j]))
+    obj(cid + "_shirt", shell, mat, spine, outline=ol)
+    zt = z0 + (z1 - z0) * 0.93
+    for s in (-1, 1):
+        obj(cid + "_placket", tube([at(s * gap(z), z, 0.013 * k) for z in (z0 + (z1 - z0) * i / 8 for i in range(9))], 0.0075 * k), trim, spine, outline=ol * 0.7)
+
+        def flap(bm, s=s):  # a pointed collar wing lying on the chest: corners (angle, height), mapped onto the torso
+            A, B, C, D = (0.46, zt), (1.2, zt), (0.86, zt - 0.09 * k), (0.30, zt - 0.145 * k)
+            g = []
+            for i in range(7):
+                u = i / 6
+                l, r = [A[m] + (D[m] - A[m]) * u for m in (0, 1)], [B[m] + (C[m] - B[m]) * u for m in (0, 1)]
+                g.append([bm.verts.new(at(s * (l[0] + (r[0] - l[0]) * j / 6), l[1] + (r[1] - l[1]) * j / 6, (0.024 + 0.006 * u) * k)) for j in range(7)])
+            for p, q in zip(g, g[1:]):
+                for j in range(6):
+                    bm.faces.new((p[j], p[j + 1], q[j + 1], q[j]))
+        w = obj(cid + "_lapel", flap, mat, spine, outline=ol * 0.8)
+        if sum(p.normal.y * p.area for p in w.data.polygons) > 0:  # an open sheet: make it face the front, or its outline hull covers it
+            w.data.flip_normals()
+
+
+def build_headphones(cid, o, spine, x, y, z, r, back, up, ol):
+    """over-ear headphones resting round the neck: the cups hang at (+-x, y, z) on the chest (radius r), turned in toward the chin, the band runs round the
+    back of the neck (back: its y there, up: its height)"""
+    dark, mid, acc = cloth("#252a36"), cloth("#3b4356"), cloth(o["headphones"])
+    for s in (-1, 1):
+        g = empty(cid + "_cup", spine, (s * x, y, z), (0.12, 0.10 * s, -0.38 * s))
+        obj(cid + "_cupshell", ellipsoid(r, r * 0.62, r * 1.12), dark, g, outline=ol)
+        obj(cid + "_cupring", torus(r * 0.97, r * 0.07, axis="Y"), acc, g, (0, r * 0.1, 0), scale=(1, 1, 1.12), outline=ol * 0.4)
+        obj(cid + "_cushion", torus(r * 0.56, r * 0.2, axis="Y"), acc, g, (0, -r * 0.52, 0), scale=(1, 1, 1.12), outline=ol * 0.6)
+        obj(cid + "_driver", ellipsoid(r * 0.52, r * 0.12, r * 0.58), dark, g, (0, -r * 0.54, 0))
+    half = [(x * 1.02, y + r * 0.35, z + r * 0.7), (x * 1.22, y * 0.55, (z + r + up) / 2), (x * 1.22, back * 0.35, up), (x * 0.7, back * 0.9, up)]
+    obj(cid + "_phoneband", tube(half + [(0, back, up)] + [(-px, py, pz) for px, py, pz in reversed(half)], r * 0.2, 10), mid, spine, outline=ol * 0.8)
+
+
+def build_worn_headphones(cid, o, head, rx, rz, r, crown, ol):
+    """the same headphones worn: a cup over each ear (head half width rx, cup radius r), turned a little to the front so the outer face shows, and the band
+    over the top of the head at height `crown` (the head's centre is 0)"""
+    dark, mid, acc = cloth("#252a36"), cloth("#3b4356"), cloth(o["headphones"])
+    for s in (-1, 1):
+        g = empty(cid + "_earcup", head, (s * (rx + r * 0.2), 0, -0.05 * rz), (0, 0, s * (math.pi / 2 - 0.5)))  # -y is the outer side
+        obj(cid + "_cushion", torus(r * 0.72, r * 0.26, axis="Y"), acc, g, (0, r * 0.12, 0), scale=(1, 1, 1.12), outline=ol * 0.7)
+        obj(cid + "_cupshell", ellipsoid(r * 0.94, r * 0.52, r * 1.06), dark, g, (0, -r * 0.2, 0), outline=ol)
+        obj(cid + "_cupring", torus(r * 0.56, r * 0.1, axis="Y"), acc, g, (0, -r * 0.6, 0), scale=(1, 1, 1.12), outline=ol * 0.4)
+    side, low = rx + r * 0.34, 0.12 * rz  # the band leaves the cups here
+    arc = [(side * math.cos(a), 0.0, low + (crown - low) * math.sin(a)) for a in (math.pi * k / 12 for k in range(13))]
+    obj(cid + "_phoneband", tube(arc, r * 0.2, 10), mid, head, outline=ol * 0.8)
+
+
 def build_character(cid, o, pos, facing, extra=False):
     if CHAR["design"] == "bean":
         return build_bean(cid, o, pos, facing, extra)
@@ -428,13 +617,21 @@ def build_character(cid, o, pos, facing, extra=False):
     root["base_scale"] = h  # effects restore this after the engine hid the figure (scale 0)
     j["hips"] = hips = empty(cid + "_hips", root, (0, 0, HIP_H))
     j["spine"] = spine = empty(cid + "_spine", hips, (0, 0, 0.0))
-    top, acc, bot = cloth(o["top_color"]), cloth(o["accent"]), cloth(o["bottom_color"])
+    top, acc, bot = top_cloth(o), cloth(o["accent"]), cloth(o["bottom_color"])
     topn, botn = o["top"], o["bottom"]
+    shirt = topn == "shirt"
     ln = TORSO + 0.02
-    obj(cid + "_body", lathe([(0, -0.035), (0.15, -0.034), (0.167, 0.0), (0.165, ln * 0.45), (0.168, ln - 0.16),
-                              (0.155, ln - 0.06), (0.11, ln - 0.01), (0.06, ln + 0.015), (0, ln + 0.02)], sy=0.74),
-        top, spine, scale=(b, 1, 1), outline=0.007)
-    obj(cid + "_hem", torus(0.166, 0.022, sides=8, axis="Z"), acc, spine, (0, 0, -0.01), scale=(b, 0.75, 1), outline=0.005)
+    prof = [(0, -0.035), (0.15, -0.034), (0.167, 0.0), (0.165, ln * 0.45), (0.168, ln - 0.16),
+            (0.155, ln - 0.06), (0.11, ln - 0.01), (0.06, ln + 0.015), (0, ln + 0.02)]
+    obj(cid + "_body", lathe(prof, sy=0.74), cloth(o["undershirt"]) if shirt else top, spine, scale=(b, 1, 1), outline=0.007)
+    if shirt:
+        def girth(z):  # the body's radius at height z
+            z = max(z, 0.0)
+            (r0, a), (r1, c) = next(((p, q) for p, q in zip(prof[2:], prof[3:]) if z <= q[1]), (prof[-2], prof[-1]))
+            return r0 + (r1 - r0) * (z - a) / (c - a)
+        build_shirt(cid, o, spine, girth, 0.74, b, -0.06, ln - 0.03, 1.0, 0.007)
+    if not shirt:
+        obj(cid + "_hem", torus(0.166, 0.022, sides=8, axis="Z"), acc, spine, (0, 0, -0.01), scale=(b, 0.75, 1), outline=0.005)
     if topn == "coat":
         obj(cid + "_tail", lathe([(0, -0.42), (0.2, -0.41), (0.215, -0.37), (0.19, -0.15), (0.168, 0.02), (0.15, 0.1), (0, 0.105)], sy=0.74),
             top, hips, scale=(b, 1, 1), outline=0.007)
@@ -452,13 +649,16 @@ def build_character(cid, o, pos, facing, extra=False):
         for k in (-1, 1):
             obj(cid + "_str", capsule(0.12, 0.006), ink_flat("#f6f2ff"), spine, (k * 0.04, -0.125, TORSO - 0.08), (-0.1, 0, 0))
     else:
-        obj(cid + "_collar", torus(0.125, 0.034, axis="Z"), top, spine, (0, 0.02, TORSO - 0.035), (0.15, 0, 0), (b * 0.95, 0.82, 1), outline=0.005)
+        obj(cid + "_collar", torus(0.125, 0.034, axis="Z"), cloth(o["undershirt"]) if shirt else top, spine, (0, 0.02, TORSO - 0.035), (0.15, 0, 0), (b * 0.95, 0.82, 1), outline=0.005)
     if topn == "jacket":
         obj(cid + "_zip", box(0.018, 0.01, TORSO * 0.85), acc, spine, (0, -0.124, 0.02))
     if o["scarf"]:
         sc = cloth(o["scarf"])
         obj(cid + "_scarf", torus(0.15, 0.05, axis="Z"), sc, spine, (0, 0.0, TORSO - 0.06), (0.1, 0, 0), (b, 0.8, 1), outline=0.006)
         obj(cid + "_scarftail", box(0.06, 0.03, 0.17, -0.085, bevel=0.012), sc, spine, (0.095 * b, -0.132, TORSO - 0.085), (0.12, 0.22, 0.0), outline=0.005)
+
+    if o["headphones"] and o["headphones_on"] == "neck":
+        build_headphones(cid, o, spine, 0.132 * b, -0.14, TORSO - 0.08, 0.056, 0.165, TORSO + 0.01, 0.006)
 
     j["head"] = head = empty(cid + "_head", spine, (0, 0, HEAD_Z))
     obj(cid + "_skull", ellipsoid(HEAD_R, HEAD_R, HEAD_R, 48), INK, head, outline=0.006)
@@ -475,16 +675,18 @@ def build_character(cid, o, pos, facing, extra=False):
     j["fs"] = fs
     if o["glasses"]:
         build_glasses(cid, head, fs)
+    if o["headphones"] and o["headphones_on"] == "ears":
+        build_worn_headphones(cid, o, head, HEAD_R, HEAD_R, 0.07, HEAD_R + 0.014, 0.006)
     build_hair(cid, o, head)
     if o["hat"] != "none":
         build_hat(cid, o, head)
 
     for side, sx in (("R", -1), ("L", 1)):
         sh = empty(f"{cid}_sh{side}", spine, (sx * 0.15 * b, 0, TORSO - 0.07))
-        tee = topn == "tee"
-        if tee:  # short sleeve over bare black arms
+        tee = topn in ("tee", "shirt")
+        if tee:  # short sleeve over bare black arms (the shirt's is longer and looser)
             obj(cid + "_uarm", capsule(UARM, 0.04), INK, sh)
-            obj(cid + "_sleeve", capsule(0.13, 0.049), top, sh, outline=0.006)
+            obj(cid + "_sleeve", capsule(0.2, 0.056) if shirt else capsule(0.13, 0.049), top_cloth(o, sx) if shirt else top, sh, outline=0.006)
         else:
             obj(cid + "_uarm", capsule(UARM, 0.043), top, sh, outline=0.006)
         el = empty(f"{cid}_el{side}", sh, (0, 0, -UARM))
@@ -784,6 +986,62 @@ def build_bean_face(cid, skull, R3, F, fk, extra):
                    {"mto": (dict(open=1.0), 1.0), **({"msm": (dict(smile=F.smile0 + F.sg), 1.0)} if F.tsh else {})}, fk)
 
 
+def blend(h1, h2, k):
+    """h1 mixed toward h2 by k, as #rrggbb"""
+    a, c = ([int(h.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)] for h in (h1, h2))
+    return "#%02x%02x%02x" % tuple(round(p + (q - p) * k) for p, q in zip(a, c))
+
+
+def build_beard(cid, skull, R3, F, mat, extra):
+    """a short beard and moustache: patches on the head under the mouth's layer, from the sideburns along the jaw to under the chin, leaving skin round the mouth"""
+    hp = face_point(R3, F.el)
+    md, mw = F.mouth[0], F.mouth[1] * (0.45 if extra else 1.0)
+    lip = max(mw, 0.2)  # half width of the bare skin round the mouth
+    side = 1.75  # where the sideburns end, just past the head's outline from the front
+
+    def edge(u):  # the beard's upper edge at azimuth u
+        a = abs(u)
+        if a < lip + 0.1:  # under the lower lip
+            return -md - 0.15 + 0.15 * (a / (lip + 0.1)) ** 4
+        t = min(1.0, (a - lip - 0.1) / (side - lip - 0.1))
+        return -md + (md + 0.42) * t ** 2.4
+
+    def jaw(**_):
+        us = [side * (i / 30 - 1) for i in range(61)]
+        return [(u, edge(u)) for u in us], [(u, -1.2 + 0.4 * max(0.0, abs(u) / side - 0.8) / 0.2) for u in us]
+    face_strip(f"{cid}_beard", skull, mat, hp, 0.45, jaw, {}, {}, 16)
+
+    def tache(**_):
+        w = lip + 0.15
+        thick = lambda t: 0.034 * (1 - 0.75 * abs(t) ** 4)
+        ts = [i / 12 - 1 for i in range(25)]
+        mid = lambda t: -md + 0.115 - 0.115 * abs(t) ** 2.5
+        return [(w * t, mid(t) + thick(t) - 0.012 * math.exp(-(t / 0.12) ** 2)) for t in ts], [(w * t, mid(t) - thick(t)) for t in ts]
+    face_strip(f"{cid}_tache", skull, mat, hp, 0.5, tache, {}, {}, 4)
+
+
+def build_strap(cid, skull, R3, F, mat, extra):
+    """a chin-strap beard: a thin line along the jaw from sideburn to sideburn, no moustache. Laid out as seen from the front: t turns round the face from the chin
+    (0) up each side, a is the angle away from the face's middle (pi / 2 = the head's outline; the strap runs on past it, under the jaw)"""
+    hp, nt, na = face_point(R3, 0.0), 56, 10
+
+    def b(bm):
+        rows = []
+        for i in range(nt + 1):
+            t = 1.85 * (2 * i / nt - 1)
+            a0 = 0.76 + 0.32 * min(1.0, abs(t) / 1.5) ** 1.3  # deeper at the chin, where the head curves away under it
+            row = []
+            for k in range(na + 1):
+                a = a0 + (1.95 - a0) * k / na
+                x, y, z = math.sin(a) * math.sin(t), math.cos(a), -math.sin(a) * math.cos(t)
+                row.append(bm.verts.new(hp(math.atan2(x, y), math.asin(z), 1.2)))
+            rows.append(row)
+        for p, q in zip(rows, rows[1:]):
+            for k in range(na):
+                bm.faces.new((p[k], p[k + 1], q[k + 1], q[k]))
+    obj(cid + "_beard", b, mat, skull)
+
+
 def build_bean(cid, o, pos, facing, extra=False):
     """the bean design: capsule torso in the outfit colour, big ellipsoid head with a shape-keyed face, short sturdy limbs, light mitten hands.
     Same joints as the classic character (plus the ankles `ft` and the neck pivot `head`), so animate() drives both."""
@@ -797,6 +1055,8 @@ def build_bean(cid, o, pos, facing, extra=False):
             if o[k]:
                 o[k] = mute(o[k], mm)
     hair_col = o["hair_color"] or P.hair_color
+    if mm and o["pattern"] != "none":
+        o["pattern_colors"] = [mute(c, mm) for c in o["pattern_colors"] or SPLASH_COLORS]
     if mm:
         hair_col = mute(hair_col, mm * 0.7)
     b, h, ol = o["build"], o["height"], P.outline
@@ -808,16 +1068,20 @@ def build_bean(cid, o, pos, facing, extra=False):
     root["char_top"] = d.top + 0.2  # effects size themselves from this (metres at height 1.0; the classic figure uses 1.95)
     j["hips"] = hips = empty(cid + "_hips", root, (0, 0, d.hip_h))
     j["spine"] = spine = empty(cid + "_spine", hips)
-    top, acc, bot = cloth(o["top_color"]), cloth(o["accent"]), cloth(o["bottom_color"])
+    top, acc, bot = top_cloth(o), cloth(o["accent"]), cloth(o["bottom_color"])
     topn, botn = o["top"], o["bottom"]
+    shirt = topn == "shirt"
     T, tr, sy = P.torso_len, P.torso_r, P.torso_sy
     kr = tr / 0.167  # the classic outfit pieces, rescaled to this torso
     z0, z1 = -P.below, T + 0.03
-    obj(cid + "_body", capsule(z1 - z0 - 2 * tr, tr, hang=False), top, spine, (0, 0, (z0 + z1) / 2), scale=(b, sy, 1), outline=ol)
+    obj(cid + "_body", capsule(z1 - z0 - 2 * tr, tr, hang=False), cloth(o["undershirt"]) if shirt else top, spine, (0, 0, (z0 + z1) / 2), scale=(b, sy, 1), outline=ol)
     zb = z0 + tr  # where the capsule's bottom cap starts: the belt sits there, the cap below it is the trousers
     cap = [(0.0, z0)] + [(tr * 1.004 * math.cos(math.radians(a)), zb + tr * 1.004 * math.sin(math.radians(a))) for a in range(-80, 1, 10)]
     obj(cid + "_seat", lathe(cap, n=1), bot, spine, scale=(b, sy, 1))
-    obj(cid + "_hem", torus(tr * 0.995, 0.022, sides=8, axis="Z"), acc, spine, (0, 0, zb), scale=(b, sy + 0.01, 1), outline=0.004)
+    if shirt:
+        build_shirt(cid, o, spine, lambda z: math.sqrt(max(1e-6, tr * tr - max(0.0, z - (z1 - tr)) ** 2)), sy, b, zb - 0.06, T - 0.015, kr, ol)
+    else:
+        obj(cid + "_hem", torus(tr * 0.995, 0.022, sides=8, axis="Z"), acc, spine, (0, 0, zb), scale=(b, sy + 0.01, 1), outline=0.004)
     if topn == "coat":
         obj(cid + "_tail", lathe([(0, -0.42 * 0.62), (0.2 * kr, -0.41 * 0.62), (0.215 * kr, -0.37 * 0.62), (0.19 * kr, -0.15 * 0.62), (0.168 * kr, 0.02), (0.15 * kr, 0.1), (0, 0.105)], sy=sy),
             top, hips, scale=(b, 1, 1), outline=ol)
@@ -832,13 +1096,16 @@ def build_bean(cid, o, pos, facing, extra=False):
         for k in (-1, 1):
             obj(cid + "_str", capsule(0.14, 0.008), ink_flat("#f6f2ff"), spine, (k * 0.05, -tr * sy - 0.002, T - 0.12), (-0.1, 0, 0))
     else:
-        obj(cid + "_collar", torus(0.125 * kr, 0.04 * kr, axis="Z"), top, spine, (0, 0.02, T - 0.035), (0.15, 0, 0), (b * 0.95, 0.82, 1), outline=ol * 0.8)
+        obj(cid + "_collar", torus(0.125 * kr, 0.04 * kr, axis="Z"), cloth(o["undershirt"]) if shirt else top, spine, (0, 0.02, T - 0.035), (0.15, 0, 0), (b * 0.95, 0.82, 1), outline=ol * 0.8)
     if topn == "jacket":
         obj(cid + "_zip", box(0.024, 0.01, T * 0.8), acc, spine, (0, -tr * sy - 0.002, 0.04))
     if o["scarf"]:
         sc, ns = cloth(o["scarf"]), max(tr * 0.75, 0.085)
         obj(cid + "_scarf", torus(ns, ns * 0.42, axis="Z"), sc, spine, (0, 0.0, T - 0.02), (0.1, 0, 0), (b, 0.85, 1), outline=ol)
         obj(cid + "_scarftail", box(0.07, 0.035, 0.2, -0.2, bevel=0.012), sc, spine, (ns * 0.6, -ns * 0.95, T - 0.02), (0.12, 0.22, 0.0), outline=ol * 0.8)
+
+    if o["headphones"] and o["headphones_on"] == "neck":
+        build_headphones(cid, o, spine, 0.19 * b, -tr * sy - 0.015, T - 0.13, 0.08, 0.2, T - 0.03, ol * 0.8)
 
     rx, ry, rz = P.head
     j["head"] = neck = empty(cid + "_head", spine, (0, 0, T + P.neck))  # the head pivots at the neck
@@ -852,6 +1119,10 @@ def build_bean(cid, o, pos, facing, extra=False):
     F = dict(B, ew=B["ew"] * q, eh=B["eh"] * q, pr=B["pr"] * q, hl=B["hl"] * q,
              brow=tuple(v * q for v in B["brow"]), mouth=tuple(v * q for v in B["mouth"]))
     build_bean_face(cid, sk, P.head, F, fk, extra)
+    if o["beard"] != "none":
+        (build_strap if o["beard"] == "strap" else build_beard)(cid, sk, P.head, SimpleNamespace(**F), skin(blend(hair_col, head_col, 0.3), P.head_shade), extra)
+    if o["headphones"] and o["headphones_on"] == "ears":
+        build_worn_headphones(cid, o, sk, rx, rz, 0.105, rz * (1.05 + P.hat_lift) + 0.02, ol * 0.8)
     if o["glasses"]:
         g = SimpleNamespace(**F)
         r, hp = max(g.ew, g.eh) * g.gk * rx, face_point(P.head, g.el)
@@ -865,7 +1136,10 @@ def build_bean(cid, o, pos, facing, extra=False):
     if o["hair"] != "none":  # a coloured cap tilted back, plus the classic bun / ponytail shapes
         hm = cloth(hair_col)
         obj(cid + "_hair", lathe(dome_profile(HEAD_R * 1.045, HEAD_R * 0.2, 1.0, 12), n=1), hm, anchor, rot=(-0.52, 0, 0), outline=0.007)
-        if o["hair"] == "bun":
+        if o["hair"] == "spiky":
+            if o["hat"] in ("none", "headband"):  # a hat covers the tufts
+                obj(cid + "_spikes", spikes(SPIKY), hm, anchor, outline=0.007)
+        elif o["hair"] == "bun":
             obj(cid + "_bun", ellipsoid(0.085, 0.085, 0.085, 32), hm, anchor, (0, 0.11, 0.205), outline=0.007)
         else:
             obj(cid + "_tail", lathe([(0, -0.32), (0.02, -0.29), (0.045, -0.2), (0.05, -0.1), (0.035, -0.02), (0, 0.01)]), hm, anchor,
@@ -878,13 +1152,13 @@ def build_bean(cid, o, pos, facing, extra=False):
     hand_col = head_col  # hands follow the head
     hmat, hx, hy, hz = skin(hand_col), *P.hand
     kh = hz / 0.05
-    tee, arm_mat = topn == "tee", top
+    tee = topn in ("tee", "shirt")
     for side, sx in (("R", -1), ("L", 1)):
         base = Vector((sx * P.sh_w * b, 0, T - P.sh_drop))
         sh = empty(f"{cid}_sh{side}", spine, base)
         if tee:  # short sleeve over bare arms
             obj(cid + "_uarm", capsule(P.uarm, P.arm_r), hmat, sh, outline=ol)
-            obj(cid + "_sleeve", capsule(0.13, P.arm_r + 0.012), top, sh, outline=ol)
+            obj(cid + "_sleeve", capsule(0.19, P.arm_r + 0.018) if shirt else capsule(0.13, P.arm_r + 0.012), top_cloth(o, sx) if shirt else top, sh, outline=ol)
         else:
             obj(cid + "_uarm", capsule(P.uarm, P.arm_r), top, sh, outline=ol)
         el = empty(f"{cid}_el{side}", sh, (0, 0, -P.uarm))

@@ -1,0 +1,80 @@
+{
+  "id": "presenter_desk",
+  "kind": "set",
+  "version": 1,
+  "label": "Presenter desk: a desk with a monitor in a calm room, an optional emblem on the wall behind, for openings and closings",
+  "tags": [
+    "interior",
+    "desk",
+    "presenter",
+    "explainer"
+  ],
+  "params": {
+    "wall_color": {
+      "type": "color",
+      "default": "#d9d4c8",
+      "doc": "wall colour"
+    },
+    "trim_color": {
+      "type": "color",
+      "default": "#6b6f78",
+      "doc": "emblem ring, shelves, desk front, skirting (the chair and monitor are a darker shade)"
+    },
+    "floor_color": {
+      "type": "color",
+      "default": "#a89f92",
+      "doc": "floor colour"
+    },
+    "desk_color": {
+      "type": "color",
+      "default": "#d9b488",
+      "doc": "desk top"
+    },
+    "accent": {
+      "type": "color",
+      "default": "#c9705a",
+      "doc": "mug and some books"
+    },
+    "wall_emblem": {
+      "type": "enum",
+      "default": "none",
+      "values": [
+        "none",
+        "gear"
+      ],
+      "doc": "what hangs on the wall behind the presenter's head: nothing, or a gear ring with circuit traces"
+    }
+  },
+  "marks": {
+    "seat": "behind the desk, seated, facing the camera (0); pose sit",
+    "stand": "clear floor left of the desk, turned a little toward the middle",
+    "guest": "standing at the right end of the desk, turned toward the presenter and the camera"
+  },
+  "cams": {
+    "establish": "same as wide",
+    "wide": "the desk, the presenter, a guest and the shelves",
+    "medium": "the presenter at the desk, from the desk top up",
+    "close": "the presenter's face",
+    "side": "three-quarter view from the front right",
+    "screen": "the monitor from the front"
+  },
+  "parts": {
+    "floor": "the floor",
+    "wall": "the back wall",
+    "emblem": "the wall emblem",
+    "desk": "the desk with everything on it",
+    "monitor": "the monitor",
+    "screen": "its screen",
+    "keyboard": "the keyboard",
+    "mug": "the mug"
+  },
+  "when": {
+    "parts": {
+      "emblem": {
+        "wall_emblem": [
+          "gear"
+        ]
+      }
+    }
+  }
+}

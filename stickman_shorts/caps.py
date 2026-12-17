@@ -78,7 +78,7 @@ def build():
                    landmark_kinds=dict(C.KIND_COLORS)),
         style=style_params(), graphics=graphics.caps(),
         presets=dict(characters={k: dict(label=v["label"], look=v["look"]) for k, v in chars.items()},
-                     looks=dict(defaults=C.DEFAULT_LOOK, enums={k: list(v) for k, v in C.LOOK_ENUMS.items()}, colors=list(C.LOOK_COLORS), optional=list(C.OPTIONAL_LOOK), skin_tones=list(C.SKIN_TONES),
+                     looks=dict(defaults=C.DEFAULT_LOOK, enums={k: list(v) for k, v in C.LOOK_ENUMS.items()}, colors=list(C.LOOK_COLORS), optional=[*C.OPTIONAL_LOOK, *C.EXTRA_LOOK], skin_tones=list(C.SKIN_TONES),
                                 ranges={k: dict(min=lo, max=hi) for k, (lo, hi) in C.LOOK_RANGES.items()})),
         assets=[asset_entry(i) for i in sorted(library.scan()[0].values(), key=lambda i: (i["kind"], i["id"]))],
     )

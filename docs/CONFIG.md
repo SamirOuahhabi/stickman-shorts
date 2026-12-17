@@ -100,7 +100,7 @@ Resolved in this order: built-in defaults, then the preset's `look`, then `cast.
 
 | field | type | default | allowed |
 |---|---|---|---|
-| `top` | string | `hoodie` | `hoodie`, `coat`, `jacket`, `tee` |
+| `top` | string | `hoodie` | `hoodie`, `coat`, `jacket`, `tee`, `shirt` (short-sleeved, worn open over the `undershirt`) |
 | `top_color` | `#rrggbb` | `#d9503f` | |
 | `accent` | `#rrggbb` or null | null = lighter tint of `top_color` | cuffs, hem, trim |
 | `bottom` | string | `pants` | `pants`, `shorts`, `skirt` |
@@ -108,14 +108,20 @@ Resolved in this order: built-in defaults, then the preset's `look`, then `cast.
 | `shoes` | `#rrggbb` | `#f1ede6` | |
 | `hat` | string | `none` | `none`, `cap`, `beanie`, `headband`, `beret` |
 | `hat_color` | `#rrggbb` | `#f1e9d6` | classic: keep it light, dark hats vanish against the black head. On `bean`, while it is still this default, the hat is drawn dark slate (`#3d4a5c`) on light skin (lightness above 0.45) and stays cream on dark skin, so it always contrasts with the head; set a colour to override |
-| `hair` | string | `none` | `none`, `bun`, `ponytail` |
+| `hair` | string | `none` | `none`, `bun`, `ponytail`, `spiky` (short tufts swept up; a hat other than `headband` covers them) |
 | `scarf` | `#rrggbb` or null | null | null = no scarf |
 | `glasses` | bool | `false` | |
 | `build` | number | `1.0` | 0.85 to 1.2 (body width) |
 | `height` | number | `1.0` | 0.9 to 1.1 |
 | `face_scale` | number | `1.45` | 1.0 to 1.8 (feature size; 1.45 reads on phones). On `bean` it scales the eyes, brows and mouth around their designed size (1.45 = as designed) |
 | `skin_color` | `#rrggbb` or null | not set | `bean` only: colour of the head and hands (unset = a light warm tone). Extras keep a muted version of their own: with `world.crowd.looks: mixed` the planner gives each extra one of six plain tones (`stickman caps --json`: `presets.looks.skin_tones`) from its own seeded stream. Like `hair_color` it is not in the defaults, so classic scene files do not change |
-| `hair_color` | `#rrggbb` or null | not set | `bean` only (the classic head is black, its hair too): colour of `bun`, `ponytail` and the hair cap; unset = dark brown. Not part of the defaults, so classic scene files are unchanged |
+| `hair_color` | `#rrggbb` or null | not set | `bean` only (the classic head is black, its hair too): colour of `bun`, `ponytail`, `spiky` and the hair cap; unset = dark brown. Not part of the defaults, so classic scene files are unchanged |
+| `beard` | string | not set | `bean` only: `none`, `short` (beard and moustache), `strap` (a thin chin strap along the jaw, no moustache); coloured `hair_color` mixed 30 % toward the skin |
+| `headphones` | `#rrggbb` or null | not set | headphones in this accent colour |
+| `headphones_on` | string | not set | `neck` (resting round it; leave `scarf` unset), `ears` (worn, the band over the hair; leave `hat` at `none`). Unset = `neck` |
+| `undershirt` | `#rrggbb` or null | not set | `top: shirt` only: the tee under it (unset = cream) |
+| `pattern` | string | not set | `none`, `splash`: paint marks over `top_color`, on any top |
+| `pattern_colors` | list or null | not set | 1 to 8 `#rrggbb` for the pattern (unset = purple, yellow, lime, pink, teal) |
 
 ### voice
 
@@ -599,7 +605,7 @@ stickman set <episode> world.time=golden cast.jake.look.hat=beanie
 
 ## v3: sets and blocking
 
-Optional and additive: an episode with none of the fields below renders as before. Assets and their marks/cams are listed in [LIBRARY.md](LIBRARY.md) (`stickman library show <id>`). Sets today: `street`, `teleporter_hall`, `airport_gate`, `plane_cabin`, `room` (closed interior, dressings `empty`, `home`, `office`, `classroom`, `shop`, `waiting`; cams include `rows`, `shelves`, `display`; `depth` from 4.5, classroom from 6), `void`. **Set cameras and aspects.** A set cam is built once (the `room` `wide` for a portrait frame), but the two cams that establish a set, `establish` and `wide`, are *fitted to the cast* when a shot uses them (`type: set`, or a typed `wide` / `two` / `outro` whose own framing would stand behind a wall of the set): the cast present in the set at the start, middle and end of the shot must be inside the frame with a 4 % margin, left and right. A cam that already holds them is left exactly as built (no change to any shot whose cast is in frame); otherwise it pans, then backs off as far as the set lets it (never within 0.6 m of a wall or prop), then widens its lens (down to 14 mm; a shot `lens` is kept, and only the camera moves). When the cast then stands smaller than a floor it tightens (a longer lens, up to 85 mm; the camera moves in instead when the shot fixes the lens): a figure's box (feet to crown, 0.35 m either side, seat and legs for a seated figure) is **0.20 of the frame height in 9:16** and **0.10 in 16:9** (16:9 only acts below that, so existing wides keep their size). `resolved.json` `framing.fit` says what it did (`share_before`, `share_after`, `back_m`, `lens`, `met_floor`), and when the set leaves no position that holds the whole cast it keeps the cam as built, lists `uncovered` and adds a warning: a mark that a cam cannot cover is declared there, never silent. Furniture cams (`sofa`, `desk_1`, `board`...) are not fitted: they frame their furniture. The library test resolves a figure on every mark of every set and room dressing for `establish` and `wide`, in both aspects, and holds the measured figure to 0.18 of the frame height (9:16) and 0.09 (16:9). A typed shot with no cast to fit (nobody in the set) uses the cam as built.
+Optional and additive: an episode with none of the fields below renders as before. Assets and their marks/cams are listed in [LIBRARY.md](LIBRARY.md) (`stickman library show <id>`). Sets today: `presenter_desk`, `street`, `teleporter_hall`, `airport_gate`, `plane_cabin`, `room` (closed interior, dressings `empty`, `home`, `office`, `classroom`, `shop`, `waiting`; cams include `rows`, `shelves`, `display`; `depth` from 4.5, classroom from 6), `void`. **Set cameras and aspects.** A set cam is built once (the `room` `wide` for a portrait frame), but the two cams that establish a set, `establish` and `wide`, are *fitted to the cast* when a shot uses them (`type: set`, or a typed `wide` / `two` / `outro` whose own framing would stand behind a wall of the set): the cast present in the set at the start, middle and end of the shot must be inside the frame with a 4 % margin, left and right. A cam that already holds them is left exactly as built (no change to any shot whose cast is in frame); otherwise it pans, then backs off as far as the set lets it (never within 0.6 m of a wall or prop), then widens its lens (down to 14 mm; a shot `lens` is kept, and only the camera moves). When the cast then stands smaller than a floor it tightens (a longer lens, up to 85 mm; the camera moves in instead when the shot fixes the lens): a figure's box (feet to crown, 0.35 m either side, seat and legs for a seated figure) is **0.20 of the frame height in 9:16** and **0.10 in 16:9** (16:9 only acts below that, so existing wides keep their size). `resolved.json` `framing.fit` says what it did (`share_before`, `share_after`, `back_m`, `lens`, `met_floor`), and when the set leaves no position that holds the whole cast it keeps the cam as built, lists `uncovered` and adds a warning: a mark that a cam cannot cover is declared there, never silent. Furniture cams (`sofa`, `desk_1`, `board`...) are not fitted: they frame their furniture. The library test resolves a figure on every mark of every set and room dressing for `establish` and `wide`, in both aspects, and holds the measured figure to 0.18 of the frame height (9:16) and 0.09 (16:9). A typed shot with no cast to fit (nobody in the set) uses the cam as built.
 
 ```json
 {

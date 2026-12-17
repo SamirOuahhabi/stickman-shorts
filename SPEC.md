@@ -137,13 +137,13 @@ Validation errors name the field path (`lines[3].who: unknown cast id "jak"`) an
 
 | field | values | default |
 |---|---|---|
-| `top` | `hoodie`, `coat`, `jacket`, `tee` | `hoodie` |
+| `top` | `hoodie`, `coat`, `jacket`, `tee`, `shirt` (short sleeves, worn open over an `undershirt`) | `hoodie` |
 | `top_color`, `accent` | hex | `#d9503f`, lighter tint of top |
 | `bottom` | `pants`, `shorts`, `skirt` | `pants` |
 | `bottom_color`, `shoes` | hex | `#2c3346`, `#f1ede6` |
 | `hat` | `none`, `cap`, `beanie`, `headband`, `beret` | `none` |
 | `hat_color` | hex (keep light: dark hats vanish against the black head) | `#f1e9d6` |
-| `hair` | `none`, `bun`, `ponytail` | `none` |
+| `hair` | `none`, `bun`, `ponytail`, `spiky` | `none` |
 | `scarf` | hex or null | null |
 | `glasses` | bool (thin cream line frames on the face) | false |
 | `build` | 0.85 … 1.2 (body width) | 1.0 |
@@ -151,6 +151,11 @@ Validation errors name the field path (`lines[3].who: unknown cast id "jak"`) an
 | `face_scale` | 1.0 … 1.8 (feature size; 1.45 reads on phones; bean: relative to its designed size) | 1.45 |
 | `hair_color` | hex or null (bean only; unset = dark brown). Optional: not in the defaults, so classic scenes do not change | unset |
 | `skin_color` | hex or null (bean only; head and hands; unset = light warm; extras draw one of six plan-chosen tones, muted). Optional like `hair_color`. On bean the default `hat_color` becomes dark slate `#3d4a5c` on skin lighter than 0.45 and stays cream on darker skin | unset |
+| `beard` | `none`, `short`, `strap` (bean only; `short`: beard and moustache, `strap`: a thin line along the jaw without a moustache; `hair_color` mixed 30 % toward the skin so the mouth stays readable). Optional like `hair_color` | unset |
+| `headphones` | hex or null: headphones, the colour of the cushions. Optional | unset |
+| `headphones_on` | `neck` (resting round it), `ears` (worn; not with a hat). Optional | unset = `neck` |
+| `undershirt` | hex or null: the tee under `top: shirt` (unset = cream). Optional | unset |
+| `pattern`, `pattern_colors` | `none`, `splash` (paint marks on `top_color`, any top); 1 to 8 hex or null (unset = purple, yellow, lime, pink, teal). Optional | unset |
 
 There are 10 presets: `red-coat-bun`, `olive-bomber-cap`, `teal-hoodie`, `mustard-jacket-beanie`, `navy-coat-scarf`, `plum-hoodie-ponytail`, `white-tee-headband`, `charcoal-suit-glasses`, `coral-tee-beret`, `trench-glasses` (tan trench coat, glasses).
 

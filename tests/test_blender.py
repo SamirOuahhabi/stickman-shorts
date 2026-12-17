@@ -50,6 +50,27 @@ class BlenderSmoke(unittest.TestCase):
             self.assertEqual(len(list((Path(td) / "stills").glob("*.png"))), len(sc["shots"]))
             self.assertTrue((Path(td) / "scene.blend").exists())
 
+    def test_optional_looks_build_in_both_designs(self):
+        look = dict(top="shirt", top_color="#262a33", undershirt="#d8402f", pattern="splash", pattern_colors=["#8f5bd6", "#f2d22e"], hair="spiky", hair_color="#3a2a22", beard="short", skin_color="#f0bd95", headphones="#4aa3df")
+        worn = dict(look, beard="strap", headphones_on="ears")
+        for design, beard, look in (("classic", False, look), ("bean", True, look), ("classic", False, worn), ("bean", True, worn)):
+            with tempfile.TemporaryDirectory() as td:
+                scene, sc = prepare(td)
+                sc["cast"][0]["look"] = look
+                sc["style"] = dict(character=dict(design=design))
+                sc["render"]["samples"] = 1
+                scene.write_text(json.dumps(sc))
+                r = run_engine(scene, "resolve", str(Path(td) / "r.json"))
+                self.assertEqual(r.returncode, 0, r.stdout[-1500:] + r.stderr[-1500:])
+                self.assertNotIn("WARN: " + sc["cast"][0]["id"], r.stdout)
+                names = subprocess.run(["blender", "-b", str(Path(td) / "scene.blend"), "--python-expr", "import bpy; print('NAMES', [o.name for o in bpy.data.objects])"],
+                                       capture_output=True, text=True, timeout=300).stdout
+                cid = sc["cast"][0]["id"]
+                for part in ("spikes", "shirt", "placket", "lapel", "cupshell", "phoneband"):
+                    self.assertIn(f"{cid}_{part}", names, design)
+                self.assertEqual(f"{cid}_beard" in names, beard, design)
+                self.assertEqual(f"{cid}_earcup" in names, "headphones_on" in look, design)  # worn, not round the neck
+
     def test_render_range_writes_exact_frames(self):
         with tempfile.TemporaryDirectory() as td:
             scene, sc = prepare(td)
